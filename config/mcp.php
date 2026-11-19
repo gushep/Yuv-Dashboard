@@ -8,6 +8,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Freshness
+    |--------------------------------------------------------------------------
+    |
+    | Idade máxima, em segundos, dos dados de um quadro do Monday usados nas
+    | consultas dos quadros (boards, board-items, board-summary e
+    | client-report). Mais velhos que isso, o quadro é atualizado antes da
+    | resposta.
+    |
+    */
+
+    'freshness_seconds' => (int) env('MCP_FRESHNESS_SECONDS', 300),
+
+    /*
+    |--------------------------------------------------------------------------
     | Redirect Domains
     |--------------------------------------------------------------------------
     |

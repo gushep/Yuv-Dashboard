@@ -41,8 +41,10 @@ class McpIntegrationTest extends TestCase
 
         $response = $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list']);
 
-        $response->assertOk()->assertJsonCount(26, 'result.tools');
+        $response->assertOk()->assertJsonCount(30, 'result.tools');
         $names = array_column($response->json('result.tools'), 'name');
+        $this->assertContains('client-report', $names);
+        $this->assertNotContains('create-ticket', $names);
         $this->assertContains('daily-metrics', $names);
         $this->assertContains('okrs', $names);
         $this->assertContains('publish-scope', $names);

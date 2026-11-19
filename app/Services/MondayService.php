@@ -97,7 +97,7 @@ query ($board: [ID!]!) {
     id name columns { id title settings_str }
     items_page(limit: 500) {
       cursor
-      items { id name url column_values { id text type ... on BoardRelationValue { display_value } ... on TimeTrackingValue { duration } } }
+      items { id name url created_at column_values { id text type ... on BoardRelationValue { display_value linked_item_ids } ... on TimeTrackingValue { duration } } }
     }
   }
 }
@@ -106,7 +106,7 @@ GRAPHQL;
 query ($cursor: String!) {
   next_items_page(limit: 500, cursor: $cursor) {
     cursor
-    items { id name url column_values { id text type ... on BoardRelationValue { display_value } ... on TimeTrackingValue { duration } } }
+    items { id name url created_at column_values { id text type ... on BoardRelationValue { display_value linked_item_ids } ... on TimeTrackingValue { duration } } }
   }
 }
 GRAPHQL;
@@ -203,6 +203,7 @@ GRAPHQL;
                         'Prioridade' => $this->text($item, $map['Prioridade'] ?? null),
                         'Tipo' => $type, 'Sprint' => null,
                         'Cliente' => trim($this->text($item, $map['Cliente'] ?? null)),
+                        ...$this->origin($item, $map),
                     ];
                 } elseif (SprintRules::isNotStarted($status = $this->text($item, $map['Status'] ?? null))) {
                     // Backlog do quadro: sem sprint e ainda não iniciado. São os cards da planning poker.
@@ -215,6 +216,7 @@ GRAPHQL;
                         'Tipo' => $type, 'Sprint' => null,
                         'EstH' => $this->hours($item, $map['EstH'] ?? null),
                         'Cliente' => trim($this->text($item, $map['Cliente'] ?? null)),
+                        ...$this->origin($item, $map),
                     ];
                 }
 
@@ -241,11 +243,34 @@ GRAPHQL;
                     'Modulo' => $this->text($item, $map['Modulo'] ?? null),
                     'Descricao' => trim($this->text($item, $map['Descricao'] ?? null)),
                     'Cliente' => trim($this->text($item, $map['Cliente'] ?? null)),
+                    ...$this->origin($item, $map),
                 ];
             }
         }
 
         return compact('rows', 'unassignedSupport', 'backlog', 'skipped');
+    }
+
+    /**
+     * Data de criação do card e os cards de outros quadros ligados a ele pelas colunas de relação (Conectar quadros),
+     * para o MCP ligar Funil, Backlog e Tarefas. As relações com o quadro de sprints e com o de épicos não são vínculos
+     * de demanda e ficam de fora.
+     *
+     * @param  array<string, mixed>  $item
+     * @param  array<string, string>  $map
+     * @return array{CriadoEm: ?string, Links: list<string>}
+     */
+    private function origin(array $item, array $map): array
+    {
+        $ignored = array_filter([$map['Sprint'] ?? null, $map['Epico'] ?? null]);
+        $links = [];
+        foreach ($item['column_values'] ?? [] as $value) {
+            if (($value['type'] ?? '') === 'board_relation' && ! in_array($value['id'] ?? null, $ignored, true)) {
+                array_push($links, ...array_map('strval', $value['linked_item_ids'] ?? []));
+            }
+        }
+
+        return ['CriadoEm' => $item['created_at'] ?? null, 'Links' => array_values(array_unique($links))];
     }
 
     /** @return array<string, array{available: bool, comments: array}> */
@@ -1039,7 +1064,7 @@ GRAPHQL;
      */
     public function boardTab(string $token, string $boardId): array
     {
-        $items = 'items { id name url created_at group { title } column_values { id text type ... on BoardRelationValue { display_value } ... on MirrorValue { display_value } } }';
+        $items = 'items { id name url created_at group { title } column_values { id text type ... on BoardRelationValue { display_value linked_item_ids } ... on MirrorValue { display_value } } }';
         $data = $this->query($token, 'query ($board: [ID!]!) { boards(ids: $board) { name columns { id title type settings_str } items_page(limit: 500) { cursor '.$items.' } } }', ['board' => [$boardId]]);
         $board = $data['boards'][0] ?? throw new RuntimeException('Quadro não encontrado ou sem permissão de leitura.');
         $all = $board['items_page']['items'] ?? [];
@@ -1079,6 +1104,7 @@ GRAPHQL;
             'Solicitante' => trim($this->text($item, $map['Solicitante'] ?? null)),
             'DataRegistro' => $this->text($item, $map['DataRegistro'] ?? null),
             'Responsavel' => $this->text($item, $map['Responsavel'] ?? null),
+            'Links' => $this->origin($item, [])['Links'],
         ], $all);
 
         return [
