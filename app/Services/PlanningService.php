@@ -337,6 +337,12 @@ class PlanningService
         if ($column === '' || $sprintItem === false) {
             throw new RuntimeException("Não encontrei a {$session->sprint_name} no quadro de Sprints do Monday para ligar os cards estimados. Atualize os dados e tente encerrar de novo.");
         }
+        // Card apagado no Monday (ou que saiu do quadro) depois de estimado não tem o que ligar e não trava o encerramento.
+        $existing = $this->existingItemIds($connection, $pending->pluck('item_id')->all());
+        [$pending, $gone] = $pending->partition(fn (PlanningRound $round): bool => in_array($round->item_id, $existing, true));
+        if ($gone->isNotEmpty()) {
+            Log::warning('Cards estimados que não existem mais no quadro ficaram fora da sprint ao encerrar a planning.', ['sprint' => $session->sprint, 'cards' => $gone->pluck('item_name', 'item_id')->all()]);
+        }
         $failed = [];
         $linked = 0;
         foreach ($pending as $round) {
@@ -357,6 +363,27 @@ class PlanningService
         Log::info('Cards estimados ligados à sprint ao encerrar a planning.', ['sprint' => $session->sprint, 'cards' => $linked]);
 
         return $linked;
+    }
+
+    /**
+     * Ids, entre os informados, dos cards que ainda existem no quadro Tarefas. O Monday não devolve card apagado.
+     *
+     * @param  list<string>  $itemIds
+     * @return list<string>
+     */
+    private function existingItemIds(MondayConnection $connection, array $itemIds): array
+    {
+        $existing = [];
+        foreach (array_chunk($itemIds, 100) as $chunk) {
+            $items = $this->monday->query((string) $connection->token, 'query ($ids: [ID!]!) { items(ids: $ids, limit: 100) { id board { id } } }', ['ids' => $chunk])['items'] ?? [];
+            foreach ($items as $item) {
+                if ((string) ($item['board']['id'] ?? '') === (string) $connection->board_id) {
+                    $existing[] = (string) $item['id'];
+                }
+            }
+        }
+
+        return $existing;
     }
 
     /**
