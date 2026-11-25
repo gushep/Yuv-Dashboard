@@ -476,16 +476,15 @@ window.Planning = (() => {
   // ── Modais ───────────────────────────────────────────────────────────────────
   /**
    * Encerrar a planning: pede o Objetivo da Sprint (obrigatório; ao reabrir a mesa, vem o já registrado para revisar)
-   * e avisa o que acontece com a carta na mesa e com os cards estimados.
+   * e avisa o que acontece com a carta na mesa.
    */
   function openCloseDialog() {
-    const session = state.data.session, count = new Set(state.data.estimated.map(item => item.itemId)).size;
+    const session = state.data.session;
     el('pp-close-sub').textContent = session.sprintName;
     el('pp-goal').value = session.goal || '';
     el('pp-close-message').textContent = '';
     el('pp-close-notes').textContent = [
       state.data.round ? 'A carta que está na mesa sai sem gravar nada.' : '',
-      count ? `Os ${count} card(s) estimados serão ligados à ${session.sprintName} na coluna Sprint do Monday.` : '',
       'A mesa pode ser reaberta pelo botão Entrar na mesa até a sprint terminar.'
     ].filter(Boolean).join(' ');
     el('pp-close-dialog').showModal();
@@ -496,11 +495,10 @@ window.Planning = (() => {
     event.preventDefault();
     const goal = el('pp-goal').value.trim();
     if (!goal) { el('pp-close-message').textContent = 'Informe o objetivo da sprint para encerrar a planning.'; el('pp-goal').focus(); return; }
-    const session = state.data.session, count = new Set(state.data.estimated.map(item => item.itemId)).size;
+    const session = state.data.session;
     if (!await act(`/sessions/${session.id}/close`, {goal})) { el('pp-close-message').textContent = state.error; return; }
     el('pp-close-dialog').close();
     state.view = 'lobby'; state.history = null; loadHistory();
-    if (count) alert(`Planning encerrada: ${count} card(s) ligados à ${session.sprintName}.`);
   }
 
   function openSprintDialog() {

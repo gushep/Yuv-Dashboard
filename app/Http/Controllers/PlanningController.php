@@ -45,7 +45,7 @@ class PlanningController extends Controller
             ['goal.required' => 'Informe o objetivo da sprint para encerrar a planning.', 'goal.max' => 'O objetivo da sprint deve ter no máximo 2.000 caracteres.'],
         );
 
-        return $this->table($request, fn () => $this->planning->closeTable($this->connection(), $session, trim($data['goal'])));
+        return $this->table($request, fn () => $this->planning->closeTable($session, trim($data['goal'])));
     }
 
     /** Como foi a planning de uma sprint (só leitura), com as Dailies da sprint. */

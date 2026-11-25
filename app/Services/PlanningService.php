@@ -34,6 +34,12 @@ class PlanningService
     /** Marcas do escopo no comentário do card, da versão mais nova para a mais antiga. */
     private const SCOPE_MARKS = ['Escopo Funcional V3', 'Escopo Funcional V2', 'Escopo Funcional V1', 'Escopo V1', '[YUV -'];
 
+    /** Eventos do log do Monday em que o card sai do quadro Tarefas. */
+    private const CARD_REMOVED_EVENTS = ['delete_pulse', 'batch_delete_pulses', 'archive_pulse', 'move_pulse_from_board'];
+
+    /** Eventos do log do Monday em que o card volta ao quadro Tarefas. */
+    private const CARD_RESTORED_EVENTS = ['restore_pulse', 'move_pulse_into_board'];
+
     public function __construct(private MondayService $monday, private MondaySnapshotService $snapshots) {}
 
     /**
@@ -56,7 +62,7 @@ class PlanningService
         PlanningParticipant::updateOrCreate(['planning_session_id' => $session->id, 'user_id' => $user->id], ['last_seen_at' => now()]);
         $round = $session->rounds()->whereIn('status', PlanningStatus::open())->latest('id')->first();
         $votes = $round ? $round->votes()->get()->keyBy('user_id') : collect();
-        $estimated = $session->rounds()->where('status', PlanningStatus::Closed)->orderBy('closed_at')->get();
+        $estimated = $this->withoutRemovedCards($connection, $session->rounds()->where('status', PlanningStatus::Closed)->orderBy('closed_at')->get());
         $seats = $this->seats($session, $round, $votes, $user);
 
         return [
@@ -193,8 +199,8 @@ class PlanningService
         if ($sessions->isEmpty() && $schedule === null) {
             throw new RuntimeException("A Sprint {$sprint} não está no cronograma de sprints do Monday.");
         }
-        $rounds = PlanningRound::query()->whereIn('planning_session_id', $sessions->modelKeys())->where('status', PlanningStatus::Closed)
-            ->with(['votes.user', 'decider'])->orderBy('closed_at')->get();
+        $rounds = $this->withoutRemovedCards($connection, PlanningRound::query()->whereIn('planning_session_id', $sessions->modelKeys())->where('status', PlanningStatus::Closed)
+            ->with(['votes.user', 'decider'])->orderBy('closed_at')->get());
         // Sprint planejada fora do app: sem cartas nem decisões; a tela mostra os cards da sprint com o Tempo estimado do Monday.
         $cards = $sessions->isEmpty() ? collect($snapshot['rows'] ?? [])
             ->filter(fn (array $row): bool => (int) ($row['Sprint'] ?? 0) === $sprint && ! SprintRules::isRemoved($row['Status'] ?? null))
@@ -237,6 +243,29 @@ class PlanningService
                     ->sortBy('name')->values()->all(),
             ])->all(),
         ];
+    }
+
+    /**
+     * Tira os cards que saíram do quadro Tarefas depois de estimados (apagados, arquivados ou movidos para outro quadro),
+     * pelo último evento de entrada ou saída de cada card no log de atividades copiado do Monday. Restaurado volta a valer.
+     *
+     * @param  Collection<int, PlanningRound>  $rounds
+     * @return Collection<int, PlanningRound>
+     */
+    private function withoutRemovedCards(MondayConnection $connection, Collection $rounds): Collection
+    {
+        if ($rounds->isEmpty()) {
+            return $rounds;
+        }
+        $removed = MondayActivityEvent::query()->where('board_id', (string) $connection->board_id)
+            ->whereIn('item_id', $rounds->pluck('item_id')->unique()->all())
+            ->whereIn('event', [...self::CARD_REMOVED_EVENTS, ...self::CARD_RESTORED_EVENTS])
+            ->orderBy('occurred_at')->orderBy('id')->get(['item_id', 'event'])
+            ->groupBy('item_id')
+            ->filter(fn (Collection $events): bool => in_array($events->last()->event, self::CARD_REMOVED_EVENTS, true))
+            ->keys()->map(fn (mixed $id): string => (string) $id)->all();
+
+        return $rounds->reject(fn (PlanningRound $round): bool => in_array((string) $round->item_id, $removed, true))->values();
     }
 
     /**
@@ -292,11 +321,10 @@ class PlanningService
     }
 
     /**
-     * Encerra a mesa; um card que ainda estava nela sai sem gravar nada. Antes, cada card estimado na mesa é ligado à
-     * sprint da planning pela coluna Sprint do quadro Tarefas (os que já estão nela ficam como estão). Se o Monday recusar
-     * algum, a mesa continua aberta para tentar de novo.
+     * Encerra a mesa e registra o objetivo da sprint; um card que ainda estava nela sai sem gravar nada. O encerramento
+     * não mexe no Monday: a planning é o jogo das estimativas, e a coluna Sprint dos cards é cuidada no próprio Monday.
      */
-    public function closeTable(MondayConnection $connection, PlanningSession $session, string $goal): void
+    public function closeTable(PlanningSession $session, string $goal): void
     {
         if ($session->status !== PlanningSession::OPEN) {
             throw new RuntimeException('Esta planning já foi encerrada.');
@@ -304,7 +332,6 @@ class PlanningService
         if (trim($goal) === '') {
             throw new RuntimeException('Informe o objetivo da sprint para encerrar a planning.');
         }
-        $this->linkEstimatedToSprint($connection, $session);
         DB::transaction(function () use ($session, $goal): void {
             $session->rounds()->whereIn('status', PlanningStatus::open())->update(['status' => PlanningStatus::Canceled, 'closed_at' => now()]);
             // O objetivo fica na mesa da sprint (uma só, reaberta quando preciso) e é lido pelo histórico e pelo Daily Hub.
@@ -316,74 +343,6 @@ class PlanningService
     public function goal(int $sprint): ?string
     {
         return PlanningSession::query()->where('sprint', $sprint)->whereNotNull('goal')->latest('id')->value('goal');
-    }
-
-    /**
-     * Liga os cards estimados na mesa à sprint da planning (coluna Sprint, que conecta ao quadro de Sprints).
-     *
-     * @return int quantos cards foram ligados agora
-     */
-    private function linkEstimatedToSprint(MondayConnection $connection, PlanningSession $session): int
-    {
-        $estimated = $session->rounds()->where('status', PlanningStatus::Closed)->get()->unique('item_id');
-        $snapshot = $this->snapshots->latest($connection, PHP_INT_MAX);
-        $inSprint = collect($snapshot['rows'] ?? [])->where('Sprint', $session->sprint)->pluck('Id')->map(fn (mixed $id): string => (string) $id)->all();
-        $pending = $estimated->reject(fn (PlanningRound $round): bool => in_array($round->item_id, $inSprint, true));
-        if ($pending->isEmpty()) {
-            return 0;
-        }
-        $column = (string) (($connection->column_map ?? [])['Sprint'] ?? '');
-        $sprintItem = array_search($session->sprint, $snapshot['sprintItems'] ?? [], true);
-        if ($column === '' || $sprintItem === false) {
-            throw new RuntimeException("Não encontrei a {$session->sprint_name} no quadro de Sprints do Monday para ligar os cards estimados. Atualize os dados e tente encerrar de novo.");
-        }
-        // Card apagado no Monday (ou que saiu do quadro) depois de estimado não tem o que ligar e não trava o encerramento.
-        $existing = $this->existingItemIds($connection, $pending->pluck('item_id')->all());
-        [$pending, $gone] = $pending->partition(fn (PlanningRound $round): bool => in_array($round->item_id, $existing, true));
-        if ($gone->isNotEmpty()) {
-            Log::warning('Cards estimados que não existem mais no quadro ficaram fora da sprint ao encerrar a planning.', ['sprint' => $session->sprint, 'cards' => $gone->pluck('item_name', 'item_id')->all()]);
-        }
-        $failed = [];
-        $linked = 0;
-        foreach ($pending as $round) {
-            try {
-                $this->monday->changeItemColumn((string) $connection->token, [(string) $connection->board_id => null], $round->item_id, $column, [(string) $sprintItem]);
-                $linked++;
-            } catch (RuntimeException $exception) {
-                report($exception);
-                $failed[] = $round->item_name;
-            }
-        }
-        if ($linked > 0) {
-            $this->snapshots->markStale();
-        }
-        if ($failed !== []) {
-            throw new RuntimeException("O Monday não ligou à {$session->sprint_name}: ".implode(', ', $failed).'. A planning continua aberta; tente encerrar de novo.');
-        }
-        Log::info('Cards estimados ligados à sprint ao encerrar a planning.', ['sprint' => $session->sprint, 'cards' => $linked]);
-
-        return $linked;
-    }
-
-    /**
-     * Ids, entre os informados, dos cards que ainda existem no quadro Tarefas. O Monday não devolve card apagado.
-     *
-     * @param  list<string>  $itemIds
-     * @return list<string>
-     */
-    private function existingItemIds(MondayConnection $connection, array $itemIds): array
-    {
-        $existing = [];
-        foreach (array_chunk($itemIds, 100) as $chunk) {
-            $items = $this->monday->query((string) $connection->token, 'query ($ids: [ID!]!) { items(ids: $ids, limit: 100) { id board { id } } }', ['ids' => $chunk])['items'] ?? [];
-            foreach ($items as $item) {
-                if ((string) ($item['board']['id'] ?? '') === (string) $connection->board_id) {
-                    $existing[] = (string) $item['id'];
-                }
-            }
-        }
-
-        return $existing;
     }
 
     /**

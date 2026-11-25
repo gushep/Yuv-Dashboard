@@ -249,61 +249,35 @@ class PlanningPokerTest extends TestCase
         $this->getJson(route('planning.review', 18))->assertOk()->assertJsonPath('goal', null);
     }
 
-    public function test_closing_the_planning_links_the_estimated_cards_to_its_sprint_on_monday(): void
+    public function test_cards_removed_from_the_board_after_being_estimated_leave_the_table_and_the_review(): void
     {
-        $snapshot = Cache::get(MondaySnapshotService::CACHE_KEY);
-        $snapshot['sprintItems'] = ['5019' => 19, '5020' => 20];
-        Cache::put(MondaySnapshotService::CACHE_KEY, $snapshot, 3600);
+        $session = PlanningSession::factory()->create(['sprint' => 20, 'sprint_name' => 'Sprint 20']);
+        $estimate = fn (string $id, string $name): PlanningRound => PlanningRound::factory()->for($session, 'session')
+            ->create(['status' => PlanningStatus::Closed, 'item_id' => $id, 'item_name' => $name, 'item_owner' => 'Ana', 'final_estimate' => 4, 'closed_at' => now()]);
+        $estimate('901', 'Relatório de jornada');
+        $estimate('903', 'Criar tarefa');
+        $estimate('904', 'Apagado e restaurado');
+        $log = fn (string $id, string $event, int $minutes) => MondayActivityEvent::factory()->create(['board_id' => '123', 'item_id' => $id, 'event' => $event, 'occurred_at' => now()->addMinutes($minutes)]);
+        $log('903', 'delete_pulse', 1);
+        $log('904', 'delete_pulse', 1);
+        $log('904', 'restore_pulse', 2);
+        $this->actingAs(User::factory()->withScreens(Screen::Planning)->scrumMaster()->create());
+
+        $this->getJson(route('planning.show'))->assertOk()
+            ->assertJsonPath('estimated.*.itemId', ['901', '904'])
+            ->assertJsonPath('load.0.planned', 8);
+        $this->getJson(route('planning.review', 20))->assertOk()->assertJsonPath('rounds.*.itemId', ['901', '904']);
+    }
+
+    public function test_closing_the_planning_does_not_change_the_cards_on_monday(): void
+    {
         $session = PlanningSession::factory()->create();
         PlanningRound::factory()->for($session, 'session')->create(['status' => PlanningStatus::Closed, 'item_id' => '901', 'item_name' => 'Relatório de jornada', 'final_estimate' => 6]);
-        // Reestimado: a rodada substituída não liga de novo.
-        PlanningRound::factory()->for($session, 'session')->create(['status' => PlanningStatus::Canceled, 'item_id' => '902', 'item_name' => 'Interrompido']);
-        Http::fakeSequence('api.monday.com/v2')
-            ->push(['data' => ['items' => [['id' => '901', 'board' => ['id' => '123']]]]])
-            ->push(['data' => ['items' => [['id' => '901', 'board' => ['id' => '123', 'columns' => [['id' => 'task_sprint', 'title' => 'Sprint', 'type' => 'board_relation', 'settings_str' => '{"boardIds":[456]}']]]]]]])
-            ->push(['data' => ['change_multiple_column_values' => ['id' => '901']]]);
         $this->actingAs(User::factory()->withScreens(Screen::Planning)->scrumMaster()->create());
 
         $this->postJson(route('planning.sessions.close', $session), ['goal' => 'Entregar o relatório de jornada.'])->assertOk()->assertJsonPath('session', null);
 
-        Http::assertSentCount(3);
-        Http::assertSent(fn (Request $request): bool => str_contains((string) $request['query'], 'change_multiple_column_values')
-            && $request['variables']['item'] === '901' && json_decode($request['variables']['values'], true) === ['task_sprint' => ['item_ids' => [5020]]]);
-        $this->assertSame(PlanningSession::CLOSED, $session->fresh()->status);
-    }
-
-    public function test_planning_stays_open_when_monday_refuses_to_link_a_card_to_the_sprint(): void
-    {
-        $snapshot = Cache::get(MondaySnapshotService::CACHE_KEY);
-        $snapshot['sprintItems'] = ['5020' => 20];
-        Cache::put(MondaySnapshotService::CACHE_KEY, $snapshot, 3600);
-        $session = PlanningSession::factory()->create();
-        PlanningRound::factory()->for($session, 'session')->create(['status' => PlanningStatus::Closed, 'item_id' => '901', 'item_name' => 'Relatório de jornada', 'final_estimate' => 6]);
-        Http::fakeSequence('api.monday.com/v2')
-            ->push(['data' => ['items' => [['id' => '901', 'board' => ['id' => '123']]]]])
-            ->push(['errors' => [['message' => 'Sem permissão']]]);
-        $this->actingAs(User::factory()->withScreens(Screen::Planning)->scrumMaster()->create());
-
-        $this->postJson(route('planning.sessions.close', $session), ['goal' => 'Entregar o relatório de jornada.'])->assertUnprocessable()
-            ->assertJsonPath('error', 'O Monday não ligou à Sprint 20: Relatório de jornada. A planning continua aberta; tente encerrar de novo.');
-        $this->assertSame(PlanningSession::OPEN, $session->fresh()->status);
-    }
-
-    public function test_a_card_deleted_on_monday_after_being_estimated_does_not_block_closing_the_planning(): void
-    {
-        $snapshot = Cache::get(MondaySnapshotService::CACHE_KEY);
-        $snapshot['sprintItems'] = ['5020' => 20];
-        Cache::put(MondaySnapshotService::CACHE_KEY, $snapshot, 3600);
-        $session = PlanningSession::factory()->create();
-        PlanningRound::factory()->for($session, 'session')->create(['status' => PlanningStatus::Closed, 'item_id' => '903', 'item_name' => 'Criar tarefa', 'final_estimate' => 2]);
-        // O Monday não devolve o card apagado.
-        Http::fakeSequence('api.monday.com/v2')->push(['data' => ['items' => []]]);
-        $this->actingAs(User::factory()->withScreens(Screen::Planning)->scrumMaster()->create());
-
-        $this->postJson(route('planning.sessions.close', $session), ['goal' => 'Entregar o relatório de jornada.'])->assertOk()->assertJsonPath('session', null);
-
-        Http::assertSentCount(1);
-        Http::assertNotSent(fn (Request $request): bool => str_contains((string) $request['query'], 'change_multiple_column_values'));
+        Http::assertNothingSent();
         $this->assertSame(PlanningSession::CLOSED, $session->fresh()->status);
     }
 

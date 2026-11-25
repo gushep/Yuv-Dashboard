@@ -85,7 +85,7 @@ window.ScreenTours = (() => {
       {element: '#pp-controls', title: 'Sua carta e as ações da rodada', description: 'Jogue as horas (ou vote vazio, sem contexto). O Maestro abre a estimativa, revela as cartas, escolhe entre a IA e a média do time ou interrompe a rodada.'},
       {element: '#pp-load', title: 'Carga do time', description: 'Full stack (capacidade sem o Bombeiro, sem os cards de Suporte) e Projetos, com capacidade, planejado e disponível em horas e %, e cada pessoa.'},
       {element: '#pp-hand-section', title: 'Sua mão', description: 'Os cards do Backlog para jogar na mesa. Com uma carta na mesa, jogar outra interrompe a estimativa atual.'},
-      {element: '#pp-estimated', title: 'Estimados nesta planning', description: 'O que já foi decidido. <strong>Reestimar</strong> devolve o card à mesa; ao encerrar, os estimados são ligados à sprint no Monday.'}
+      {element: '#pp-estimated', title: 'Estimados nesta planning', description: 'O que já foi decidido. <strong>Reestimar</strong> devolve o card à mesa.'}
     ]},
     bombeiro: {title: 'Painel do Bombeiro', steps: () => [
       {title: 'Painel do Bombeiro', description: 'As demandas de Suporte da sprint, para acompanhar na TV. Atualiza sozinho a cada 60 segundos.'},
