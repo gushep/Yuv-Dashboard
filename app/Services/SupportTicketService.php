@@ -153,7 +153,7 @@ class SupportTicketService
      *
      * @return array{number: int, name: string, itemId: string}
      */
-    private function currentSprint(MondayConnection $connection): array
+    public function currentSprint(MondayConnection $connection): array
     {
         // O cronograma das sprints quase não muda: o último snapshot salvo basta, sem esperar o Monday.
         $snapshot = $this->snapshots->latest($connection, PHP_INT_MAX);

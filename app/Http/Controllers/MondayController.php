@@ -511,20 +511,11 @@ class MondayController extends Controller
     }
 
     /**
-     * Quadros cujos cards o dashboard lê e atualiza, com a coluna de status mapeada (null: detectada pelo título).
-     *
      * @return array<string, ?string>
      */
     private function itemBoards(MondayConnection $connection): array
     {
-        $boards = [(string) $connection->board_id => $connection->column_map['Status'] ?? null];
-        foreach (MondaySnapshotService::BOARD_TABS as $column) {
-            if (filled($connection->{$column})) {
-                $boards[(string) $connection->{$column}] ??= null;
-            }
-        }
-
-        return $boards;
+        return $connection->itemBoards();
     }
 
     private function configuredConnection(): MondayConnection

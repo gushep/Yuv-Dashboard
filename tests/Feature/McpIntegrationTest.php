@@ -41,10 +41,13 @@ class McpIntegrationTest extends TestCase
 
         $response = $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list']);
 
-        $response->assertOk()->assertJsonCount(30, 'result.tools');
+        $response->assertOk()->assertJsonCount(33, 'result.tools');
         $names = array_column($response->json('result.tools'), 'name');
         $this->assertContains('client-report', $names);
         $this->assertNotContains('create-ticket', $names);
+        // Com a tela Daily e sem a permissão de atualizar cards: impedimentos sim, alterar cards não.
+        $this->assertContains('open-impediment', $names);
+        $this->assertNotContains('update-task', $names);
         $this->assertContains('daily-metrics', $names);
         $this->assertContains('okrs', $names);
         $this->assertContains('publish-scope', $names);

@@ -16,7 +16,8 @@ use RuntimeException;
 
 /**
  * Ferramenta do MCP que corresponde a uma tela do Metrics: só aparece e só responde para quem tem acesso à tela, e
- * devolve os mesmos dados que a tela recebe do servidor. Somente leitura.
+ * devolve os mesmos dados que a tela recebe do servidor. As que alteram dados (impedimentos da Daily) fazem a mesma
+ * ação da tela e declaram IsReadOnly(false).
  */
 abstract class ScreenTool extends Tool
 {

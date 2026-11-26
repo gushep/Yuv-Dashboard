@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\MondaySnapshotService;
 use App\Support\TeamRules;
 use Illuminate\Database\Eloquent\Model;
 
@@ -50,6 +51,24 @@ class MondayConnection extends Model
     public function supportReserveMinutes(int $sprint): int
     {
         return (int) ($this->forecast_settings['supportReserves'][(string) $sprint] ?? self::DEFAULT_SUPPORT_RESERVE_MINUTES);
+    }
+
+    /**
+     * Quadros cujos cards podem ser lidos e alterados pelo Metrics (tela Tarefas e MCP): o de Tarefas, com a coluna de
+     * status mapeada, e os das abas Roadmap e Backlog, em que a coluna de status é reconhecida pelo título.
+     *
+     * @return array<string, ?string> quadro => coluna de status mapeada
+     */
+    public function itemBoards(): array
+    {
+        $boards = [(string) $this->board_id => $this->column_map['Status'] ?? null];
+        foreach (MondaySnapshotService::BOARD_TABS as $column) {
+            if (filled($this->{$column})) {
+                $boards[(string) $this->{$column}] ??= null;
+            }
+        }
+
+        return $boards;
     }
 
     public static function current(): self

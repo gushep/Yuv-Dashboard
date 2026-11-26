@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\SprintRules;
+use Closure;
 use DateTimeImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -605,24 +606,155 @@ GRAPHQL;
      */
     public function changeItemColumn(string $token, array $boards, string $itemId, string $columnId, mixed $value): void
     {
+        $this->changeItemColumns($token, $boards, $itemId, [$columnId => $value]);
+    }
+
+    /**
+     * Altera vários campos do card (e o nome, com a chave "name") numa única alteração no Monday. Cada chave é o id ou
+     * o título da coluna; os valores seguem o formato do editor de cada tipo e vazio limpa o campo. Um valor inválido
+     * recusa a alteração inteira antes de chamar o Monday.
+     *
+     * @param  array<string, mixed>  $values
+     * @return list<string> nomes dos campos alterados
+     */
+    public function changeItemColumns(string $token, array $boards, string $itemId, array $values): array
+    {
         $query = 'query ($ids: [ID!]!) { items(ids: $ids) { id board { id columns { id title type settings_str } } } }';
         $item = $this->boardItem($token, array_keys($boards), $query, ['ids' => [$itemId]]);
-        if ($columnId === 'name') {
-            $name = is_string($value) ? trim($value) : '';
-            if ($name === '' || mb_strlen($name) > 255) {
-                throw new RuntimeException('Informe um nome de até 255 caracteres.');
-            }
-            $payload = $name;
-        } else {
-            $column = collect($item['board']['columns'] ?? [])->firstWhere('id', $columnId)
-                ?? throw new RuntimeException('Coluna não encontrada neste quadro.');
-            $payload = $this->columnPayload($column, $value);
-        }
+        ['values' => $payload, 'titles' => $titles] = $this->columnValues($item['board']['columns'] ?? [], $values, true);
         $mutation = 'mutation ($board: ID!, $item: ID!, $values: JSON!) { change_multiple_column_values(board_id: $board, item_id: $item, column_values: $values) { id } }';
         $this->query($token, $mutation, [
             'board' => (string) $item['board']['id'], 'item' => $itemId,
-            'values' => json_encode([$columnId => $payload], JSON_UNESCAPED_UNICODE),
+            'values' => json_encode($payload, JSON_UNESCAPED_UNICODE),
         ]);
+
+        return $titles;
+    }
+
+    /**
+     * Cria um card no quadro com os campos informados (chave: id ou título da coluna, no formato do editor). Os padrões
+     * (chave: id da coluna) só valem para as colunas que não vieram nos campos; um padrão pode ser uma função que
+     * recebe a coluna e devolve o valor (ex.: o rótulo de "não planejado" do quadro).
+     *
+     * @param  array<string, mixed>  $values
+     * @param  array<string, mixed>  $defaults
+     * @return array{id: string, url: string, defaults: list<string>}
+     */
+    public function createItem(string $token, string $boardId, string $name, array $values, array $defaults = []): array
+    {
+        $name = trim($name);
+        if ($name === '' || mb_strlen($name) > 255) {
+            throw new RuntimeException('Informe um nome de até 255 caracteres.');
+        }
+        $columns = $this->boardColumns($token, $boardId);
+        ['values' => $payload] = $this->columnValues($columns, $values, false);
+        $applied = [];
+        foreach ($defaults as $columnId => $default) {
+            $column = collect($columns)->firstWhere('id', (string) $columnId);
+            if ($column === null || array_key_exists((string) $columnId, $payload)) {
+                continue;
+            }
+            $payload[(string) $columnId] = $this->columnPayload($column, $default instanceof Closure ? $default($column) : $default);
+            $applied[] = (string) $column['title'];
+        }
+        $mutation = 'mutation ($board: ID!, $name: String!, $values: JSON!) { create_item(board_id: $board, item_name: $name, column_values: $values) { id url } }';
+        $created = $this->query($token, $mutation, [
+            'board' => $boardId, 'name' => $name, 'values' => json_encode((object) $payload, JSON_UNESCAPED_UNICODE),
+        ])['create_item'] ?? null;
+        if (empty($created['id'])) {
+            throw new RuntimeException('O Monday não confirmou a criação do card.');
+        }
+
+        return ['id' => (string) $created['id'], 'url' => (string) ($created['url'] ?? ''), 'defaults' => $applied];
+    }
+
+    /**
+     * Arquiva o card no Monday (ele pode ser restaurado pelo arquivo do quadro).
+     *
+     * @return array{id: string, name: string}
+     */
+    public function archiveItem(string $token, array $boards, string $itemId): array
+    {
+        $item = $this->boardItem($token, array_keys($boards), 'query ($ids: [ID!]!) { items(ids: $ids) { id name board { id } } }', ['ids' => [$itemId]]);
+        $archived = $this->query($token, 'mutation ($item: ID!) { archive_item(item_id: $item) { id } }', ['item' => $itemId])['archive_item'] ?? null;
+        if ((string) ($archived['id'] ?? '') !== $itemId) {
+            throw new RuntimeException('O Monday não confirmou o arquivamento do card.');
+        }
+
+        return ['id' => $itemId, 'name' => (string) ($item['name'] ?? '')];
+    }
+
+    /**
+     * Quadro de um card com as colunas, para saber quais campos ele aceita.
+     *
+     * @return array{id: string, name: string, columns: list<array<string, mixed>>}
+     */
+    public function itemBoard(string $token, array $boards, string $itemId): array
+    {
+        $item = $this->boardItem($token, array_keys($boards), 'query ($ids: [ID!]!) { items(ids: $ids) { id board { id name columns { id title type settings_str } } } }', ['ids' => [$itemId]]);
+
+        return ['id' => (string) $item['board']['id'], 'name' => (string) ($item['board']['name'] ?? ''), 'columns' => $item['board']['columns'] ?? []];
+    }
+
+    /**
+     * Campos editáveis entre as colunas informadas, com as opções de cada um: rótulos (status e dropdown), pessoas
+     * ativas da conta (pessoas) e itens do quadro ligado (Conectar quadros, como Sprint e Épico).
+     *
+     * @param  list<array<string, mixed>>  $columns
+     * @return list<array{id: string, title: string, type: string, options?: list<mixed>}>
+     */
+    public function editableColumns(string $token, array $columns): array
+    {
+        $people = null;
+        $editable = [];
+        foreach ($columns as $column) {
+            $type = (string) ($column['type'] ?? '');
+            if (! in_array($type, self::EDITABLE_TYPES, true)) {
+                continue;
+            }
+            $options = match ($type) {
+                'status', 'dropdown' => array_column($this->labelOptions($column, $type), 'label'),
+                'people' => $people ??= $this->activeUsers($token),
+                'board_relation' => $this->relationOptions($token, $column),
+                default => null,
+            };
+            $editable[] = ['id' => (string) $column['id'], 'title' => (string) $column['title'], 'type' => $type, ...($options === null ? [] : ['options' => $options])];
+        }
+
+        return $editable;
+    }
+
+    /**
+     * Valores no formato do Monday para os campos informados (chave: id ou título da coluna; "name" é o nome do card
+     * quando $acceptsName).
+     *
+     * @param  list<array<string, mixed>>  $columns
+     * @param  array<string, mixed>  $values
+     * @return array{values: array<string, mixed>, titles: list<string>}
+     */
+    private function columnValues(array $columns, array $values, bool $acceptsName): array
+    {
+        $payload = $titles = [];
+        foreach ($values as $key => $value) {
+            $key = trim((string) $key);
+            if ($acceptsName && $key === 'name') {
+                $name = is_string($value) ? trim($value) : '';
+                if ($name === '' || mb_strlen($name) > 255) {
+                    throw new RuntimeException('Informe um nome de até 255 caracteres.');
+                }
+                $payload['name'] = $name;
+                $titles[] = 'Nome';
+
+                continue;
+            }
+            $column = collect($columns)->firstWhere('id', $key)
+                ?? collect($columns)->first(fn (array $column): bool => $this->normalizedTitle((string) ($column['title'] ?? '')) === $this->normalizedTitle($key))
+                ?? throw new RuntimeException("Coluna não encontrada neste quadro: {$key}.");
+            $payload[(string) $column['id']] = $this->columnPayload($column, $value);
+            $titles[] = (string) $column['title'];
+        }
+
+        return ['values' => $payload, 'titles' => $titles];
     }
 
     /**
@@ -656,18 +788,29 @@ GRAPHQL;
             return $this->activeUsers($token);
         }
         if ($column['type'] === 'board_relation') {
-            $settings = json_decode((string) ($column['settings_str'] ?? ''), true) ?: [];
-            $boardIds = array_values(array_unique(array_map('strval', $settings['boardIds'] ?? (isset($settings['boardId']) ? [$settings['boardId']] : []))));
-            if ($boardIds === []) {
-                return [];
-            }
-            $linked = $this->query($token, 'query ($ids: [ID!]!) { boards(ids: $ids) { items_page(limit: 500) { items { id name } } } }', ['ids' => $boardIds])['boards'] ?? [];
-
-            return array_map(fn (array $entry): array => ['id' => (string) $entry['id'], 'name' => (string) $entry['name']],
-                array_merge(...array_map(fn (array $board): array => $board['items_page']['items'] ?? [], $linked)));
+            return $this->relationOptions($token, $column);
         }
 
         throw new RuntimeException('Este campo não tem lista de opções.');
+    }
+
+    /**
+     * Itens dos quadros ligados a uma coluna Conectar quadros (ex.: as sprints do cronograma).
+     *
+     * @param  array<string, mixed>  $column
+     * @return list<array{id: string, name: string}>
+     */
+    private function relationOptions(string $token, array $column): array
+    {
+        $settings = json_decode((string) ($column['settings_str'] ?? ''), true) ?: [];
+        $boardIds = array_values(array_unique(array_map('strval', $settings['boardIds'] ?? (isset($settings['boardId']) ? [$settings['boardId']] : []))));
+        if ($boardIds === []) {
+            return [];
+        }
+        $linked = $this->query($token, 'query ($ids: [ID!]!) { boards(ids: $ids) { items_page(limit: 500) { items { id name } } } }', ['ids' => $boardIds])['boards'] ?? [];
+
+        return array_map(fn (array $entry): array => ['id' => (string) $entry['id'], 'name' => (string) $entry['name']],
+            array_merge(...array_map(fn (array $board): array => $board['items_page']['items'] ?? [], $linked)));
     }
 
     /**

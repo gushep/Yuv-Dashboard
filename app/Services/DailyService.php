@@ -498,9 +498,11 @@ class DailyService
     }
 
     /**
+     * Ação da Daily como as telas e o MCP mostram: responsável, card, situação, publicações e eventos.
+     *
      * @return array<string, mixed>
      */
-    private function present(DailyAction $action): array
+    public function present(DailyAction $action): array
     {
         $at = fn (?Carbon $value): ?string => $value?->toIso8601String();
 
