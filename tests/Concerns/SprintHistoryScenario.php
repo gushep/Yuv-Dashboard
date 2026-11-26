@@ -9,8 +9,8 @@ use Carbon\CarbonImmutable;
 /**
  * Cenário com histórico do Monday: hoje é quarta, 07/10/2026; a sprint 16 vai de 14/09 a 25/09 e a 17 de 28/09 a 09/10.
  *
- * - Card 1: passou da sprint 16 para a 17 em 28/09; concluído em 01/10.
- * - Card 2: ficou na 16 e só foi concluído em 30/09, depois do fim efetivo dela (27/09).
+ * - Card 1: passou da sprint 16 para a 17 em 28/09, na planning; concluído em 01/10.
+ * - Card 2: ficou na 16 e só foi concluído em 30/09, depois do fim efetivo dela (28/09, dia da planning da 17).
  * - Card 3: criado na 16 em 30/09, depois do fim dela.
  * - Card 4: em progresso desde 01/10 (parado há 4 dias úteis).
  * - Card 5: impedido desde 06/10 por mudança em lote (só o índice do rótulo).

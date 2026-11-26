@@ -130,37 +130,14 @@ final class SprintKpis
     }
 
     /**
-     * Arrastado: o mesmo card (Id) já esteve em sprint anterior, pelo histórico do Monday ou pelas linhas carregadas;
-     * cópias "(copy)" sem Id comum são reconhecidas pelo nome.
+     * Arrastado: a marca calculada ao carregar as sprints (ver SprintTimeline::carriedOverFlags) — a parte inacabada
+     * ficou como cópia "(copy)" na sprint anterior. Card só movido de uma sprint para a outra não conta.
      *
      * @param  array<string, mixed>  $item
      */
     public function isArrastado(array $item): bool
     {
-        if (self::truthy($item['Arrastado'] ?? null)) {
-            return true;
-        }
-        $sprint = self::number($item['Sprint'] ?? null);
-        $id = $item['Id'] ?? null;
-        if (self::truthy($id)) {
-            foreach ($this->data->rows as $row) {
-                if (($row['Id'] ?? null) === $id && self::number($row['Sprint'] ?? null) < $sprint) {
-                    return true;
-                }
-            }
-        }
-        $name = (string) ($item['Nome'] ?? '');
-        $base = mb_strtolower(trim((string) preg_replace('/\s*\(copy\)\s*/iu', '', $name)));
-        if (mb_strlen($base) < 8 || ! preg_match('/\(copy\)/i', $name)) {
-            return false;
-        }
-        foreach ($this->data->rows as $row) {
-            if (self::number($row['Sprint'] ?? null) < $sprint && str_contains(mb_strtolower((string) ($row['Nome'] ?? '')), $base)) {
-                return true;
-            }
-        }
-
-        return false;
+        return self::truthy($item['Arrastado'] ?? null);
     }
 
     /**

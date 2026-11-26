@@ -16,17 +16,21 @@ class SprintTimelineTest extends TestCase
     use RefreshDatabase;
     use SprintHistoryScenario;
 
-    public function test_closed_sprint_is_frozen_at_its_effective_end_with_moved_cards_and_without_later_cards(): void
+    public function test_closed_sprint_is_frozen_at_the_end_of_the_next_sprint_planning_day_without_later_cards(): void
     {
-        $timeline = $this->timeline();
+        $this->configureScenarioConnection();
+        $this->seedScenarioHistory();
+        // Na planning da 17 (28/09) o card 2 ainda passou para o QA: o fechamento da 16 entra nela.
+        $this->historyEvent('2', 'status', ['label' => ['text' => 'Em progresso']], ['label' => ['text' => 'QA - Testes']], '2026-09-28 11:00');
+        $timeline = SprintTimeline::fromDatabase($this->scenarioSnapshot(), MondayConnection::current());
 
         $sprint16 = collect($timeline->frozenRows('2026-10-07'))->where('Sprint', 16)->keyBy('Id');
 
-        $this->assertSame(['1', '2'], $sprint16->pluck('Id')->sort()->values()->all());
-        $this->assertSame('Em progresso', $sprint16['1']['Status']);
-        $this->assertSame('Em progresso', $sprint16['2']['Status']);
-        $this->assertSame('2026-09-27', $sprint16['2']['AsOf']);
-        $this->assertSame([16 => '2026-09-27', 17 => '2026-10-09'], $timeline->effectiveEnds());
+        // O card 1 foi movido para a 17 na planning e o 3 só foi criado depois: nenhum dos dois fica na 16.
+        $this->assertSame(['2'], $sprint16->pluck('Id')->values()->all());
+        $this->assertSame('QA - Testes', $sprint16['2']['Status']);
+        $this->assertSame('2026-09-28', $sprint16['2']['AsOf']);
+        $this->assertSame([16 => '2026-09-28', 17 => '2026-10-09'], $timeline->effectiveEnds());
     }
 
     public function test_open_sprint_rows_keep_their_current_state(): void
@@ -37,15 +41,21 @@ class SprintTimelineTest extends TestCase
         $this->assertNull($rows->firstWhere('Id', '1')['AsOf'] ?? null);
     }
 
-    public function test_cards_moved_from_an_earlier_sprint_are_marked_as_carried_over(): void
+    public function test_only_cards_with_an_unfinished_copy_in_the_previous_sprint_are_carried_over(): void
     {
         $this->configureScenarioConnection();
         $this->seedScenarioHistory();
-        // Card 4 passou da 16 para a 17 no último dia da 16, então a 16 congelada já não o mostra.
-        $this->historyEvent('4', 'sprint', ['linkedPulseIds' => [['linkedPulseId' => 9016]]], ['linkedPulseIds' => [['linkedPulseId' => 9017]]], '2026-09-25 18:00');
+        $snapshot = $this->scenarioSnapshot();
+        // Na planning da 17 (28/09, depois do fim da 16) o time copiou o card 4: a cópia inacabada fica na 16.
+        $snapshot['rows'][] = [...$snapshot['rows'][3], 'Id' => '40', 'Nome' => 'Card 4 (copy)', 'Sprint' => 16, 'Status' => 'Parado'];
+        $this->historyEvent('40', null, null, null, '2026-09-28 09:30', 'create_pulse');
+        // A cópia do card 5 terminou na 16: a continuação na 17 é outro trabalho, não arrastamento.
+        $snapshot['rows'][] = [...$snapshot['rows'][4], 'Id' => '50', 'Nome' => 'Card 5 (copy)', 'Sprint' => 16, 'Status' => 'Implementado'];
 
-        $rows = collect(SprintTimeline::fromDatabase($this->scenarioSnapshot(), MondayConnection::current())->frozenRows('2026-10-07'));
-        $this->assertSame(['1', '4'], $rows->where('Sprint', 17)->where('Arrastado', true)->pluck('Id')->sort()->values()->all());
+        $rows = collect(SprintTimeline::fromDatabase($snapshot, MondayConnection::current())->frozenRows('2026-10-07'));
+
+        // O card 1 só foi desvinculado da 16 e vinculado à 17: voltou para o backlog, não foi arrastado.
+        $this->assertSame(['4'], $rows->where('Sprint', 17)->where('Arrastado', true)->pluck('Id')->values()->all());
         $this->assertFalse($rows->where('Sprint', 16)->contains('Arrastado', true));
     }
 

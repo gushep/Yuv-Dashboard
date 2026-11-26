@@ -898,14 +898,8 @@ const clean=v=>v==null?'':String(v).trim();
 const esc=v=>clean(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function filtSp(sp){return DATA.filter(x=>x.Sprint===sp);}
 function devPeople(r){return clean(r.Responsavel).split(',').map(x=>x.trim()).filter(Boolean);}
-/** Arrastado: o mesmo card (Id) já esteve em sprint anterior, pelo histórico do Monday ou pelas linhas carregadas; cópias "(copy)" sem Id comum são reconhecidas pelo nome. */
-function isArrastado(item){
-  if(item.Arrastado) return true;
-  if(item.Id&&DATA.some(x=>x.Id===item.Id&&x.Sprint<item.Sprint)) return true;
-  const base=item.Nome.replace(/\s*\(copy\)\s*/gi,'').trim().toLowerCase();
-  if(base.length<8||!/\(copy\)/i.test(item.Nome)) return false;
-  return DATA.some(x=>x.Sprint<item.Sprint && x.Nome.toLowerCase().includes(base));
-}
+/** Arrastado: marca do servidor — a parte inacabada ficou como cópia "(copy)" na sprint anterior. Card só movido de uma sprint para a outra não conta. */
+function isArrastado(item){return !!item.Arrastado;}
 function sprintRangeLabel(){return SPRINTS.length?`S${SPRINTS[0]}–S${SPRINTS.at(-1)}`:'';}
 function toNum(v){if(!v) return 0; try{return parseFloat(String(v).replace(',','.'))||0;}catch{return 0;}}
 
@@ -1359,7 +1353,7 @@ const KPI_INFO={
   'Tickets de Suporte':{text:'Demandas de suporte atendidas na sprint.',criteria:'Tipo igual a Suporte, independente do campo Planejada.',list:'support'},
   'Retrabalho':{text:'Cards que precisaram voltar para ajuste.',criteria:'Coluna Retrabalho marcada ÷ total de itens. Meta: abaixo de 10%.',list:'rework'},
   'Índice Escopo Limpo':{text:'Quanto da sprint foi trabalho planejado, e não interrupção.',criteria:'Cards com Planejada igual a "Planejada" ÷ total de itens fora do suporte, independente do status. Suporte fica fora da conta. Meta: acima de 60%.',list:'clean',listTitle:'Tasks planejadas (fora do suporte)'},
-  'Taxa de Arrastamento':{text:'Cards que vieram de sprints anteriores.',criteria:'O mesmo card (ou uma cópia "(copy)") já esteve em uma sprint anterior, ÷ total de itens. Meta: abaixo de 25%.',list:'drag'},
+  'Taxa de Arrastamento':{text:'Cards que vieram de sprints anteriores.',criteria:'Cards que têm uma cópia "(copy)" inacabada na sprint anterior (a parte que não terminou), ÷ total de itens. Card só desvinculado de uma sprint e vinculado à seguinte não conta. Meta: abaixo de 25%.',list:'drag'},
   'Cobertura de Estimativa':{text:'Cards com tempo estimado preenchido.',criteria:'Tempo estimado maior que zero ÷ total de itens. Meta: acima de 90%.',list:'noEst',listTitle:'Tasks sem estimativa'},
   'Bugs em Produção':{text:'Cards que geraram bug depois do deploy.',criteria:'Coluna Bug Produção marcada. Meta: zero.',list:'bugs'},
   'Melhorias':{text:'Entregas marcadas como melhoria.',criteria:'Coluna Melhorias (antigas Novas Funcionalidades e Valor Agregado) marcada.',list:'valor'},

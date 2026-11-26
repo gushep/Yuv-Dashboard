@@ -294,7 +294,7 @@ class SprintTimeline
     /**
      * Congela as sprints encerradas no estado do último dia: status, horas e escopo voltam ao que eram no fim da sprint.
      * Sprints que terminaram antes do início do histórico ficam com o estado atual.
-     * Cada linha leva "Arrastado" (ver wasInEarlierSprint).
+     * Cada linha leva "Arrastado" (ver carriedOverFlags).
      *
      * @return list<array<string, mixed>>
      */
@@ -319,26 +319,60 @@ class SprintTimeline
             }
         }
 
-        return array_map(fn (array $row): array => [...$row, 'Arrastado' => $this->wasInEarlierSprint((string) ($row['Id'] ?? ''), (int) $row['Sprint'])], $rows);
+        return $this->carriedOverFlags($rows);
     }
 
     /**
-     * O card já esteve ligado a uma sprint anterior à informada, pelo log da coluna Sprint ou pela ligação atual.
-     * O time costuma mover os pendentes no último dia, então a sprint congelada sozinha não mostra a passagem.
+     * Marca "Arrastado" nas linhas: na sprint imediatamente anterior existe outro card com o mesmo nome (sem o
+     * "(copy)"), ainda inacabado, e um dos dois é a cópia "(copy)". É assim que o time arrasta: a parte inacabada fica
+     * como cópia na sprint anterior e o card segue na atual. Card só desvinculado de uma sprint e vinculado à seguinte
+     * voltou para o backlog e não é arrastado. As cópias costumam nascer na planning, depois do fim da sprint anterior,
+     * então a busca também olha as linhas atuais do Monday, além das congeladas.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
      */
-    public function wasInEarlierSprint(string $itemId, int $sprint): bool
+    private function carriedOverFlags(array $rows): array
     {
-        $numbers = $this->currentSprints[$itemId] ?? [];
-        foreach ($this->changes[$itemId]['Sprint'] ?? [] as $change) {
-            array_push($numbers, ...(array) $change['before'], ...(array) $change['after']);
+        $cards = [];
+        foreach ([...$this->snapshot['rows'], ...$rows] as $row) {
+            $cards[($row['Id'] ?? '').'|'.(int) $row['Sprint']] = $row;
+        }
+        $sprints = array_values(array_unique(array_map(fn (array $row): int => (int) $row['Sprint'], $cards)));
+        sort($sprints);
+        $byName = [];
+        foreach ($cards as $card) {
+            $byName[self::baseName((string) ($card['Nome'] ?? ''))][(int) $card['Sprint']][] = $card;
         }
 
-        return $numbers !== [] && min($numbers) < $sprint;
+        return array_map(function (array $row) use ($sprints, $byName): array {
+            $earlier = array_filter($sprints, fn (int $sprint): bool => $sprint < (int) $row['Sprint']);
+            $name = (string) ($row['Nome'] ?? '');
+            $base = self::baseName($name);
+            $carried = $earlier !== [] && $base !== '' && collect($byName[$base][max($earlier)] ?? [])->contains(
+                fn (array $card): bool => ($card['Id'] ?? '') !== ($row['Id'] ?? '')
+                    && (self::isCopy($name) || self::isCopy((string) ($card['Nome'] ?? '')))
+                    && ! SprintRules::isDone($card['Status'] ?? ''));
+
+            return [...$row, 'Arrastado' => $carried];
+        }, $rows);
+    }
+
+    /** Nome do card sem os "(copy)" do Monday, em minúsculas e com os espaços normalizados. */
+    private static function baseName(string $name): string
+    {
+        return mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace('/\(copy\)/iu', ' ', $name))));
+    }
+
+    private static function isCopy(string $name): bool
+    {
+        return (bool) preg_match('/\(copy\)/i', $name);
     }
 
     /**
-     * Fim efetivo de cada sprint: o time continua trabalhando nela até a véspera do início da sprint seguinte,
-     * mesmo quando o cronograma do Monday termina antes.
+     * Fim efetivo de cada sprint: o dia em que a sprint seguinte começa, inclusive. É o dia da planning, em que o time
+     * ainda fecha a sprint anterior (aprovações de QA, cards implementados, cópias dos arrastados), mesmo quando o
+     * cronograma do Monday termina antes.
      *
      * @return array<int, string>
      */
@@ -348,8 +382,7 @@ class SprintTimeline
         $ends = [];
         foreach ($sprints as $index => $dates) {
             $next = $sprints->get($index + 1);
-            $dayBeforeNext = $next ? CarbonImmutable::parse($next['start'])->subDay()->toDateString() : $dates['end'];
-            $ends[(int) $dates['number']] = max($dates['end'], $dayBeforeNext);
+            $ends[(int) $dates['number']] = max($dates['end'], $next ? CarbonImmutable::parse($next['start'])->toDateString() : $dates['end']);
         }
 
         return $ends;

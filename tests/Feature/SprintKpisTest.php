@@ -28,12 +28,13 @@ class SprintKpisTest extends TestCase
         $this->assertSame(['b'], array_column($m['lists']['noEst'], 'id'));
     }
 
-    public function test_dragged_cards_come_from_the_flag_an_earlier_id_or_a_copy_name(): void
+    public function test_dragged_cards_come_only_from_the_carried_over_flag(): void
     {
         $m = (new SprintKpis($this->data()))->metricsOf($this->data()->rowsOf(2));
 
-        $this->assertSame(['b', 'z', 'y'], array_column($m['lists']['drag'], 'id'));
-        $this->assertSame(100, $m['arrastPct']);
+        // "b" esteve na sprint 1 com o mesmo Id e "z" tem nome de cópia, mas só a marca do servidor conta.
+        $this->assertSame(['y'], array_column($m['lists']['drag'], 'id'));
+        $this->assertSame(33, $m['arrastPct']);
         $this->assertSame(67, $m['devFinishedPct']);
         $this->assertSame(2, $m['open']);
     }

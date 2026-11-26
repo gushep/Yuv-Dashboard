@@ -116,9 +116,10 @@ class ControlTowerTest extends TestCase
         $rows = collect($this->postJson('/api/sync')->assertOk()->json('rows'));
 
         $sprint16 = $rows->where('Sprint', 16);
-        $this->assertSame(['1', '2'], $sprint16->pluck('Id')->sort()->values()->all());
+        // O card 1 foi movido para a 17 na planning (28/09), o fim efetivo da 16.
+        $this->assertSame(['2'], $sprint16->pluck('Id')->values()->all());
         $this->assertSame(['Em progresso'], $sprint16->pluck('Status')->unique()->values()->all());
-        $this->assertSame('2026-09-27', $sprint16->first()['AsOf']);
+        $this->assertSame('2026-09-28', $sprint16->first()['AsOf']);
     }
 
     public function test_control_tower_without_monday_configuration_explains_the_error(): void
