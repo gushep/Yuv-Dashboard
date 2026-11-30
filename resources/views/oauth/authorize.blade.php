@@ -27,6 +27,7 @@
         </ul>
         <small>O acesso pode ser revogado a qualquer momento em <a href="{{ route('mcp.connections') }}">Ferramentas de IA conectadas</a>.</small>
     </section>
+    {{-- authorize_url: se este pedido for substituído por outro (outra aba ou nova tentativa da ferramenta), a tela é reaberta com um pedido válido. --}}
     <div class="actions">
         <form method="POST" action="{{ route('passport.authorizations.deny') }}">
             @csrf
@@ -34,6 +35,7 @@
             <input type="hidden" name="state" value="">
             <input type="hidden" name="client_id" value="{{ $client->id }}">
             <input type="hidden" name="auth_token" value="{{ $authToken }}">
+            <input type="hidden" name="authorize_url" value="{{ request()->fullUrl() }}">
             <button type="submit" class="ghost">Negar</button>
         </form>
         <form method="POST" action="{{ route('passport.authorizations.approve') }}">
@@ -41,7 +43,10 @@
             <input type="hidden" name="state" value="">
             <input type="hidden" name="client_id" value="{{ $client->id }}">
             <input type="hidden" name="auth_token" value="{{ $authToken }}">
+            <input type="hidden" name="authorize_url" value="{{ request()->fullUrl() }}">
             <button type="submit">Autorizar</button>
         </form>
     </div>
+    {{-- O pedido só vale uma vez: um segundo clique cairia no erro de pedido já usado. --}}
+    <script>document.querySelectorAll('form').forEach(form => form.addEventListener('submit', () => document.querySelectorAll('form button').forEach(button => { button.disabled = true; })));</script>
 </main></body></html>

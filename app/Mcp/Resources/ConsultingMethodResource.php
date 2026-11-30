@@ -24,7 +24,7 @@ class ConsultingMethodResource extends Resource
     {
         $sections = [];
         foreach (ConsultingScopePrompt::FILES as $file => $title) {
-            $sections[] = '# '.$title."\n\n".file_get_contents(resource_path("mcp/consultoria/{$file}"));
+            $sections[] = '# '.$title."\n\n".ConsultingScopePrompt::read($file);
         }
 
         return Response::text(implode("\n\n", $sections));

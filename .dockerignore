@@ -1,6 +1,8 @@
 .git
 .github
 .agents
+# Skills das IAs: fonte única do método de consultoria servido pelo MCP (prompt escopo-funcional).
+!.agents/skills
 .claude
 .codex
 .cursor

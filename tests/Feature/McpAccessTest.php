@@ -82,6 +82,27 @@ class McpAccessTest extends TestCase
         $this->assertDatabaseCount('oauth_auth_codes', 0);
     }
 
+    public function test_a_consent_replaced_by_a_newer_one_reopens_the_consent_instead_of_failing(): void
+    {
+        $user = User::factory()->mcpUser()->create();
+        $client = $this->registerClient();
+        $authorizeUrl = $this->authorizeUrl($client);
+
+        $this->actingAs($user)->get($authorizeUrl)->assertOk();
+        $firstTab = session('authToken');
+        $this->get($authorizeUrl)->assertOk();
+
+        $this->post(route('passport.authorizations.approve'), ['client_id' => $client, 'auth_token' => $firstTab, 'state' => '', 'authorize_url' => $authorizeUrl])
+            ->assertRedirect($authorizeUrl);
+        $this->post(route('passport.authorizations.approve'), ['client_id' => $client, 'auth_token' => 'antigo', 'state' => '', 'authorize_url' => 'https://golpe.com/oauth/authorize?x=1'])
+            ->assertForbidden()->assertSee('Este pedido de autorização expirou');
+
+        $this->get($authorizeUrl)->assertOk()->assertSee('name="authorize_url"', false);
+        $this->post(route('passport.authorizations.approve'), ['client_id' => $client, 'auth_token' => session('authToken'), 'state' => ''])
+            ->assertRedirect();
+        $this->assertDatabaseCount('oauth_auth_codes', 1);
+    }
+
     public function test_a_valid_token_stops_working_when_the_permission_is_removed(): void
     {
         $user = User::factory()->mcpUser()->create();

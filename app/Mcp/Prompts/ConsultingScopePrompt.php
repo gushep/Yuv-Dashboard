@@ -11,15 +11,18 @@ use Laravel\Mcp\Server\Prompts\Argument;
 
 /**
  * Escopo Funcional V1 no padrão de Consultoria YUV: entrega à IA as instruções de uso pelo MCP, o método, o modelo e a
- * referência da plataforma, versionados em resources/mcp/consultoria.
+ * referência da plataforma, lidos da skill escopo-funcional-v1 em .agents/skills (a mesma usada pelas IAs no projeto).
  */
 #[Name('escopo-funcional')]
 #[Description('Gera o Escopo Funcional V1 (padrão de Consultoria Funcional YUV) de um card do Monday: instruções, método, modelo e referência da plataforma. A IA lê o card com monday-card, estima com task-history e só publica com publish-scope quando o usuário pedir.')]
 class ConsultingScopePrompt extends Prompt
 {
-    /** Arquivos do método, na ordem em que a IA deve lê-los. */
+    /** Pasta da skill, fonte única do método para o MCP e para as IAs que trabalham no projeto. */
+    public const SKILL_PATH = '.agents/skills/escopo-funcional-v1';
+
+    /** Arquivos do método, na ordem em que a IA deve lê-los; mcp.md são as instruções de uso pelas ferramentas do MCP. */
     public const FILES = [
-        'instrucoes.md' => 'Instruções',
+        'mcp.md' => 'Instruções',
         'metodo-consultoria.md' => 'Método de consultoria',
         'modelo.md' => 'Modelo de referência',
         'referencia-plataforma.md' => 'Referência da plataforma',
@@ -33,10 +36,18 @@ class ConsultingScopePrompt extends Prompt
         ]);
         $sections = ["Card do Monday: {$validated['card']}. Comece lendo o card com a ferramenta monday-card."];
         foreach (self::FILES as $file => $title) {
-            $sections[] = "=== {$title} ===\n\n".file_get_contents(resource_path("mcp/consultoria/{$file}"));
+            $sections[] = "=== {$title} ===\n\n".self::read($file);
         }
 
         return Response::text(implode("\n\n", $sections));
+    }
+
+    /**
+     * Conteúdo de um arquivo da skill.
+     */
+    public static function read(string $file): string
+    {
+        return (string) file_get_contents(base_path(self::SKILL_PATH.'/'.$file));
     }
 
     /**
