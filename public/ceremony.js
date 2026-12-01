@@ -23,7 +23,7 @@ window.Ceremony = (() => {
 
   function avatarsHtml(names, max = 6) {
     const shown = names.slice(0, max), extra = names.length - shown.length;
-    return `<span class="cer-avatars">${shown.map((name, index) => `<span class="cer-av cer-av-${index % 4}" title="${escape(name)}">${escape(initials(name))}</span>`).join('')}${extra > 0 ? `<span class="cer-av cer-av-more" title="${escape(names.slice(max).join(', '))}">+${extra}</span>` : ''}</span>`;
+    return `<span class="cer-avatars">${shown.map((name, index) => `<span class="cer-av cer-av-${index % 4}" title="${escape(name)}">${Avatars.inner(name, initials(name))}</span>`).join('')}${extra > 0 ? `<span class="cer-av cer-av-more" title="${escape(names.slice(max).join(', '))}">+${extra}</span>` : ''}</span>`;
   }
 
   /**

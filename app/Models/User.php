@@ -3,17 +3,22 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Notifications\ResetPasswordNotification;
 use App\Screen;
+use App\Support\NotificationPreferences;
 use App\Theme;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Casts\AsEnumCollection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Laravel\Passport\Contracts\OAuthenticatable;
 use Laravel\Passport\HasApiTokens;
 use Laravel\Passport\RefreshToken;
@@ -23,8 +28,14 @@ use Laravel\Passport\Token;
  * @property Collection<int, Screen>|null $screens
  * @property Theme $theme
  * @property bool $can_use_mcp
+ * @property string|null $job_title
+ * @property string|null $phone
+ * @property Carbon|null $avatar_updated_at
+ * @property string|null $monday_user_id
+ * @property string|null $monday_user_name
+ * @property array<string, mixed>|null $notification_settings
  */
-#[Fillable(['name', 'email', 'password', 'screens', 'can_update_items', 'can_create_tickets', 'can_conduct_planning', 'can_estimate_planning', 'can_use_mcp'])]
+#[Fillable(['name', 'email', 'password', 'screens', 'can_update_items', 'can_create_tickets', 'can_conduct_planning', 'can_estimate_planning', 'can_use_mcp', 'job_title', 'phone', 'monday_user_id', 'monday_user_name'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements OAuthenticatable
 {
@@ -68,7 +79,77 @@ class User extends Authenticatable implements OAuthenticatable
             'can_estimate_planning' => 'boolean',
             'can_use_mcp' => 'boolean',
             'theme' => Theme::class,
+            'notification_settings' => 'array',
+            'avatar_updated_at' => 'datetime',
         ];
+    }
+
+    /**
+     * @return HasOne<UserAvatar, $this>
+     */
+    public function avatar(): HasOne
+    {
+        return $this->hasOne(UserAvatar::class);
+    }
+
+    /**
+     * Fotos de perfil por nome, para as telas trocarem as iniciais pela foto. Vale o nome no Metrics e o da pessoa
+     * vinculada no Monday (as telas mostram os nomes do Monday), sem acento e em minúsculas.
+     *
+     * @return array<string, string>
+     */
+    public static function avatarMap(): array
+    {
+        $map = [];
+        foreach (self::query()->whereNotNull('avatar_updated_at')->get(['id', 'name', 'monday_user_name', 'avatar_updated_at']) as $user) {
+            foreach (array_filter([$user->name, $user->monday_user_name]) as $name) {
+                $map[self::nameKey($name)] = (string) $user->avatarUrl();
+            }
+        }
+
+        return $map;
+    }
+
+    /** Chave de comparação de nomes: sem acento, minúsculas e espaços simples (igual à do public/avatars.js). */
+    public static function nameKey(string $name): string
+    {
+        return (string) preg_replace('/\s+/', ' ', mb_strtolower(trim(Str::ascii($name))));
+    }
+
+    public function notificationPreferences(): NotificationPreferences
+    {
+        return NotificationPreferences::fromArray($this->notification_settings);
+    }
+
+    public function saveNotificationPreferences(NotificationPreferences $preferences): void
+    {
+        $this->forceFill(['notification_settings' => $preferences->toArray()])->save();
+    }
+
+    /** Endereço da foto de perfil, com a versão para o navegador não mostrar a antiga depois de trocar. */
+    public function avatarUrl(): ?string
+    {
+        return $this->avatar_updated_at ? route('avatars.show', ['user' => $this->getKey(), 'v' => $this->avatar_updated_at->timestamp]) : null;
+    }
+
+    /** Iniciais do nome, mostradas quando não há foto. */
+    public function initials(): string
+    {
+        $parts = preg_split('/\s+/', trim((string) $this->name)) ?: [];
+        $first = mb_substr($parts[0] ?? '', 0, 1);
+        $last = count($parts) > 1 ? mb_substr((string) end($parts), 0, 1) : '';
+
+        return mb_strtoupper($first.$last) ?: '?';
+    }
+
+    /**
+     * E-mail de redefinição de senha em português, com o modelo do Metrics.
+     *
+     * @param  string  $token
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new ResetPasswordNotification($token));
     }
 
     /**

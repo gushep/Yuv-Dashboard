@@ -315,7 +315,7 @@ window.Okrs = (() => {
       ${developers.map((dev, index) => {
         const {hit, overall} = summary(resultsOf.get(dev.name));
         return `<button type="button" class="daily-face ${dev.name === state.person ? 'selected' : ''}" data-okr-person="${escape(dev.name)}" aria-pressed="${dev.name === state.person}" title="${escape(`${dev.name} · ${hit} de ${KEY_RESULTS.length} resultados-chave atingidos`)}">
-          <span class="cap-avatar cap-avatar-${index % 4} daily-avatar">${escape(initials(dev.name))}</span>
+          <span class="cap-avatar cap-avatar-${index % 4} daily-avatar">${Avatars.inner(dev.name, initials(dev.name))}</span>
           <span class="daily-face-name">${escape(dev.name.split(' ')[0])}</span>
           <span class="okr-chip okr-face-hits level-${overall}">${hit} de ${KEY_RESULTS.length}</span>
           ${scores.get(dev.name) ? `<span class="okr-face-xp">⭐ ${scores.get(dev.name).xp} XP</span>` : ''}
@@ -334,7 +334,7 @@ window.Okrs = (() => {
     }).join('')}</tbody></table></div>` : '';
     el('okr-person').innerHTML = `<div class="okr-person-grid">
         <div class="okr-objective okr-person-head level-${overall}">
-          <span class="cap-avatar cap-avatar-${index % 4} daily-avatar large">${escape(initials(dev.name))}</span>
+          <span class="cap-avatar cap-avatar-${index % 4} daily-avatar large">${Avatars.inner(dev.name, initials(dev.name))}</span>
           <h3>${escape(dev.name)}</h3>
           ${dev.team ? `<span class="team-badge ${escape(dev.team)}">${escape(window.SprintRules.teamLabel?.(dev.team) ?? dev.team)}</span>` : ''}
           ${xp}

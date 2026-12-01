@@ -44,7 +44,7 @@ window.ControlTower = (() => {
   function avatar(name) {
     const initials = name.split(/\s+/).filter(Boolean).map(part => part[0]).filter((_, index, all) => index === 0 || index === all.length - 1).join('').toLocaleUpperCase('pt-BR');
     const color = AVATAR_COLORS[[...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % AVATAR_COLORS.length];
-    return `<span class="tower-avatar" style="background:${color}" aria-hidden="true">${escape(initials)}</span>`;
+    return `<span class="tower-avatar" style="background:${color}" aria-hidden="true">${Avatars.inner(name, initials)}</span>`;
   }
   function ownerCell(item) {
     const names = owners(item);

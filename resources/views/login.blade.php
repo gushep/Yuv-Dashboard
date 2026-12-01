@@ -12,17 +12,22 @@
         label{display:block;font-weight:700;margin:16px 0 6px}input{width:100%;padding:13px;border:1px solid #cbd6e9;border-radius:9px;font:inherit}input:focus{outline:2px solid #3673ee}
         button{width:100%;margin-top:25px;padding:13px;background:#1554e8;color:#fff;font:700 15px system-ui,sans-serif;border:0;border-radius:9px;cursor:pointer}
         .error{color:#bb1c38;background:#fff0f2;border-radius:8px;padding:10px;margin:12px 0}
+        .ok{color:#15803d;background:#f0fdf4;border-radius:8px;padding:10px;margin:12px 0}
+        .password-label{display:flex;justify-content:space-between;align-items:baseline;margin:16px 0 6px}.password-label label{margin:0}
+        .password-label a{color:#1554e8;font-size:13px;font-weight:700;text-decoration:none}.password-label a:hover{text-decoration:underline}
     </style>
 </head>
 <body><main>
     <img src="/yuv-logo.png" alt="YUV">
     <h1>Acessar dashboard</h1>
     <p>Entre com sua conta para consultar os indicadores.</p>
+    @if (session('status')) <div class="ok" role="status">{{ session('status') }}</div> @endif
     @if ($errors->any()) <div class="error" role="alert">{{ $errors->first() }}</div> @endif
     <form method="post" action="/login">
         @csrf
         <label for="email">E-mail</label><input id="email" name="email" type="email" value="{{ old('email') }}" required autocomplete="username" autofocus>
-        <label for="password">Senha</label><input id="password" name="password" type="password" required autocomplete="current-password">
+        <div class="password-label"><label for="password">Senha</label><a href="{{ route('password.request') }}">Esqueci minha senha</a></div>
+        <input id="password" name="password" type="password" required autocomplete="current-password">
         <button type="submit">Entrar</button>
     </form>
 </main></body></html>

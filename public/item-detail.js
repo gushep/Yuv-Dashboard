@@ -34,7 +34,7 @@ window.ItemDetail = (() => {
 
   function initials(name) { return String(name).split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join('').toUpperCase() || '?'; }
   function avatarColor(name) { let hash = 0; for (const char of String(name)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0; return AVATAR_COLORS[hash % AVATAR_COLORS.length]; }
-  function avatar(name, size = '') { return `<span class="td-avatar ${size}" style="background:${avatarColor(name)}" title="${escape(name)}">${escape(initials(name))}</span>`; }
+  function avatar(name, size = '') { return `<span class="td-avatar ${size}" style="background:${avatarColor(name)}" title="${escape(name)}">${Avatars.inner(name, initials(name))}</span>`; }
   function people(text) {
     const names = String(text || '').split(',').map(name => name.trim()).filter(Boolean);
     return names.length ? `<span class="td-people">${names.map(name => `<span class="td-person">${avatar(name)}${escape(name)}</span>`).join('')}</span>` : '<span class="td-empty">Vazio</span>';

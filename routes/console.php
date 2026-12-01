@@ -5,13 +5,19 @@ use App\Models\MondayConnection;
 use App\Models\PassportKey;
 use App\Models\ReleaseSummary;
 use App\Models\User;
+use App\Notifications\DailyDigestNotification;
 use App\Services\BombeiroNotifier;
+use App\Services\CeremonyActionNotifier;
+use App\Services\DailyDigestBuilder;
 use App\Services\MondayActivityImporter;
 use App\Services\MondaySnapshotService;
 use App\Services\SprintReleaseService;
+use App\Services\TaskNotifier;
 use App\Support\DarkThemeStylesheet;
+use App\Support\NotificationPreferences;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Storage;
@@ -64,7 +70,7 @@ Artisan::command('monday:import-activity', function (MondayActivityImporter $imp
     return 0;
 })->purpose('Copia o log de atividades do Monday para preservar o histórico das sprints');
 
-Artisan::command('monday:refresh', function (MondaySnapshotService $snapshots, MondayActivityImporter $importer, BombeiroNotifier $notifier) {
+Artisan::command('monday:refresh', function (MondaySnapshotService $snapshots, MondayActivityImporter $importer, BombeiroNotifier $notifier, TaskNotifier $taskNotifier) {
     $connection = MondayConnection::current();
     if ($connection->board_id === '' || ! $connection->token) {
         $this->warn('Monday não configurado: nada a atualizar.');
@@ -87,6 +93,16 @@ Artisan::command('monday:refresh', function (MondaySnapshotService $snapshots, M
     if ($notified > 0) {
         $this->info("{$notified} mudança(s) de status avisada(s) no canal do Bombeiro.");
     }
+    // Mudanças e comentários das tasks viram avisos no sininho e por e-mail, conforme as preferências de cada pessoa.
+    try {
+        $sent = $taskNotifier->run($connection, $snapshot);
+        if ($sent['platform'] + $sent['emails'] > 0) {
+            $this->info("{$sent['platform']} aviso(s) no sininho e {$sent['emails']} e-mail(s) de notificação.");
+        }
+    } catch (Throwable $exception) {
+        report($exception);
+        $this->error('Falha ao gerar as notificações das tasks: '.$exception->getMessage());
+    }
     // Os quadros das abas Roadmap e Backlog (e da Visão 360°) também ficam prontos, para as telas não esperarem o Monday.
     foreach (array_keys(MondaySnapshotService::BOARD_TABS) as $tab) {
         try {
@@ -101,6 +117,60 @@ Artisan::command('monday:refresh', function (MondaySnapshotService $snapshots, M
 })->purpose('Atualiza os cards e os quadros das abas do Monday, copia o log de atividades e avisa o canal do Bombeiro, sem depender do dashboard aberto');
 
 Schedule::command('monday:refresh')->everyFifteenMinutes()->withoutOverlapping(30);
+
+Artisan::command('notifications:digest', function (MondaySnapshotService $snapshots, DailyDigestBuilder $builder) {
+    $now = now(NotificationPreferences::TIMEZONE);
+    if ($now->isWeekend()) {
+        return 0;
+    }
+    $today = $now->copy()->startOfDay();
+    $users = User::query()->get()->filter(function (User $user) use ($now, $today): bool {
+        $preferences = $user->notificationPreferences();
+
+        return $preferences->wantsDigest() && $now->hour >= $preferences->digestHour
+            && ($preferences->lastDigestAt === null || $preferences->lastDigestAt->lessThan($today));
+    });
+    $connection = MondayConnection::current();
+    if ($users->isEmpty() || $connection->board_id === '' || ! $connection->token) {
+        return 0;
+    }
+    [$start, $end] = DailyDigestBuilder::period($today);
+    try {
+        $digests = $builder->build($connection, $users, $start, $end, $snapshots->current($connection, 900));
+    } catch (ConnectionException|RuntimeException $exception) {
+        report($exception);
+        $this->error('Falha ao montar o resumo diário: '.$exception->getMessage());
+
+        return 1;
+    }
+    $sent = 0;
+    foreach ($users as $user) {
+        // Marcado mesmo sem nada a enviar: o resumo do dia já foi avaliado e não sai de novo na próxima hora.
+        $user->saveNotificationPreferences($user->notificationPreferences()->with(['last_digest_at' => now()->toIso8601String()]));
+        if ($digests[$user->getKey()] ?? null) {
+            $user->notify(new DailyDigestNotification($digests[$user->getKey()]));
+            $sent++;
+        }
+    }
+    $this->info("{$sent} resumo(s) diário(s) enviado(s).");
+
+    return 0;
+})->purpose('Envia o resumo diário por e-mail para quem escolheu essa frequência, no horário de cada pessoa');
+
+Artisan::command('notifications:ceremony-due', function (CeremonyActionNotifier $notifier) {
+    $this->info($notifier->dueReminders().' lembrete(s) de prazo das ações da Retro.');
+})->purpose('Avisa os responsáveis pelas ações abertas da Retro que vencem amanhã ou hoje');
+
+Artisan::command('notifications:prune', function () {
+    $deleted = DatabaseNotification::query()->whereNotNull('read_at')->where('read_at', '<', now()->subDays(30))->delete()
+        + DatabaseNotification::query()->whereNull('read_at')->where('created_at', '<', now()->subDays(90))->delete();
+    $this->info("{$deleted} notificação(ões) antiga(s) apagada(s).");
+})->purpose('Apaga as notificações lidas há mais de 30 dias e as não lidas há mais de 90');
+
+Schedule::command('notifications:prune')->daily();
+// Resumo diário: confere a cada hora, nos dias úteis, quem chegou no horário escolhido.
+Schedule::command('notifications:digest')->hourly()->weekdays()->timezone(NotificationPreferences::TIMEZONE)->withoutOverlapping(30);
+Schedule::command('notifications:ceremony-due')->dailyAt('08:00')->timezone(NotificationPreferences::TIMEZONE);
 
 // Auditoria do MCP: guarda 90 dias de chamadas.
 Schedule::command('model:prune', ['--model' => [McpAuditLog::class]])->daily();

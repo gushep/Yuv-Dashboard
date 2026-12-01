@@ -76,7 +76,7 @@ window.TaskViews = (() => {
       options.showSprint && options.groupBy !== 'sprint' ? `<span class="b bo">S${escape(row.Sprint)}</span>` : '',
     ].join('');
     const people = devPeople(row).filter(person => !SprintRules.isExcludedPerson(person));
-    const avatars = people.map(person => `<span class="tv-avatar" title="${escape(person)}">${escape(initials(person))}</span>`).join('');
+    const avatars = people.map(person => `<span class="tv-avatar" title="${escape(person)}">${Avatars.inner(person, initials(person))}</span>`).join('');
     let foot;
     if (boardMode()) {
       // Quadros sem coluna de pessoas (ex.: Funil de Demandas) mostram quem pediu e de onde veio.
@@ -167,7 +167,7 @@ window.TaskViews = (() => {
         </div>
         ${row.Cliente || people.length ? `<div class="tv-card-foot">
           <span class="tv-client" title="Cliente">${row.Cliente ? `🏢 ${escape(row.Cliente)}` : ''}</span>
-          <span class="tv-people">${people.map(person => `<span class="tv-avatar" title="${escape(person)}">${escape(initials(person))}</span>`).join('')}</span>
+          <span class="tv-people">${people.map(person => `<span class="tv-avatar" title="${escape(person)}">${Avatars.inner(person, initials(person))}</span>`).join('')}</span>
         </div>` : ''}
       </article>`;
   }

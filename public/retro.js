@@ -247,7 +247,7 @@ window.Retro = (() => {
         <small>Retro da ${escape(action.retro.sprintName || `Sprint ${action.retro.sprint}`)}${action.signal ? ` · sinal: ${escape(action.signal)}` : ''}${card ? ` · 🔗 ${card}` : ''}</small>
         ${action.result ? `<small class="rt-result">${action.status === 'done' ? '✅' : '🗑️'} ${escape(action.result)}${action.status === 'done' && action.signalReached !== null ? ` · sinal ${action.signalReached ? 'atingido' : 'não atingido'}` : ''}${action.closedBy ? ` · ${escape(action.closedBy)}` : ''}</small>` : ''}
       </div>
-      <div class="rt-who">${action.responsible ? `<span class="cap-avatar">${escape(initials(action.responsible.name))}</span><span>${escape(action.responsible.name)}</span>` : '<span class="pp-muted">Sem responsável</span>'}</div>
+      <div class="rt-who">${action.responsible ? `<span class="cap-avatar">${Avatars.inner(action.responsible.name, initials(action.responsible.name))}</span><span>${escape(action.responsible.name)}</span>` : '<span class="pp-muted">Sem responsável</span>'}</div>
       <div class="rt-due ${action.late ? 'late' : ''}">${action.dueDate ? day(action.dueDate) : 'sem prazo'}${action.late ? ` · ${action.lateDays} dia(s) atrasada` : ''}</div>
       <div><span class="rt-chip ${STATUS[status][0]}">${STATUS[status][1]}</span></div>
       <div class="rt-row-buttons">${buttons}</div>
@@ -297,7 +297,7 @@ window.Retro = (() => {
 
   // ── Sala ─────────────────────────────────────────────────────────────────────
   function renderRoom(retro) {
-    el('rt-room-top').innerHTML = `<div class="rt-people" aria-label="Pessoas na sala">${retro.participants.map((person, index) => `<span class="cap-avatar cap-avatar-${index % 4}" title="${escape(person.name)}">${escape(initials(person.name))}</span>`).join('')}</div>
+    el('rt-room-top').innerHTML = `<div class="rt-people" aria-label="Pessoas na sala">${retro.participants.map((person, index) => `<span class="cap-avatar cap-avatar-${index % 4}" title="${escape(person.name)}">${Avatars.inner(person.name, initials(person.name))}</span>`).join('')}</div>
       <span class="pp-muted">${retro.participants.length} na sala</span>
       <span class="rt-timer" id="rt-clock"></span>
       <span class="rt-chip red rt-alert" id="rt-alert" role="alert" hidden></span>`;

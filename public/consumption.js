@@ -163,7 +163,7 @@ window.Consumption = (() => {
       for (const [index,dev] of displayed.entries()) {
         const tr = document.createElement('tr'), expanded = state.expanded.has(dev.name);
         const initials = dev.name.split(/\s+/).map(part => part[0]).slice(0,2).join('').toLocaleUpperCase('pt-BR');
-        tr.innerHTML = `<td><button type="button" class="cap-dev-button cons-dev" aria-expanded="${expanded}"><span class="cap-avatar cap-avatar-${index%4}">${escape(initials)}</span><span class="cap-dev-name" title="${escape(dev.name)}">${escape(dev.name)}</span><span class="cap-chevron" aria-hidden="true">${expanded ? '⌄' : '›'}</span></button></td>${cells(dev)}`;
+        tr.innerHTML = `<td><button type="button" class="cap-dev-button cons-dev" aria-expanded="${expanded}"><span class="cap-avatar cap-avatar-${index%4}">${Avatars.inner(dev.name, initials)}</span><span class="cap-dev-name" title="${escape(dev.name)}">${escape(dev.name)}</span><span class="cap-chevron" aria-hidden="true">${expanded ? '⌄' : '›'}</span></button></td>${cells(dev)}`;
         tr.querySelector('button').onclick = () => { expanded ? state.expanded.delete(dev.name) : state.expanded.add(dev.name); render(); };
         el(body).append(tr);
         if (expanded) { const detail = document.createElement('tr'); detail.className = 'cons-detail'; detail.innerHTML = '<td colspan="5"></td>'; renderDetails(detail.firstElementChild, dev); el(body).append(detail); }

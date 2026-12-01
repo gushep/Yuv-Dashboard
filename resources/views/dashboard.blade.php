@@ -8,6 +8,9 @@
 @include('pwa-head')
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="{{ URL::versioned('theme.js') }}"></script>
+<script src="{{ URL::versioned('account-menu.js') }}"></script>
+<script>window.USER_AVATARS = @json(App\Models\User::avatarMap());</script>
+<script src="{{ URL::versioned('avatars.js') }}"></script>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -48,6 +51,59 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
 @media(max-width:640px){.tb-tour span{display:none}.tb-tour{padding:5px 7px}}
 /* Telas que escondem o título e o intervalo de sprints da barra: o botão continua no canto direito */
 body:is(.capacity-view,.consumption-view,.release-view) .topbar>.tb-tour{margin-left:auto}
+/* Foto de perfil dentro dos círculos de iniciais das telas (public/avatars.js) */
+.av-photo{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+:is(.cap-avatar,.cer-av,.tower-avatar,.td-avatar,.pp-avatar,.tv-avatar):has(>.av-photo){padding:0}
+/* Sininho e menu da conta, no canto direito da barra superior */
+.tb-account{position:relative;display:flex;align-items:center;gap:8px;flex:none;margin-left:12px}
+body:is(.capacity-view,.consumption-view,.release-view) .topbar>.tb-tour[hidden]+.tb-account{margin-left:auto}
+.tb-icon-btn{position:relative;display:flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:9px;border:1px solid var(--border);background:var(--card);color:var(--text2);cursor:pointer}
+.tb-icon-btn svg{width:18px;height:18px}
+.tb-icon-btn:hover,.tb-icon-btn[aria-expanded=true]{color:var(--blue);border-color:var(--blue-lt);background:var(--blue-bg)}
+.tb-icon-btn:focus-visible,.tb-avatar-btn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.tb-badge{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.tb-badge[hidden]{display:none}
+.tb-avatar-btn{display:flex;align-items:center;gap:8px;height:38px;padding:0 8px 0 3px;border-radius:9px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.tb-avatar-btn:hover,.tb-avatar-btn[aria-expanded=true]{border-color:var(--blue-lt);background:var(--blue-bg)}
+.tb-avatar{width:30px;height:30px;border-radius:50%;background:var(--blue-bg2);color:var(--blue);font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:none}
+.tb-avatar img{width:100%;height:100%;object-fit:cover}
+.tb-avatar.lg{width:42px;height:42px;font-size:14px}
+.tb-chevron{width:14px;height:14px;color:var(--text2)}
+@media(max-width:640px){.tb-avatar-name,.tb-chevron{display:none}.tb-avatar-btn{padding:0 3px}}
+.tb-pop{position:absolute;top:calc(100% + 8px);right:0;z-index:60;background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-md);overflow:hidden}
+.tb-pop[hidden]{display:none}
+.tb-notifs{width:380px;max-width:calc(100vw - 24px)}
+.tb-menu{width:270px;max-width:calc(100vw - 24px)}
+.tb-pop-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border);font-size:13.5px}
+.tb-link{border:0;background:none;color:var(--blue);font:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:6px 0}
+.tb-link:disabled{color:var(--muted);cursor:default}
+.tb-notif-list{max-height:420px;overflow-y:auto}
+.tb-notif{display:flex;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border);text-decoration:none;color:var(--text)}
+.tb-notif:hover{background:var(--bg)}
+.tb-notif.unread{background:var(--blue-bg)}
+.tb-notif .dot{flex:0 0 8px;height:8px;border-radius:50%;margin-top:6px;background:transparent}
+.tb-notif.unread .dot{background:var(--blue)}
+.tb-notif-body{flex:1;min-width:0;font-size:12.5px;line-height:1.45}
+.tb-notif-subject{color:var(--blue)}
+.tb-notif-change{display:flex;align-items:center;gap:6px;margin-top:5px;flex-wrap:wrap}
+.tb-pill{padding:1px 8px;border-radius:99px;background:var(--bg);color:var(--text2);font-size:11.5px}
+.tb-pill.to{background:var(--blue-bg2);color:var(--blue);font-weight:600}
+.tb-notif-text{margin-top:3px;color:var(--text2)}
+.tb-notif-meta{margin-top:5px;font-size:11px;color:var(--muted)}
+.tb-empty{margin:0;padding:24px 16px;text-align:center;color:var(--text2);font-size:12.5px}
+.tb-pop-foot{display:block;text-align:center;padding:11px;font-size:12.5px;font-weight:600;color:var(--blue);text-decoration:none}
+.tb-pop-foot:hover{background:var(--bg)}
+.tb-menu-head{display:flex;gap:12px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border)}
+.tb-menu-head>div{min-width:0}
+.tb-menu-name{font-size:13.5px;font-weight:700}
+.tb-menu-sub{font-size:11.5px;color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb-menu-list{padding:6px 0;display:flex;flex-direction:column}
+.tb-menu-list a,.tb-menu-list button,.tb-menu-foot button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 16px;border:0;background:none;color:var(--text);font:inherit;font-size:13px;font-weight:500;text-align:left;text-decoration:none;cursor:pointer}
+.tb-menu-list a:hover,.tb-menu-list button:hover,.tb-menu-foot button:hover{background:var(--blue-bg);color:var(--blue)}
+.tb-menu-list svg,.tb-menu-foot svg{width:18px;height:18px;flex:none;color:var(--text2)}
+.tb-menu-foot{margin:0;border-top:1px solid var(--border);padding:6px 0}
+.tb-menu-foot button{color:var(--red);font-weight:600}
+.tb-menu-foot button svg{color:var(--red)}
 /* Grupo recolhível do menu (Gerenciamento Ágil): título com seta e itens recuados */
 .nav-group-toggle .nav-chevron{width:16px;height:16px;margin-left:auto;transition:transform .15s}
 .nav-group.open>.nav-group-toggle .nav-chevron{transform:rotate(180deg)}
@@ -444,32 +500,8 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
     </button>
     @endcan
   </nav>
+  {{-- Tour, Ferramentas de IA, tema, app Android e Sair ficam no menu da conta, no canto superior direito. --}}
   <div class="sidebar-footer">
-    @if (file_exists(public_path('downloads/yuv-sprint-metrics.apk')))
-    <a class="sidebar-action apk-download" href="{{ URL::versioned('downloads/yuv-sprint-metrics.apk') }}" download="yuv-sprint-metrics.apk">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 7v7m-3-3 3 3 3-3M10 18h4"/></svg>
-      <span class="nav-label">Baixar app Android</span>
-    </a>
-    @endif
-    <button type="button" class="sidebar-action" id="tour-button" onclick="Tour.start()">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3z"/></svg>
-      <span class="nav-label">Tour das novidades</span>
-    </button>
-    @if (auth()->user()->canUseMcp())
-    <a class="sidebar-action" id="mcp-connections-link" href="{{ route('mcp.connections') }}" style="text-decoration:none">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 11h4M10 14h2"/></svg>
-      <span class="nav-label">Ferramentas de IA</span>
-    </a>
-    @endif
-    <button type="button" class="sidebar-action theme-toggle" onclick="Theme.toggle()" aria-pressed="{{ auth()->user()->theme === App\Theme::Dark ? 'true' : 'false' }}">
-      <svg class="theme-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-      <svg class="theme-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-      <span class="nav-label theme-label-dark">Tema escuro</span><span class="nav-label theme-label-light">Tema claro</span>
-    </button>
-    <form method="post" action="/logout">@csrf<button type="submit" class="sidebar-action">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
-      <span class="nav-label">Sair da conta</span>
-    </button></form>
     <div class="sidebar-version">Yuv Sprint Metrics v4</div>
   </div>
 </aside>
@@ -487,6 +519,48 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
       <span>Tour</span>
     </button>
+    @php($me = auth()->user())
+    {{-- Sininho e menu da conta (public/account-menu.js). --}}
+    <div class="tb-account">
+      <button type="button" class="tb-icon-btn" id="tb-bell" aria-haspopup="true" aria-expanded="false" aria-controls="tb-notifs" aria-label="Notificações">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+        <span class="tb-badge" id="tb-badge" hidden>0</span>
+      </button>
+      <section class="tb-pop tb-notifs" id="tb-notifs" aria-label="Notificações" hidden>
+        <div class="tb-pop-head"><strong>Notificações</strong><button type="button" class="tb-link" id="tb-read-all">Marcar todas como lidas</button></div>
+        <div class="tb-notif-list" id="tb-notif-list"><p class="tb-empty">Carregando…</p></div>
+        <a class="tb-pop-foot" href="{{ route('notifications.index') }}">Ver todas as notificações</a>
+      </section>
+      <button type="button" class="tb-avatar-btn" id="tb-avatar-btn" aria-haspopup="true" aria-expanded="false" aria-controls="tb-menu" aria-label="Menu da conta">
+        <span class="tb-avatar">@if ($me->avatarUrl())<img src="{{ $me->avatarUrl() }}" alt="">@else{{ $me->initials() }}@endif</span>
+        <span class="tb-avatar-name">{{ \Illuminate\Support\Str::before($me->name, ' ') }}</span>
+        <svg class="tb-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <section class="tb-pop tb-menu" id="tb-menu" aria-label="Menu da conta" hidden>
+        <div class="tb-menu-head">
+          <span class="tb-avatar lg">@if ($me->avatarUrl())<img src="{{ $me->avatarUrl() }}" alt="">@else{{ $me->initials() }}@endif</span>
+          <div><div class="tb-menu-name">{{ $me->name }}</div><div class="tb-menu-sub">{{ $me->job_title ? $me->job_title.' · ' : '' }}{{ $me->email }}</div></div>
+        </div>
+        <nav class="tb-menu-list">
+          <a href="{{ route('profile.show') }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Meu perfil</a>
+          <a href="{{ route('notifications.preferences') }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/></svg>Preferências de notificação</a>
+          <a href="{{ route('profile.show') }}#senha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Alterar senha</a>
+          @if ($me->canUseMcp())
+          <a href="{{ route('mcp.connections') }}" id="mcp-connections-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 11h4M10 14h2"/></svg>Ferramentas de IA conectadas</a>
+          @endif
+          <button type="button" id="tour-button" onclick="AccountMenu.close();Tour.start()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3z"/></svg>Tour das novidades</button>
+          @if (file_exists(public_path('downloads/yuv-sprint-metrics.apk')))
+          <a class="apk-download" href="{{ URL::versioned('downloads/yuv-sprint-metrics.apk') }}" download="yuv-sprint-metrics.apk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 7v7m-3-3 3 3 3-3M10 18h4"/></svg>Baixar app Android</a>
+          @endif
+          <button type="button" class="theme-toggle" onclick="Theme.toggle()" aria-pressed="{{ $me->theme === App\Theme::Dark ? 'true' : 'false' }}">
+            <svg class="theme-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+            <svg class="theme-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+            <span class="theme-label-dark">Tema escuro</span><span class="theme-label-light">Tema claro</span>
+          </button>
+        </nav>
+        <form method="post" action="/logout" class="tb-menu-foot">@csrf<button type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Sair</button></form>
+      </section>
+    </div>
   </div>
   <div class="content">
 

@@ -6,7 +6,7 @@
  * - Tour da tela: o botão "Tour" no canto direito da barra superior explica a tela aberta (passos em screen-tours.js).
  */
 window.Tour = (() => {
-  const CURRENT = 'times-v1';
+  const CURRENT = 'conta-v1';
   const TV_SCREENS = ['bombeiro', 'sprint-panel', 'carousel'];
   const storageKey = id => `sprint-metrics-tour-${id}`;
   const seen = id => { try { return localStorage.getItem(storageKey(id)) === '1'; } catch { return false; } };
@@ -43,7 +43,13 @@ window.Tour = (() => {
       {screen: 'planning', element: '#pp-hand-section', title: 'Planning · interromper e reestimar', description: 'Com uma carta na mesa, o Maestro pode jogar outra direto da mão: a estimativa atual é <strong>interrompida</strong> (cartas descartadas, nada gravado) e o card volta para a mão. Em <strong>Estimados nesta planning</strong>, o botão <strong>Reestimar</strong> devolve o card à mesa; a estimativa atual vale até o time registrar a nova.'},
       {screen: 'planning', element: '#pp-load', title: 'Planning · carga por time', description: 'A carga da mesa vem em duas partes: <strong>Full stack</strong> (capacidade já sem o Bombeiro, sem os cards de Suporte) e <strong>Projetos</strong>, cada uma com capacidade, planejado e disponível em horas e %, a cor do semáforo e as suas pessoas. Só entram as pessoas com time.'},
       {element: '#tb-hours', title: 'Horas da sprint na barra superior', description: 'Em todas as telas, a barra superior resume as horas da sprint em andamento (na tela Sprints, da sprint escolhida) numa tabela: para Capacidade, Full stack, Bombeiro e Projetos, o uso contra a capacidade e a coluna <strong>Disponível</strong>; nas linhas, <strong>Planejado</strong> (tempo estimado) e <strong>Realizado</strong> (tempo real), com a cor do semáforo. Clique nela para abrir o Capacity.'},
-      {element: '#tour-button', title: 'Reveja quando quiser', description: 'Este tour fica no menu lateral, em <strong>Tour das novidades</strong>.'}
+      {element: '#tb-avatar-btn', title: 'Reveja quando quiser', description: 'Este tour fica no menu da conta, no canto superior direito, em <strong>Tour das novidades</strong>.'}
+    ],
+    'conta-v1': () => [
+      {title: 'Novidade: seu perfil e notificações', description: 'Agora você tem um perfil com foto, troca a própria senha e escolhe como quer saber do que muda nas tasks: no <strong>sininho</strong> do Metrics, por <strong>e-mail</strong> ou nos dois.'},
+      {element: '#tb-avatar-btn', title: 'Menu da conta', description: 'Clique na sua foto para abrir <strong>Meu perfil</strong>, <strong>Preferências de notificação</strong> e <strong>Alterar senha</strong>. O tema escuro, as Ferramentas de IA, este tour e o Sair também mudaram para cá.'},
+      {element: '#tb-bell', title: 'Sininho', description: 'Mostra quantos avisos você ainda não leu: mudanças de status, outras alterações e comentários nas tasks em que você está envolvido, e as ações da Daily e da Retro com você como responsável. Clique num aviso para abrir e marcar como lido.'},
+      {element: '#tb-avatar-btn', title: 'Comece pelas preferências', description: 'As notificações começam desligadas. Abra <strong>Preferências de notificação</strong>, ligue e escolha o canal. Vincule também a sua pessoa do Monday em <strong>Meu perfil</strong>, para o Metrics saber quais tasks são suas.'}
     ]
   };
 

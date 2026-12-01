@@ -287,7 +287,7 @@ window.Planning = (() => {
       }
       const role = {conductor:' <em>Conduzindo</em>', watcher:' <em class="pp-watch">Assistindo</em>'}[seat.role] || '';
       return `<div class="pp-seat ${seat.isMe ? 'me' : ''} pp-role-${seat.role}" style="${at(56, 64)}">
-          <span class="pp-avatar">${escape(initials(seat.name))}</span>
+          <span class="pp-avatar">${Avatars.inner(seat.name, initials(seat.name))}</span>
           <span class="pp-seat-name">${escape(seat.name)}${role}</span>
         </div>
         ${round && card ? `<div class="pp-seat-card" style="${at(40, 39)}">${card}</div>` : ''}`;

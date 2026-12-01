@@ -4,7 +4,11 @@ use App\Http\Controllers\DailyController;
 use App\Http\Controllers\FeatureRequestController;
 use App\Http\Controllers\McpConnectionController;
 use App\Http\Controllers\MondayController;
+use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\NotificationPreferencesController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\PlanningController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RetrospectiveController;
 use App\Http\Controllers\SprintReviewController;
 use App\Http\Controllers\SupportTicketController;
@@ -29,7 +33,16 @@ Route::middleware('guest')->group(function () {
 
         return redirect()->intended('/');
     })->middleware('throttle:5,1');
+
+    // Esqueci minha senha: link por e-mail, válido por 60 minutos e de uso único.
+    Route::get('/esqueci-senha', [PasswordResetController::class, 'create'])->name('password.request');
+    Route::post('/esqueci-senha', [PasswordResetController::class, 'store'])->middleware('throttle:5,1')->name('password.email');
+    Route::get('/redefinir-senha/{token}', [PasswordResetController::class, 'edit'])->name('password.reset');
+    Route::post('/redefinir-senha', [PasswordResetController::class, 'update'])->middleware('throttle:5,1')->name('password.update');
 });
+
+// "Parar de receber" do rodapé dos e-mails: link assinado, funciona sem login.
+Route::get('/notificacoes/parar/{user}', [NotificationPreferencesController::class, 'unsubscribe'])->middleware('signed')->name('notifications.unsubscribe');
 
 Route::middleware('auth')->group(function () {
     // Cada tela tem seu endereço, mas todas são servidas pela mesma página; quem decide o acesso é a tela no front e a API.
@@ -180,6 +193,24 @@ Route::middleware('auth')->group(function () {
 
     Route::apiResource('/api/users', UserController::class)->except('show')->middleware('screen:users');
     Route::post('/api/users/{user}/mcp-revoke', [McpConnectionController::class, 'revokeForUser'])->middleware('screen:users')->name('users.mcp-revoke');
+
+    // Conta da pessoa: perfil, foto, senha, preferências de notificação e o sininho. Vale para todos, sem depender de tela.
+    Route::get('/perfil', [ProfileController::class, 'show'])->name('profile.show');
+    Route::put('/perfil', [ProfileController::class, 'update'])->name('profile.update');
+    Route::post('/perfil/foto', [ProfileController::class, 'storeAvatar'])->middleware('throttle:10,1')->name('profile.avatar.store');
+    Route::delete('/perfil/foto', [ProfileController::class, 'destroyAvatar'])->name('profile.avatar.destroy');
+    Route::put('/perfil/senha', [ProfileController::class, 'updatePassword'])->middleware('throttle:5,1')->name('profile.password.update');
+    Route::get('/fotos/{user}', [ProfileController::class, 'avatar'])->whereNumber('user')->name('avatars.show');
+    Route::get('/perfil/notificacoes', [NotificationPreferencesController::class, 'edit'])->name('notifications.preferences');
+    Route::put('/perfil/notificacoes', [NotificationPreferencesController::class, 'update'])->name('notifications.preferences.update');
+    Route::post('/perfil/notificacoes/teste', [NotificationPreferencesController::class, 'test'])->middleware('throttle:3,1')->name('notifications.preferences.test');
+    Route::get('/notificacoes', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notificacoes/lidas', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::whereUuid('notification')->group(function () {
+        Route::get('/notificacoes/{notification}/abrir', [NotificationController::class, 'open'])->name('notifications.open');
+        Route::post('/notificacoes/{notification}/lida', [NotificationController::class, 'read'])->name('notifications.read');
+    });
+    Route::get('/api/notifications', [NotificationController::class, 'feed'])->name('notifications.feed');
 
     // Ferramentas de IA conectadas pelo MCP: a pessoa vê e revoga as próprias autorizações.
     Route::get('/ferramentas-ia', [McpConnectionController::class, 'index'])->name('mcp.connections');

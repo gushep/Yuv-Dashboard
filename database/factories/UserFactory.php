@@ -98,6 +98,18 @@ class UserFactory extends Factory
     /**
      * Indicate that the model's email address should be unverified.
      */
+    /**
+     * Notificações ligadas (desde ontem), com as preferências informadas por cima do padrão.
+     *
+     * @param  array<string, mixed>  $settings
+     */
+    public function notifying(array $settings = []): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'notification_settings' => ['enabled' => true, 'channel' => 'platform', 'enabled_at' => now()->subDay()->toIso8601String(), ...$settings],
+        ]);
+    }
+
     public function unverified(): static
     {
         return $this->state(fn (array $attributes) => [

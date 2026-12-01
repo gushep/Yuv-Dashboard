@@ -348,7 +348,7 @@ window.Daily = (() => {
       ${developers.map((dev, index) => {
         const blocked = cards.filter(row => ownedBy(row, dev.name) && column(row.Status) === 'blocked').length;
         return `<button type="button" class="daily-face ${dev.name === state.dev ? 'selected' : ''}" data-daily-dev="${escape(dev.name)}" aria-pressed="${dev.name === state.dev}" title="${escape(dev.name)}${blocked ? ` · ${blocked} impedido(s)` : ''}">
-          <span class="cap-avatar cap-avatar-${index % 4} daily-avatar">${escape(initials(dev.name))}${blocked ? `<i class="daily-face-alert">${blocked}</i>` : ''}</span>
+          <span class="cap-avatar cap-avatar-${index % 4} daily-avatar">${Avatars.inner(dev.name, initials(dev.name))}${blocked ? `<i class="daily-face-alert">${blocked}</i>` : ''}</span>
           <span class="daily-face-name">${escape(dev.name.split(' ')[0])}</span>
           ${dev.team ? `<span class="team-badge ${escape(dev.team)}">${escape(window.SprintRules.teamLabel(dev.team))}</span>` : ''}
         </button>`;
@@ -392,7 +392,7 @@ window.Daily = (() => {
     const burning = mine.filter(row => cardHours(row).level === 'over' && column(row.Status) !== 'done').length;
     const stat = (label, value, detail = '', kind = '') => `<div class="daily-person-stat ${kind}"><span>${label}</span><strong>${value}</strong>${detail ? `<small>${detail}</small>` : ''}</div>`;
     panel.innerHTML = `<header class="daily-person-head">
-        <span class="cap-avatar cap-avatar-${Math.max(0, state.people.indexOf(dev.name)) % 4} daily-avatar large">${escape(initials(dev.name))}</span>
+        <span class="cap-avatar cap-avatar-${Math.max(0, state.people.indexOf(dev.name)) % 4} daily-avatar large">${Avatars.inner(dev.name, initials(dev.name))}</span>
         <div><h2>${escape(dev.name)}</h2>${dev.team ? `<span class="team-badge ${escape(dev.team)}">${escape(window.SprintRules.teamLabel(dev.team))}</span>` : ''}</div>
         <div class="daily-person-trend trend-${personTrend.level}" title="${escape(personTrend.detail)}"><strong>${personTrend.label}</strong><small>${escape(personTrend.detail)}</small></div>
       </header>

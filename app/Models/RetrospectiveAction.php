@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Observers\RetrospectiveActionObserver;
 use Database\Factories\RetrospectiveActionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -18,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $closed_at
  */
 #[Fillable(['retrospective_id', 'description', 'responsible_id', 'due_date', 'signal', 'focus', 'item_id', 'item_name', 'item_url', 'status', 'result', 'signal_reached', 'closed_at', 'closed_by'])]
+#[ObservedBy(RetrospectiveActionObserver::class)]
 class RetrospectiveAction extends Model
 {
     /** @use HasFactory<RetrospectiveActionFactory> */

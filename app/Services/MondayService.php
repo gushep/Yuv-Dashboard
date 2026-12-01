@@ -1346,6 +1346,76 @@ GRAPHQL;
         return trim(preg_replace("/\n{3,}/", "\n\n", str_replace("\u{00A0}", ' ', $text)));
     }
 
+    /**
+     * Comentários mais recentes do quadro, do mais novo para o mais antigo, para avisar os envolvidos.
+     *
+     * @return list<array{id: string, item_id: string, creator_id: ?string, body: string, mentions: list<string>, created_at: string}>
+     */
+    public function boardUpdates(string $token, string $boardId, int $limit = 100): array
+    {
+        $data = $this->query($token, 'query ($board: [ID!], $limit: Int) { boards(ids: $board) { updates(limit: $limit) { id item_id creator_id body text_body created_at } } }', ['board' => [$boardId], 'limit' => $limit]);
+
+        return array_values(array_map(fn (array $update): array => [
+            'id' => (string) $update['id'],
+            'item_id' => (string) ($update['item_id'] ?? ''),
+            'creator_id' => isset($update['creator_id']) ? (string) $update['creator_id'] : null,
+            'body' => (string) ($update['text_body'] ?? ''),
+            'mentions' => $this->mentions((string) ($update['body'] ?? '')),
+            'created_at' => (string) $update['created_at'],
+        ], array_filter($data['boards'][0]['updates'] ?? [], fn (array $update): bool => filled($update['item_id'] ?? null))));
+    }
+
+    /**
+     * Pessoas marcadas (@) num comentário: o HTML do Monday traz o id de cada uma no link da menção.
+     *
+     * @return list<string>
+     */
+    public function mentions(string $html): array
+    {
+        preg_match_all('/data-mention-type="User"[^>]*data-mention-id="(\d+)"|data-mention-id="(\d+)"[^>]*data-mention-type="User"|class="[^"]*user_mention[^"]*"[^>]*href="[^"]*\/users\/(\d+)/i', $html, $matches);
+
+        return array_values(array_unique(array_filter([...$matches[1], ...$matches[2], ...$matches[3]])));
+    }
+
+    /**
+     * Quem está envolvido em cada card: os inscritos (o Monday inscreve o responsável, quem criou e quem comentou) e o
+     * criador.
+     *
+     * @param  list<string>  $itemIds
+     * @return array<string, list<string>> ids das pessoas do Monday por card
+     */
+    public function itemsInvolvement(string $token, array $itemIds): array
+    {
+        $involved = [];
+        foreach (array_chunk(array_values(array_unique($itemIds)), 100) as $chunk) {
+            $items = $this->query($token, 'query ($ids: [ID!]) { items(ids: $ids, limit: 100) { id creator_id subscribers { id } } }', ['ids' => $chunk])['items'] ?? [];
+            foreach ($items as $item) {
+                $people = array_map(fn (array $subscriber): string => (string) $subscriber['id'], $item['subscribers'] ?? []);
+                if (filled($item['creator_id'] ?? null)) {
+                    $people[] = (string) $item['creator_id'];
+                }
+                $involved[(string) $item['id']] = array_values(array_unique($people));
+            }
+        }
+
+        return $involved;
+    }
+
+    /**
+     * Pessoas ativas da conta com o e-mail, para vincular o usuário do Metrics à pessoa do Monday.
+     *
+     * @return list<array{id: string, name: string, email: string}>
+     */
+    public function usersWithEmail(string $token): array
+    {
+        $users = $this->query($token, 'query { users(kind: non_guests, limit: 1000) { id name email enabled } }')['users'] ?? [];
+        $people = array_map(fn (array $user): array => ['id' => (string) $user['id'], 'name' => (string) $user['name'], 'email' => mb_strtolower((string) ($user['email'] ?? ''))],
+            array_filter($users, fn (array $user): bool => ($user['enabled'] ?? true) !== false));
+        usort($people, fn (array $a, array $b): int => strcasecmp($a['name'], $b['name']));
+
+        return array_values($people);
+    }
+
     public function hours(array $item, ?string $columnId): ?float
     {
         $value = $this->column($item, $columnId);

@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Observers\DailyActionObserver;
 use Database\Factories\DailyActionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -18,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $closed_at
  */
 #[Fillable(['daily_scrum_id', 'sprint', 'description', 'responsible_id', 'item_id', 'item_name', 'item_url', 'notice_status', 'notice_update_id', 'status', 'opened_by', 'opened_at', 'closed_at', 'closed_by', 'resolution', 'publish_status', 'monday_update_id'])]
+#[ObservedBy(DailyActionObserver::class)]
 class DailyAction extends Model
 {
     /** @use HasFactory<DailyActionFactory> */
