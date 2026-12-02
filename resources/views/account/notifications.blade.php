@@ -35,12 +35,10 @@
                     @endif
                     <div class="meta">{{ ($data['actor'] ?? '') !== '' ? $data['actor'].' · ' : '' }}{{ $notification->created_at->timezone('America/Sao_Paulo')->format('d/m/Y H:i') }}{{ $notification->read_at ? ' · lida' : '' }}</div>
                 </div>
-                @unless ($notification->read_at)
-                    <form method="POST" action="{{ route('notifications.read', $notification->id) }}">
-                        @csrf
-                        <button type="submit" class="btn ghost" style="min-height:34px;padding:0 12px;font-size:12px">Marcar como lida</button>
-                    </form>
-                @endunless
+                <form method="POST" action="{{ route($notification->read_at ? 'notifications.unread' : 'notifications.read', $notification->id) }}">
+                    @csrf
+                    <button type="submit" class="btn ghost" style="min-height:34px;padding:0 12px;font-size:12px;white-space:nowrap">{{ $notification->read_at ? 'Marcar como não lida' : 'Marcar como lida' }}</button>
+                </form>
             </div>
         @empty
             <div class="empty">Nenhuma notificação por aqui.@if (! $user->notificationPreferences()->enabled) Ligue as notificações em <a href="{{ route('notifications.preferences') }}">Preferências</a>.@endif</div>

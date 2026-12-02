@@ -11,6 +11,8 @@ window.Planning = (() => {
   const hours = value => value === null || value === undefined ? '—' : `${Number(value).toLocaleString('pt-BR', {maximumFractionDigits:2})}h`;
   const shortDate = value => value ? value.split('-').reverse().slice(0, 2).join('/') : '';
   const initials = name => String(name || '?').trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join('').toUpperCase();
+  /** Nome do card que abre o detalhe no modal de tarefas do Metrics (nunca no Monday). */
+  const itemLink = card => (window.ItemDetail ? ItemDetail.link({id: card.id || card.itemId || card.item_id, name: card.name, url: card.url}) : escape(card.name));
   const base = () => el('page-planning').dataset.url.replace(/\/$/, '');
   const conduct = () => Boolean(state.data?.canConduct);
 
@@ -206,7 +208,7 @@ window.Planning = (() => {
         <span>Planejada fora do app: sem cartas nem decisões registradas · ${cards.length} card(s) na sprint · ${hours(estimate)} estimadas no Monday</span>${goal}</p>`;
       section.innerHTML = `<h2>Cards da sprint · ${cards.length} card(s) · ${hours(estimate)} <small class="pp-review-hint">Tempo estimado do Monday</small></h2>
         <div class="pp-estimated-list">${cards.length ? cards.map(card => `<span class="pp-estimated-item">
-          ${card.url ? `<a href="${escape(card.url)}" target="_blank" rel="noopener">${escape(card.name)}</a>` : escape(card.name)}
+          ${itemLink(card)}
           <strong>${card.estimate === null ? '—' : hours(card.estimate)}</strong><small>${escape(card.owner || 'sem responsável')}</small></span>`).join('') : '<p class="pp-muted">Nenhum card nesta sprint.</p>'}</div>${dailies}`;
       return;
     }
@@ -219,7 +221,7 @@ window.Planning = (() => {
   /** Cada card estimado com a estimativa final, a IA, a média, quem decidiu, as cartas de cada pessoa e a discussão. */
   function reviewCards(rounds) {
     return rounds.length ? rounds.map(round => `<article class="pp-review-card">
-          <header><strong>${round.url ? `<a href="${escape(round.url)}" target="_blank" rel="noopener">${escape(round.name)} ↗</a>` : escape(round.name)}</strong>${round.owner ? `<small>${escape(round.owner)}</small>` : ''}</header>
+          <header><strong>${itemLink(round)}</strong>${round.owner ? `<small>${escape(round.owner)}</small>` : ''}</header>
           <dl>
             <div><dt>Estimativa final</dt><dd><b>${hours(round.finalEstimate)}</b> ${round.finalSource === 'ai' ? '(IA)' : '(média do time)'}</dd></div>
             <div><dt>IA</dt><dd>${round.aiEstimate === null ? '—' : hours(round.aiEstimate)}</dd></div>
@@ -234,7 +236,7 @@ window.Planning = (() => {
   function renderSprintTasks(sprint) {
     if (!sprint.tasks.length) return '<p class="pp-muted pp-sprint-empty">Nenhuma tarefa nesta sprint.</p>';
     const rows = [...sprint.tasks].sort((a, b) => (b.planned || 0) - (a.planned || 0)).map(task => `<tr>
-        <td>${task.url ? `<a href="${escape(task.url)}" target="_blank" rel="noopener">${escape(task.name)}</a>` : escape(task.name)}</td>
+        <td>${itemLink(task)}</td>
         <td>${escape(task.type || '—')}</td><td>${escape(task.status || '—')}</td><td>${escape(task.owner || '—')}</td>
         <td class="pp-num">${hours(task.planned)}</td><td class="pp-num">${hours(task.executed)}</td></tr>`).join('');
     return `<div class="tscroll"><table class="pp-sprint-table"><thead><tr><th>Tarefa</th><th>Tipo</th><th>Status</th><th>Responsável</th><th class="pp-num">Planejadas</th><th class="pp-num">Executadas</th></tr></thead>
@@ -457,7 +459,7 @@ window.Planning = (() => {
         const again = conduct() ? (onTable ? '<em class="pp-reestimating">reestimando na mesa</em>'
           : `<button type="button" class="pp-reestimate" data-reestimate="${escape(item.itemId)}" data-name="${escape(item.name)}" data-estimate="${escape(hours(item.finalEstimate))}" ${state.busy ? 'disabled' : ''} title="Jogar este card de novo na mesa para o time reestimar">Reestimar</button>`) : '';
         return `<span class="pp-estimated-item ${onTable ? 'on-table' : ''}">
-        ${item.url ? `<a href="${escape(item.url)}" target="_blank" rel="noopener">${escape(item.name)}</a>` : escape(item.name)}
+        ${itemLink(item)}
         <strong>${hours(item.finalEstimate)}</strong><small>${item.finalSource === 'ai' ? 'IA' : 'time'}</small>${again}</span>`;
       }).join('')}</div>`;
   }
@@ -525,7 +527,7 @@ window.Planning = (() => {
     try {
       const scope = state.scopes[roundId] ||= await mondayRequest(`${base()}/rounds/${roundId}/scope`);
       el('pp-scope-name').textContent = scope.name;
-      el('pp-scope-title').innerHTML = `${escape(scope.title || 'Este card ainda não tem escopo publicado.')}${scope.url ? ` · <a href="${escape(scope.url)}" target="_blank" rel="noopener">Abrir no Monday ↗</a>` : ''}`;
+      el('pp-scope-title').innerHTML = `${escape(scope.title || 'Este card ainda não tem escopo publicado.')}${window.ItemDetail?.idFromUrl(scope.url) && ItemDetail.canOpen() ? ` · <button type="button" class="td-card-link" data-item-detail="${escape(ItemDetail.idFromUrl(scope.url))}">Ver o card</button>` : ''}`;
       // O servidor já entrega o escopo só com tags de texto, sem atributos.
       el('pp-scope-body').innerHTML = scope.html || '<p class="pp-muted">Publique o escopo no card para o time ler aqui.</p>';
     } catch (error) {

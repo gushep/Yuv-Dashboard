@@ -51,6 +51,8 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
 @media(max-width:640px){.tb-tour span{display:none}.tb-tour{padding:5px 7px}}
 /* Telas que escondem o título e o intervalo de sprints da barra: o botão continua no canto direito */
 body:is(.capacity-view,.consumption-view,.release-view) .topbar>.tb-tour{margin-left:auto}
+/* "Ver card" e "Ver detalhes" abrem o modal de tarefas: botão com cara de link */
+button:is(.release-card-link,.fire-task-link){border:0;background:none;font:inherit;cursor:pointer;padding:0;text-align:left}
 /* Foto de perfil dentro dos círculos de iniciais das telas (public/avatars.js) */
 .av-photo{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
 :is(.cap-avatar,.cer-av,.tower-avatar,.td-avatar,.pp-avatar,.tv-avatar):has(>.av-photo){padding:0}
@@ -78,9 +80,14 @@ body:is(.capacity-view,.consumption-view,.release-view) .topbar>.tb-tour[hidden]
 .tb-link{border:0;background:none;color:var(--blue);font:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:6px 0}
 .tb-link:disabled{color:var(--muted);cursor:default}
 .tb-notif-list{max-height:420px;overflow-y:auto}
-.tb-notif{display:flex;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border);text-decoration:none;color:var(--text)}
+.tb-notif{display:flex;align-items:flex-start;gap:4px;padding:12px 10px 12px 16px;border-bottom:1px solid var(--border)}
 .tb-notif:hover{background:var(--bg)}
 .tb-notif.unread{background:var(--blue-bg)}
+.tb-notif-main{flex:1;min-width:0;display:flex;gap:10px;text-decoration:none;color:var(--text)}
+.tb-notif-toggle{flex:none;width:30px;height:30px;border-radius:8px;border:1px solid transparent;background:none;color:var(--text2);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.tb-notif-toggle svg{width:15px;height:15px}
+.tb-notif-toggle:hover{border-color:var(--border);background:var(--card);color:var(--blue)}
+.tb-notif-toggle:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
 .tb-notif .dot{flex:0 0 8px;height:8px;border-radius:50%;margin-top:6px;background:transparent}
 .tb-notif.unread .dot{background:var(--blue)}
 .tb-notif-body{flex:1;min-width:0;font-size:12.5px;line-height:1.45}

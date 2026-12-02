@@ -18,5 +18,5 @@
             @endforeach
         </table>
     </div>
-    @if ($item['url'] !== '')<p style="margin:0">@include('mail.partials.button', ['url' => $item['url'], 'label' => 'Abrir no Monday'])</p>@endif
+    @if ($item['url'] !== '')<p style="margin:0">@include('mail.partials.button', ['url' => $item['url'], 'label' => 'Abrir no Metrics'])</p>@endif
 @endsection

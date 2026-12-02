@@ -460,7 +460,6 @@ window.ItemDetail = (() => {
     modal.innerHTML = `<div class="td-head">
         <div class="td-crumbs">${escape(item?.board || 'Monday')} <span>›</span> ${group ? `<span class="td-dot" style="background:${escape(group.color || '#94a3b8')}"></span>${escape(group.title)}` : `Sprint ${escape(row.Sprint ?? '—')}`} <span>›</span> <code>#${escape(state.id)}</code></div>
         <div class="td-head-actions">
-          ${item?.url || row.Url ? `<a class="td-btn" href="${escape(item?.url || row.Url)}" target="_blank" rel="noopener">Abrir no Monday ↗</a>` : ''}
           <button type="button" class="kpi-modal-close" aria-label="Fechar" data-close>✕</button>
         </div>
       </div>
@@ -555,22 +554,39 @@ window.ItemDetail = (() => {
     }
   }
 
+  /** Id do card a partir do link do Monday (…/pulses/ID), para os pontos que só recebem o link. */
+  function idFromUrl(url) {
+    const match = String(url || '').match(/\/pulses\/(\d+)/);
+    return match ? match[1] : null;
+  }
+
+  /** Quem pode abrir o detalhe: a API exige a tela Tarefas. */
+  const canOpen = () => typeof canAccessScreen !== 'function' || canAccessScreen('raw');
+
   /**
-   * Nome do card nos modais de indicadores (Dashboard, Sprints, Torre de controle, Burndown): abre o detalhe aqui mesmo
-   * para quem acessa a tela Tarefas, que é a permissão exigida pela API do detalhe; o ↗ ao lado abre no Monday.
-   * Sem essa tela, fica só o link do Monday.
+   * Nome do card em qualquer tela: abre o detalhe aqui mesmo, no modal padrão de tarefas. Nada no Metrics leva ao Monday;
+   * sem a tela Tarefas (exigida pela API do detalhe), fica só o nome. Sem id, ele é lido do link do Monday.
    */
   function link({id, name, url}) {
     const label = escape(name || 'Sem título');
-    const monday = window.SprintPanel?.safeMondayUrl(url) || '';
-    if (!id || !canAccessScreen('raw')) return monday ? `<a href="${escape(monday)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>` : label;
-    return `<button type="button" class="td-card-link" data-item-detail="${escape(id)}">${label}</button>${monday
-      ? `<a class="td-card-monday" href="${escape(monday)}" target="_blank" rel="noopener noreferrer" title="Abrir no Monday" aria-label="Abrir no Monday">↗</a>` : ''}`;
+    const itemId = id || idFromUrl(url);
+    if (!itemId || !canOpen()) return label;
+    return `<button type="button" class="td-card-link" data-item-detail="${escape(itemId)}">${label}</button>`;
   }
 
   document.addEventListener('click', event => {
     const trigger = event.target.closest('[data-item-detail]');
-    if (trigger) open(trigger.dataset.itemDetail);
+    if (trigger) { event.preventDefault(); open(trigger.dataset.itemDetail); }
+  });
+
+  /** Link direto para um card (?item=ID), usado pelas notificações e pelos e-mails: abre o detalhe assim que a página carrega. */
+  document.addEventListener('DOMContentLoaded', () => {
+    const params = new URLSearchParams(location.search);
+    const itemId = params.get('item');
+    if (!itemId || !/^\d{1,20}$/.test(itemId) || !canOpen() || !el('item-modal')) return;
+    params.delete('item');
+    history.replaceState(history.state, '', `${location.pathname}${params.toString() ? `?${params}` : ''}${location.hash}`);
+    open(itemId);
   });
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -666,5 +682,5 @@ window.ItemDetail = (() => {
     modal.addEventListener('close', () => { if (!modal.open) { state.request++; modal.replaceChildren(); } });
   });
 
-  return {open, link};
+  return {open, link, idFromUrl, canOpen};
 })();

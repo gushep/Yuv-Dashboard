@@ -24,12 +24,12 @@ class NotificationEmailsTest extends TestCase
     public function test_task_change_email_shows_the_previous_and_new_value_and_the_stop_link(): void
     {
         $this->assertEmail(new TaskChangesMail(['id' => '901', 'name' => 'Persistência de Filtros', 'url' => self::CHANGE['item_url'], 'details' => 'Tarefas · Sprint 21'], [self::CHANGE], true),
-            '[Metrics] Status alterado: Persistência de Filtros', ['Backlog', 'Em progresso', 'Bruno · 01/12/2026 10:42', 'Parar de receber']);
+            '[Metrics] Status alterado: Persistência de Filtros', ['Backlog', 'Em progresso', 'Bruno · 01/12/2026 10:42', 'Abrir no Metrics', 'Parar de receber']);
     }
 
     public function test_comment_email_shows_the_author_and_the_text(): void
     {
-        $this->assertEmail(new TaskCommentMail([...self::CHANGE, 'kind' => 'comment'], true), '[Metrics] Bruno comentou em: Persistência de Filtros', ['Subi em QA.', 'Responder no Monday']);
+        $this->assertEmail(new TaskCommentMail([...self::CHANGE, 'kind' => 'comment'], true), '[Metrics] Bruno comentou em: Persistência de Filtros', ['Subi em QA.', 'Responder no Metrics']);
     }
 
     public function test_ceremony_email_shows_the_action_and_the_due_date(): void

@@ -245,8 +245,7 @@ window.Capacity = (() => {
     const lines = dev.rows.map(task => {
       const category = planning(task.Planejada);
       const name = escapeHtml(task.Nome || 'Sem título');
-      const url = safeUrl(task.Url);
-      const taskName = url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${name} ↗</a>` : name;
+      const taskName = window.ItemDetail ? ItemDetail.link({id: task.Id, name: task.Nome, url: task.Url}) : name;
       const real = minutes(task.RealH), estimate = minutes(task.EstH);
       return `<tr><td>${taskName}</td><td>${badge(category === 'planned' ? 'Planejado' : 'Não planejado',category === 'planned' ? 'plan':'unplan')}</td><td>${badge(task.Tipo || 'Não informado',normalized(task.Tipo)==='suporte'?'support':'other')}</td><td>${badge(task.Status || 'Não informado',isDone(task.Status)?'done':'unknown')}</td><td>${estimate === null ? 'Sem estimativa' : formatMinutes(estimate)}</td><td>${real === null ? 'Sem apontamento' : formatMinutes(real)}</td></tr>`;
     }).join('');

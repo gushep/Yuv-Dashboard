@@ -1,6 +1,7 @@
 /*
  * Sininho e menu da conta na barra superior. O contador de não lidas é atualizado a cada minuto; a lista das 10 mais
- * recentes é carregada ao abrir o sininho. Clicar num aviso abre o card ou a cerimônia e marca como lido no servidor.
+ * recentes é carregada ao abrir o sininho. Clicar num aviso abre o card no modal de tarefas do Metrics (ou a tela da
+ * cerimônia) e marca como lido; o botão ao lado alterna entre lido e não lido.
  */
 window.AccountMenu = (() => {
   const POLL_MS = 60000;
@@ -23,12 +24,34 @@ window.AccountMenu = (() => {
     const change = notice.from || notice.to
       ? `<div class="tb-notif-change"><span class="tb-pill">${escape(notice.from || '—')}</span><span aria-hidden="true">→</span><span class="tb-pill to">${escape(notice.to || '—')}</span></div>` : '';
     const text = !change && notice.text ? `<div class="tb-notif-text">${escape(notice.text)}</div>` : '';
-    return `<a class="tb-notif${notice.read ? '' : ' unread'}" href="${escape(notice.openUrl)}">
-      <span class="dot" aria-hidden="true"></span>
-      <span class="tb-notif-body"><strong>${escape(notice.title)}</strong>${notice.subject ? `: <span class="tb-notif-subject">${escape(notice.subject)}</span>` : ''}
-        ${change}${text}
-        <span class="tb-notif-meta">${notice.actor ? `${escape(notice.actor)} · ` : ''}${escape(notice.ago)}${notice.read ? ' · lida' : ''}</span>
-      </span></a>`;
+    const toggleLabel = notice.read ? 'Marcar como não lida' : 'Marcar como lida';
+    return `<div class="tb-notif${notice.read ? '' : ' unread'}">
+      <a class="tb-notif-main" href="${escape(notice.openUrl)}" data-notice-open="${escape(notice.id)}" data-item-id="${escape(notice.itemId || '')}" data-read-url="${escape(notice.readUrl)}">
+        <span class="dot" aria-hidden="true"></span>
+        <span class="tb-notif-body"><strong>${escape(notice.title)}</strong>${notice.subject ? `: <span class="tb-notif-subject">${escape(notice.subject)}</span>` : ''}
+          ${change}${text}
+          <span class="tb-notif-meta">${notice.actor ? `${escape(notice.actor)} · ` : ''}${escape(notice.ago)}${notice.read ? ' · lida' : ''}</span>
+        </span>
+      </a>
+      <button type="button" class="tb-notif-toggle" data-notice-toggle="${escape(notice.read ? notice.unreadUrl : notice.readUrl)}" title="${toggleLabel}" aria-label="${toggleLabel}">
+        ${notice.read
+          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="5"/></svg>'
+          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>'}
+      </button>
+    </div>`;
+  }
+
+  const post = url => fetch(url, {method: 'POST', headers: {Accept: 'application/json', 'X-CSRF-TOKEN': csrf()}});
+
+  /** Clique no aviso: marca como lido e abre o card no modal de tarefas do Metrics (cerimônias vão para a tela delas). */
+  async function openNotice(link, event) {
+    const itemId = link.dataset.itemId;
+    if (!itemId || !window.ItemDetail?.canOpen()) return;
+    event.preventDefault();
+    close();
+    window.ItemDetail.open(itemId);
+    await post(link.dataset.readUrl).catch(() => null);
+    load();
   }
 
   async function load() {
@@ -71,6 +94,18 @@ window.AccountMenu = (() => {
   document.addEventListener('DOMContentLoaded', () => {
     for (const [buttonId, panelId] of pairs) $(buttonId)?.addEventListener('click', event => { event.stopPropagation(); toggle(buttonId, panelId); });
     $('tb-read-all')?.addEventListener('click', event => { event.stopPropagation(); readAll(); });
+    $('tb-notif-list')?.addEventListener('click', async event => {
+      const toggleButton = event.target.closest('[data-notice-toggle]');
+      if (toggleButton) {
+        event.stopPropagation();
+        toggleButton.disabled = true;
+        await post(toggleButton.dataset.noticeToggle).catch(() => null);
+        load();
+        return;
+      }
+      const link = event.target.closest('[data-notice-open]');
+      if (link) openNotice(link, event);
+    });
     document.addEventListener('click', event => { if (!event.target.closest('.tb-pop')) close(); });
     document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
     load();

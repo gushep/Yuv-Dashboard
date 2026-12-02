@@ -51,14 +51,14 @@ window.SprintPanel = (() => {
       owner.title = owner.textContent;
       meta.append(owner);
     }
-    const url = safeMondayUrl(row.Url);
-    if (url) {
-      const link = document.createElement('a');
+    // Abre o detalhe do card no próprio Metrics (modal de tarefas), nunca no Monday.
+    const itemId = row.Id || window.ItemDetail?.idFromUrl(row.Url);
+    if (itemId && window.ItemDetail?.canOpen()) {
+      const link = document.createElement('button');
+      link.type = 'button';
       link.className = 'fire-task-link';
-      link.href = url;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.textContent = 'Abrir no Monday ↗';
+      link.dataset.itemDetail = itemId;
+      link.textContent = 'Ver detalhes';
       meta.append(link);
     }
     node.append(meta);

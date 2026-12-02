@@ -37,7 +37,8 @@ class TaskNotifierTest extends TestCase
 
         $this->assertSame(['platform' => 1, 'emails' => 0], $sent);
         Notification::assertSentTo($ana, TaskActivityNotification::class, fn (TaskActivityNotification $notification): bool => $notification->change['from'] === 'Backlog'
-            && $notification->change['to'] === 'Em progresso' && $notification->change['actor'] === 'Bruno' && $notification->change['item_name'] === 'Persistência de Filtros');
+            && $notification->change['to'] === 'Em progresso' && $notification->change['actor'] === 'Bruno' && $notification->change['item_name'] === 'Persistência de Filtros'
+            && $notification->change['item_url'] === url('/tarefas').'?item=901');
         Notification::assertNotSentTo($outsider, TaskActivityNotification::class);
         $this->assertSame(0, MondayActivityEvent::query()->whereNull('user_notified_at')->count());
     }

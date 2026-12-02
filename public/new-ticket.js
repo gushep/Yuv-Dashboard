@@ -125,7 +125,6 @@ window.NewTicket = (() => {
         ${state.failed.length ? `<p class="nt-warning">Não foi possível anexar: ${state.failed.map(entry => `${escape(entry.file.name)} (${escape(entry.error)})`).join('; ')}.</p>` : ''}
         <div class="nt-actions">
           ${canRetry ? `<button type="button" class="nt-secondary" data-retry ${state.saving ? 'disabled' : ''}>${state.saving ? 'Enviando...' : 'Tentar anexar de novo'}</button>` : ''}
-          ${created.url ? `<a class="nt-secondary" href="${escape(created.url)}" target="_blank" rel="noopener">Abrir no Monday ↗</a>` : ''}
           ${window.ItemDetail && canAccessScreen('raw') ? '<button type="button" class="nt-secondary" data-details>Ver detalhes</button>' : ''}
           <button type="button" class="nt-primary" data-another>${feature ? 'Abrir outra demanda' : 'Abrir outro ticket'}</button>
         </div>

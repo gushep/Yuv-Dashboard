@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\MondayActivityEvent;
 use App\Models\MondayConnection;
+use App\Screen;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
@@ -29,6 +30,15 @@ class TaskChangeReader
 
     /** Rodapé que o Metrics põe nos comentários publicados por ele: "Enviado por Fulana pelo Yuv Sprint Metrics". */
     private const METRICS_SIGNATURE = '/\n*\s*Enviado por (.+?) pelo Yuv Sprint Metrics\s*$/u';
+
+    /**
+     * Link do card no próprio Metrics: abre a tela Tarefas com o detalhe do card (modal padrão). Nada no Metrics leva ao
+     * Monday.
+     */
+    public static function itemLink(string $itemId): string
+    {
+        return url('/'.Screen::RawData->slug()).'?item='.rawurlencode($itemId);
+    }
 
     /**
      * Colunas acompanhadas do quadro de Tarefas: id da coluna => chave do mapeamento.
@@ -85,7 +95,7 @@ class TaskChangeReader
             'kind' => $key === 'Status' ? 'status' : 'change',
             'item_id' => (string) $event->item_id,
             'item_name' => $item['name'] !== '' ? $item['name'] : (string) ($event->data['pulse_name'] ?? 'Task '.$event->item_id),
-            'item_url' => $item['url'],
+            'item_url' => self::itemLink((string) $event->item_id),
             'field' => self::FIELDS[$key] ?? (string) $event->column_title,
             'from' => $this->text($event->previous_value, $names),
             'to' => $this->text($event->value, $names, $textual),
@@ -150,7 +160,7 @@ class TaskChangeReader
             'kind' => 'comment',
             'item_id' => $itemId,
             'item_name' => $item['name'] !== '' ? $item['name'] : 'Task '.$itemId,
-            'item_url' => $item['url'],
+            'item_url' => self::itemLink($itemId),
             'field' => '',
             'from' => '',
             'to' => '',

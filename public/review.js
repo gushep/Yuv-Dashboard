@@ -248,7 +248,7 @@ window.Review = (() => {
         <div class="rv-stage">
           <span class="rv-kind">${escape(current.type || 'Entrega')}${current.epic ? ` · ${escape(current.epic)}` : ''} · ${index + 1} de ${items.length}</span>
           <h3>${escape(current.name)}</h3>
-          <div class="rv-meta"><span>👤 Apresenta: ${escape(current.owner || 'Sem responsável')}</span><span>⏱ ${hours(current.real)} de ${hours(current.estimate)} estimadas</span><span>${current.planned ? 'Planejada' : 'Fora do planejado'}</span>${current.url ? `<a href="${escape(current.url)}" target="_blank" rel="noopener">Abrir no Monday ↗</a>` : ''}</div>
+          <div class="rv-meta"><span>👤 Apresenta: ${escape(current.owner || 'Sem responsável')}</span><span>⏱ ${hours(current.real)} de ${hours(current.estimate)} estimadas</span><span>${current.planned ? 'Planejada' : 'Fora do planejado'}</span>${window.ItemDetail?.canOpen() && (current.id || ItemDetail.idFromUrl(current.url)) ? `<button type="button" class="td-card-link" data-item-detail="${escape(current.id || ItemDetail.idFromUrl(current.url))}">Ver detalhes</button>` : ''}</div>
           ${current.description ? `<div class="rv-scope"><b>Escopo do card</b>${escape(current.description)}</div>` : ''}
           <div class="rv-verdict"><span>Aceite</span><div class="rt-seg" role="group" aria-label="Aceite da entrega">${verdicts}</div></div>
           ${conduct ? `<label>Observações deste item<textarea id="rv-notes-${current.id}" data-draft rows="2" maxlength="4000">${draft(`rv-notes-${current.id}`, current.notes)}</textarea></label>`
@@ -278,7 +278,7 @@ window.Review = (() => {
   function feedbackStep(review, readOnly) {
     const rows = review.feedbacks.map(feedback => {
       const demand = feedback.demand;
-      const status = demand.status === 'created' ? `<span class="rt-chip violet">Virou demanda${demand.id ? ` #${escape(demand.id)}` : ''}</span>${demand.url ? ` <a href="${escape(demand.url)}" target="_blank" rel="noopener">↗</a>` : ''}`
+      const status = demand.status === 'created' ? `<span class="rt-chip violet">Virou demanda${demand.id ? ` #${escape(demand.id)}` : ''}</span>${demand.id && window.ItemDetail?.canOpen() ? ` <button type="button" class="td-card-link" data-item-detail="${escape(demand.id)}">Ver</button>` : ''}`
         : demand.status === 'failed' ? '<span class="rt-chip red">Falha ao criar no Funil</span>' : demand.status === 'sending' ? '<span class="rt-chip">Criando...</span>' : '<span class="rt-chip">Só registrado</span>';
       const canDemand = review.canCreateDemands && [null, 'failed'].includes(demand.status);
       return `<div class="rv-feedback"><div><b>${escape(feedback.text)}</b><small>${escape(feedback.givenBy || feedback.author || '—')} · ${escape(feedback.typeLabel)}${feedback.item ? ` · entrega: ${escape(feedback.item.name)}` : ''}</small></div>

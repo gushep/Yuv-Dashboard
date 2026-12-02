@@ -80,8 +80,7 @@ window.Consumption = (() => {
     return `<div class="cons-stack" role="img" aria-label="Sprint ${format(totals.sprint)}, ${percent(parts.sprint)}; Suporte ${format(totals.support)}, ${percent(parts.support)}">${totals.total ? `<span class="cons-green" style="width:${parts.sprint}%">${parts.sprint >= 12 ? percent(parts.sprint) : ''}</span><span class="cons-red" style="width:${parts.support}%">${parts.support >= 12 ? percent(parts.support) : ''}</span>` : ''}</div>`;
   }
   function taskLink(row) {
-    const url = window.SprintPanel.safeMondayUrl(row.Url);
-    return url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(row.Nome || 'Sem título')} ↗</a>` : escape(row.Nome || 'Sem título');
+    return window.ItemDetail ? ItemDetail.link({id: row.Id, name: row.Nome, url: row.Url}) : escape(row.Nome || 'Sem título');
   }
   /**
    * Tasks de um desenvolvedor (ou sem atribuição) como datatable: busca, filtro por Tipo, Grupo, Status e Atribuição

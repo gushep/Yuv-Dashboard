@@ -111,7 +111,7 @@ class DailyDigestBuilder
                 if ($mine || ! $inScope((string) $comment->item_id) || ! $preferences->covers($comment->posted_at)) {
                     continue;
                 }
-                $item = $items[(string) $comment->item_id] ?? ['name' => 'Task '.$comment->item_id, 'url' => ''];
+                $item = $items[(string) $comment->item_id] ?? ['name' => 'Task '.$comment->item_id, 'url' => TaskChangeReader::itemLink((string) $comment->item_id)];
                 $row = $commentRows[$comment->item_id] ?? ['item_name' => $item['name'] !== '' ? $item['name'] : 'Task '.$comment->item_id, 'item_url' => $item['url'], 'count' => 0, 'authors' => []];
                 $row['count']++;
                 if (filled($comment->author_name)) {

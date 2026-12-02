@@ -129,9 +129,7 @@ window.Forecast = (() => {
   }
   const badge = status => `<span class="forecast-badge ${status}"><span aria-hidden="true">●</span> ${labels[status]}</span>`;
   function taskLink(row) {
-    let url = '';
-    try { const parsed = new URL(row.Url); if (parsed.protocol === 'https:' && (parsed.hostname === 'monday.com' || parsed.hostname.endsWith('.monday.com'))) url = parsed.href; } catch {}
-    return url ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(row.Nome)} ↗</a>` : escape(row.Nome || 'Sem título');
+    return window.ItemDetail ? ItemDetail.link({id: row.Id, name: row.Nome, url: row.Url}) : escape(row.Nome || 'Sem título');
   }
   function summary(dev) {
     if (dev.available === null) return 'Datas da sprint indisponíveis: configure o cronograma no Monday para calcular a capacidade futura.';

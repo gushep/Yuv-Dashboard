@@ -248,7 +248,7 @@ class TaskNotifier
                 $row['Tipo'] ?? null,
                 filled($row['Prioridade'] ?? null) ? 'Prioridade '.$row['Prioridade'] : null,
             ], fn (mixed $part): bool => filled($part));
-            $items[$id] = ['name' => (string) ($row['Nome'] ?? ''), 'url' => (string) ($row['Url'] ?? ''), 'details' => implode(' · ', $details)];
+            $items[$id] = ['name' => (string) ($row['Nome'] ?? ''), 'url' => TaskChangeReader::itemLink($id), 'details' => implode(' · ', $details)];
         }
 
         return $items;

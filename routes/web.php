@@ -209,6 +209,7 @@ Route::middleware('auth')->group(function () {
     Route::whereUuid('notification')->group(function () {
         Route::get('/notificacoes/{notification}/abrir', [NotificationController::class, 'open'])->name('notifications.open');
         Route::post('/notificacoes/{notification}/lida', [NotificationController::class, 'read'])->name('notifications.read');
+        Route::post('/notificacoes/{notification}/nao-lida', [NotificationController::class, 'unread'])->name('notifications.unread');
     });
     Route::get('/api/notifications', [NotificationController::class, 'feed'])->name('notifications.feed');
 

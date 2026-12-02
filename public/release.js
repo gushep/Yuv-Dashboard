@@ -64,8 +64,9 @@ window.SprintRelease = (() => {
       if (item.module) { module.append(document.createTextNode(item.module));module.title=`Módulo: ${item.module}`; }
       else { module.setAttribute('aria-label','Entrega sem módulo informado');module.classList.add('release-module-empty'); }
       article.append(module);
-      const url = window.SprintPanel.safeMondayUrl(item.url);
-      if (url) { const link = document.createElement('a');link.href=url;link.className='release-card-link';link.append(document.createTextNode('Ver card'),svgIcon('external'));link.target='_blank';link.rel='noopener noreferrer';article.append(link); }
+      // "Ver card" abre o detalhe no modal de tarefas do Metrics, nunca no Monday.
+      const itemId = item.id || window.ItemDetail?.idFromUrl(item.url);
+      if (itemId && window.ItemDetail?.canOpen()) { const link = document.createElement('button');link.type='button';link.className='release-card-link';link.dataset.itemDetail=itemId;link.append(document.createTextNode('Ver card'));article.append(link); }
       items.append(article);
     }
     return section;

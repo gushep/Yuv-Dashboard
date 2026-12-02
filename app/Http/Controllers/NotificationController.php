@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\TaskChangeReader;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -60,22 +61,25 @@ class NotificationController extends Controller
             'actor' => (string) ($notification->data['actor'] ?? ''),
             'ago' => $notification->created_at->locale('pt_BR')->diffForHumans(),
             'read' => $notification->read_at !== null,
+            'itemId' => ($notification->data['source'] ?? '') === 'task' ? (string) ($notification->data['item_id'] ?? '') : '',
             'openUrl' => route('notifications.open', $notification->id),
+            'readUrl' => route('notifications.read', $notification->id),
+            'unreadUrl' => route('notifications.unread', $notification->id),
         ]);
 
         return response()->json(['unread' => $user->unreadNotifications()->count(), 'items' => $items]);
     }
 
     /**
-     * Abre o aviso: marca como lido e leva ao card no Monday ou à tela da cerimônia.
+     * Abre o aviso: marca como lido e leva ao detalhe do card no próprio Metrics (modal de tarefas) ou à tela da
+     * cerimônia. Nunca leva ao Monday, nem os avisos antigos que guardaram o link de lá.
      */
     public function open(Request $request, string $notification): RedirectResponse
     {
         $found = $this->find($request, $notification);
         $found->markAsRead();
-        $url = (string) ($found->data['url'] ?? '');
 
-        return str_starts_with($url, 'https://') || str_starts_with($url, url('/')) ? redirect()->away($url) : redirect()->route('notifications.index');
+        return redirect()->to($this->target($found));
     }
 
     public function read(Request $request, string $notification): JsonResponse|RedirectResponse
@@ -83,6 +87,27 @@ class NotificationController extends Controller
         $this->find($request, $notification)->markAsRead();
 
         return $request->expectsJson() ? $this->counter($request) : back();
+    }
+
+    public function unread(Request $request, string $notification): JsonResponse|RedirectResponse
+    {
+        $this->find($request, $notification)->markAsUnread();
+
+        return $request->expectsJson() ? $this->counter($request) : back();
+    }
+
+    /**
+     * Para onde o aviso leva: o card (link direto que abre o modal de tarefas) ou a tela da cerimônia, sempre no Metrics.
+     */
+    private function target(DatabaseNotification $notification): string
+    {
+        $itemId = (string) ($notification->data['item_id'] ?? '');
+        if (($notification->data['source'] ?? '') === 'task' && preg_match('/^\d{1,20}$/', $itemId)) {
+            return TaskChangeReader::itemLink($itemId);
+        }
+        $url = (string) ($notification->data['url'] ?? '');
+
+        return str_starts_with($url, url('/')) ? $url : route('notifications.index');
     }
 
     public function readAll(Request $request): JsonResponse|RedirectResponse

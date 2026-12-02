@@ -51,14 +51,25 @@ class NotificationCenterTest extends TestCase
         $this->assertNull($other->notifications()->first()->read_at);
     }
 
-    public function test_opening_a_notification_marks_it_read_and_goes_to_the_card(): void
+    public function test_opening_a_notification_marks_it_read_and_opens_the_card_in_the_metrics_even_if_it_kept_the_monday_link(): void
     {
         $user = User::factory()->create();
         $user->notify(new TaskActivityNotification(self::CHANGE));
         $notification = $user->notifications()->first();
 
-        $this->actingAs($user)->get(route('notifications.open', $notification->id))->assertRedirect(self::CHANGE['item_url']);
+        $this->actingAs($user)->get(route('notifications.open', $notification->id))->assertRedirect(url('/tarefas').'?item=901');
         $this->assertNotNull($notification->fresh()->read_at);
+    }
+
+    public function test_notification_can_go_back_to_unread(): void
+    {
+        $user = User::factory()->create();
+        $user->notify(new TaskActivityNotification(self::CHANGE));
+        $notification = $user->notifications()->first();
+        $notification->markAsRead();
+
+        $this->actingAs($user)->postJson(route('notifications.unread', $notification->id))->assertOk()->assertJsonPath('unread', 1);
+        $this->assertNull($notification->fresh()->read_at);
     }
 
     public function test_center_filters_unread_notifications(): void
