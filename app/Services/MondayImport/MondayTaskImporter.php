@@ -189,7 +189,8 @@ class MondayTaskImporter
         if ($this->options->runs('epics')) {
             $this->importEpics();
         }
-        if ($this->options->runs('columns')) {
+        // `column-options` só atualiza as colunas e as opções delas (botão das Configurações), sem cards nem valores.
+        if ($this->options->runs('columns') || $this->options->runs('column-options')) {
             foreach ($this->options->boards as $board) {
                 $this->attempt('columns', "colunas do quadro {$board->label()}", fn () => $this->syncColumns($board));
             }

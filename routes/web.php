@@ -409,5 +409,6 @@ Route::middleware('auth')->group(function () {
     Route::middleware('screen:settings')->prefix('/api/final-sync')->name('final-sync.')->group(function () {
         Route::get('/', [FinalSyncController::class, 'show'])->name('show');
         Route::post('/', [FinalSyncController::class, 'store'])->middleware('throttle:10,1')->name('store');
+        Route::post('/options', [FinalSyncController::class, 'options'])->middleware('throttle:5,1')->name('options');
     });
 });

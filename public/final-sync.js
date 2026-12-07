@@ -51,6 +51,24 @@
     try { state.data = await request('POST', again ? { again: true } : {}); render(); }
     catch (error) { message(error.message, 'error'); el('final-sync-run').disabled = false; el('final-sync-again').disabled = false; }
   }
+  async function reloadOptions() {
+    const button = el('final-sync-options');
+    button.disabled = true;
+    message('Recarregando do Monday as opções das colunas...');
+    try {
+      const response = await fetch('/api/final-sync/options', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '' } });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok && !result.output) throw new Error(result.message || 'Não foi possível recarregar as opções.');
+      message(result.ok ? 'Opções das colunas recarregadas do Monday. Recarregue a tela de Tarefas para ver. Nada foi alterado no Monday.' : 'Recarregou com erros: veja o resultado abaixo.', result.ok ? 'success' : 'error');
+      el('final-sync-details').hidden = false;
+      el('final-sync-details').open = true;
+      el('final-sync-output').textContent = result.output || '';
+    } catch (error) {
+      message(error.message, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  }
   const previousEnter = window.enterMondaySettings;
   window.enterMondaySettings = function () {
     previousEnter?.();
@@ -60,6 +78,7 @@
     if (!el('final-sync-card')) return;
     el('final-sync-run').addEventListener('click', () => ask(false));
     el('final-sync-again').addEventListener('click', () => ask(true));
+    el('final-sync-options')?.addEventListener('click', reloadOptions);
     if (typeof currentPage !== 'undefined' && currentPage === 'settings') load();
   });
 })();

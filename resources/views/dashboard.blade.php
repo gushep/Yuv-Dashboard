@@ -899,6 +899,7 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
         <div class="settings-actions">
           <button type="button" id="final-sync-run">Sincronização final com o Monday</button>
           <button type="button" class="secondary" id="final-sync-again" hidden>Rodar de novo</button>
+          <button type="button" class="secondary" id="final-sync-options" title="Traz do Monday só as colunas e as opções dos campos de seleção (status, tipo, prioridade e colunas personalizadas), sem importar cards. Leva alguns segundos.">Recarregar opções das colunas</button>
         </div>
         <p class="settings-message" id="final-sync-status" aria-live="polite"></p>
         <details id="final-sync-details" hidden><summary>Resultado da última execução</summary><pre id="final-sync-output" style="max-height:260px;overflow:auto;white-space:pre-wrap;font-size:12px"></pre></details>

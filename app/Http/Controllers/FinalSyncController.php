@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\FinalSync;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -38,6 +39,18 @@ class FinalSyncController extends Controller
         Log::info('Sincronização final com o Monday pedida.', ['user_id' => $request->user()->id, 'final_sync_id' => $created->id]);
 
         return response()->json($this->state(), 201);
+    }
+
+    /**
+     * Botão "Recarregar opções das colunas": traz do Monday só as colunas e as opções dos campos de seleção, na hora
+     * (poucas consultas, sem cards), sem passar pelo agendador.
+     */
+    public function options(Request $request): JsonResponse
+    {
+        $code = Artisan::call('metrics:sync-options');
+        Log::info('Opções das colunas recarregadas do Monday.', ['user_id' => $request->user()->id, 'exit_code' => $code]);
+
+        return response()->json(['ok' => $code === 0, 'output' => trim(Artisan::output())], $code === 0 ? 200 : 422);
     }
 
     /**

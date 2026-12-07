@@ -72,6 +72,18 @@ class MondayColumnImportTest extends TestCase
         Http::assertNotSent(fn (Request $request): bool => str_contains((string) ($request->data()['query'] ?? ''), 'mutation'));
     }
 
+    public function test_settings_button_reloads_only_the_column_options_without_reading_cards(): void
+    {
+        $this->actingAs(User::factory()->withScreens(Screen::Settings)->create());
+
+        $this->postJson('/api/final-sync/options')->assertOk()->assertJsonPath('ok', true);
+
+        $origin = BoardColumn::query()->where(['board' => 'tarefas', 'key' => 'origem'])->sole();
+        $this->assertSame([['label' => 'Cliente', 'color' => '#00c875'], ['label' => 'Interno', 'color' => '#579bfc']], $origin->options());
+        Http::assertNotSent(fn (Request $request): bool => str_contains((string) ($request->data()['query'] ?? ''), 'items_page'));
+        Http::assertNotSent(fn (Request $request): bool => str_contains((string) ($request->data()['query'] ?? ''), 'mutation'));
+    }
+
     public function test_running_twice_keeps_metrics_edits_and_does_not_duplicate(): void
     {
         $task = Task::factory()->create(['board' => TaskBoard::Tasks, 'monday_item_id' => '1001']);

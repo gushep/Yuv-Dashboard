@@ -112,6 +112,7 @@ Em produção, as chaves vão no `config.env` do Metrics no repositório `yuv-ap
 | --- | --- |
 | `php artisan metrics:import-monday [--board=funil\|backlog\|tarefas\|all] [--only=...] [--since=AAAA-MM-DD] [--dry-run]` | Importa da Monday (só leitura) as tasks dos três quadros com sprints, épicos, colunas, arquivados, comentários, anexos e histórico. Pode ser rodado de novo: atualiza o que já existe. |
 | `php artisan metrics:import-columns [--board=...] [--dry-run]` | Traz todas as colunas dos quadros da Monday e preenche os valores das colunas personalizadas nas tasks já importadas. |
+| `php artisan metrics:sync-options` | Recarrega da Monday só as colunas e as opções dos campos de seleção (status, tipo, prioridade, Planejada e colunas personalizadas), sem importar cards. Também roda pelo botão **Recarregar opções das colunas** em **Configurações**. |
 | `php artisan monday:sync-field-options` | Copia as opções dos campos (status, tipo, prioridade e demais etiquetas) dos quadros da Monday para `task_field_options`. |
 | `php artisan metrics:link-assignees [--dry-run]` | Leva aos responsáveis das tasks importadas as contas do Metrics vinculadas à Monday depois da importação, sem avisos nem espelho. |
 | `php artisan metrics:cutover-check [--tolerance=2] [--skip-comments]` | Confere a prontidão para o corte (chaves, migrations, opções dos campos, sprint atual, responsáveis, trabalho em segundo plano e contagens Metrics × Monday). Só lê; sai com código 1 se algum item falhar. |

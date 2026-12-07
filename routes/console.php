@@ -11,6 +11,8 @@ use App\Services\BombeiroNotifier;
 use App\Services\CeremonyActionNotifier;
 use App\Services\DailyDigestBuilder;
 use App\Services\MondayActivityImporter;
+use App\Services\MondayImport\ImportOptions;
+use App\Services\MondayImport\MondayTaskImporter;
 use App\Services\MondayMirror;
 use App\Services\MondaySnapshotService;
 use App\Services\SprintReleaseService;
@@ -272,6 +274,36 @@ Artisan::command('monday:sync-field-options', function (TaskFieldOptionSync $syn
 
     return 0;
 })->purpose('Copia do Monday as opções de status, tipo e prioridade dos quadros Funil, Backlog e Tarefas para as tasks do Metrics (só leitura no Monday)');
+
+Artisan::command('metrics:sync-options', function (MondayTaskImporter $importer, TaskFieldOptionSync $fieldOptions) {
+    $connection = MondayConnection::current();
+    if (! $connection->token) {
+        $this->warn('Monday não configurado: nada a copiar.');
+
+        return 0;
+    }
+    $report = $importer->run($connection, new ImportOptions(steps: ['column-options']));
+    foreach ($report->messages as $message) {
+        $this->warn($message);
+    }
+    $columns = $report->counts()['columns'] ?? ['created' => 0, 'updated' => 0, 'errors' => 0];
+    $this->info("Colunas personalizadas: {$columns['created']} criada(s), {$columns['updated']} atualizada(s), {$columns['errors']} erro(s).");
+    try {
+        foreach ($fieldOptions->sync($connection) as $board => $fields) {
+            $this->info("{$board}: ".collect($fields)->map(fn (int $total, string $field): string => "{$field} {$total}")->implode(', ').' opção(ões).');
+        }
+        foreach ($fieldOptions->skipped as $board) {
+            $this->warn("{$board}: quadro excluído no Monday; as opções já copiadas continuam no Metrics.");
+        }
+    } catch (ConnectionException|RuntimeException $exception) {
+        report($exception);
+        $this->error('Falha ao ler as opções de status, tipo e prioridade: '.$exception->getMessage());
+
+        return 1;
+    }
+
+    return $report->hasErrors() ? 1 : 0;
+})->purpose('Recarrega do Monday só as colunas e as opções dos campos de seleção dos quadros (só leitura no Monday), sem importar cards');
 
 Artisan::command('metrics:mirror-retry {--failed : Só as pendências que já falharam}', function (MondayMirror $mirror) {
     if (! $mirror->enabled()) {
