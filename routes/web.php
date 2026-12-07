@@ -3,6 +3,7 @@
 use App\Http\Controllers\BoardAutomationController;
 use App\Http\Controllers\BoardColumnController;
 use App\Http\Controllers\BoardFieldMappingSettingsController;
+use App\Http\Controllers\CardAttachmentController;
 use App\Http\Controllers\DailyController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EpicController;
@@ -141,6 +142,7 @@ Route::middleware('auth')->group(function () {
             ->whereNumber('update')->middleware('can:update-items')->name('items.comments.files.store');
     });
 
+    Route::get('/anexos/{attachment}', [CardAttachmentController::class, 'show'])->whereNumber('attachment')->name('attachments.show');
     // Comentários e anexos respeitam as ações permitidas no quadro da task.
     Route::middleware('screen:raw')->prefix('/api')->whereNumber(['task', 'comment', 'attachment'])->group(function () {
         Route::get('/tasks/{task}/comments', [TaskCommentController::class, 'index'])->middleware('can:view,task')->name('tasks.comments.index');

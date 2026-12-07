@@ -56,7 +56,7 @@ window.ItemDetail = (() => {
   const VIDEO = ['mp4', 'webm', 'mov'];
 
   /**
-   * Arquivo do card: imagem vira miniatura (abre ampliada); demais arquivos, um item com ícone, tamanho e link.
+   * Arquivo do card (do Monday, do bucket ou da task): imagem vira miniatura (abre ampliada); demais arquivos, um item com ícone, tamanho e link.
    * `file.extra` (só nas tasks do Metrics) traz botões a mais, como baixar e excluir.
    */
   function attachment(file) {
@@ -460,7 +460,7 @@ window.ItemDetail = (() => {
         composerMessage(`Comentário publicado, mas ${state.files.length} anexo(s) falharam: ${state.files.map(entry => `${entry.file.name} (${entry.error})`).join('; ')}.`, 'error');
       } else {
         state.pendingUpdateId = null;
-        composerMessage(total ? `Comentário e ${total} anexo(s) publicados no Monday.` : 'Comentário publicado no Monday.', 'success');
+        composerMessage(total ? `Comentário publicado no Monday e ${total} anexo(s) guardados no Metrics.` : 'Comentário publicado no Monday.', 'success');
       }
       // Recarrega o card para mostrar o comentário novo; se falhar, o comentário já está no Monday.
       const item = await mondayRequest(`/api/items/${encodeURIComponent(state.id)}`).catch(() => null);

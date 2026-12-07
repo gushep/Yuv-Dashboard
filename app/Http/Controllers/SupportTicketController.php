@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\MondayConnection;
 use App\Models\TaskComment;
 use App\Services\BombeiroNotifier;
+use App\Services\CardAttachments;
 use App\Services\MondayService;
 use App\Services\SupportTicketService;
 use App\Services\TaskIntake;
@@ -82,7 +83,7 @@ class SupportTicketController extends Controller
     /**
      * Imagem ou arquivo colado na descrição do ticket, anexado ao comentário inicial. Só vale para tickets abertos pelo próprio usuário nesta sessão.
      */
-    public function attachFile(Request $request, string $item, string $comment, MondayService $monday, TaskIntake $intake): JsonResponse
+    public function attachFile(Request $request, string $item, string $comment, MondayService $monday, CardAttachments $attachments, TaskIntake $intake): JsonResponse
     {
         $metrics = TaskIntake::usesMetrics();
         abort_unless(in_array($metrics ? self::metricsKey($item, $comment) : "{$item}:{$comment}", $request->session()->get(self::OPENED_TICKETS, []), true), 403);
@@ -93,7 +94,7 @@ class SupportTicketController extends Controller
             'file.max' => 'Cada arquivo deve ter no máximo 50 MB.',
         ]);
 
-        return $this->attempt(function () use ($request, $monday, $intake, $item, $comment, $metrics): array {
+        return $this->attempt(function () use ($request, $monday, $attachments, $intake, $item, $comment, $metrics): array {
             if ($metrics) {
                 $initial = TaskComment::query()->where('task_id', (int) $item)->findOrFail((int) $comment);
                 $intake->attachToComment($initial, $request->file('file'), $request->user());
@@ -101,7 +102,8 @@ class SupportTicketController extends Controller
                 return ['saved' => true];
             }
             $connection = $this->connection();
-            $monday->attachFile((string) $connection->token, [(string) $connection->board_id], $item, $comment, $request->file('file'));
+            $monday->ensureCommentOfItem((string) $connection->token, [(string) $connection->board_id], $item, $comment);
+            $attachments->store($request->file('file'), $item, $comment, $request->user());
 
             return ['saved' => true];
         });

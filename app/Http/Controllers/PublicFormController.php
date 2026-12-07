@@ -28,7 +28,7 @@ class PublicFormController extends Controller
         return view('forms.create', [
             'form' => $form,
             'maxAttachments' => PublicForm::MAX_ATTACHMENTS,
-            'maxMegabytes' => intdiv(TaskAttachment::MAX_KILOBYTES, 1024),
+            'maxMegabytes' => intdiv(TaskAttachment::PUBLIC_MAX_KILOBYTES, 1024),
         ]);
     }
 

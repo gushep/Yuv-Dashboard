@@ -1,6 +1,6 @@
 /* Botão Novo Ticket (Tarefas e Painel do Bombeiro): primeiro a pessoa escolhe o tipo de demanda, com critérios e exemplos.
  * Sustentação abre ticket de suporte no Monday, sempre em Backlog e na sprint atual; imagens coladas ou arrastadas na descrição
- * vão como anexos do comentário inicial do ticket, como o Monday faz no corpo do texto.
+ * viram anexos do comentário inicial do ticket, guardados no bucket e vistos pelo Metrics.
  * Melhoria / Feature abre demanda no Funil de Demandas com os campos do formulário de demandas; os arquivos vão para a coluna Evidências.
  * O mesmo conteúdo abre como modal (botões das telas) ou como chat no canto inferior direito (botão flutuante, em qualquer tela). */
 window.NewTicket = (() => {
@@ -117,7 +117,7 @@ window.NewTicket = (() => {
     const feature = created.kind === 'feature';
     const summary = feature
       ? `<strong>#${escape(created.id)}</strong> foi aberta no <strong>${escape(created.boardName || 'Funil de Demandas')}</strong> com status ${escape(state.featureOptions?.status || 'Novo')}${sent ? ` e ${sent} evidência(s)` : ''}. O time de produto avalia e prioriza junto às demais demandas.`
-      : `<strong>#${escape(created.id)}</strong> foi aberto ${created.source === 'metrics' ? 'no Metrics' : 'no Monday'}${created.sprint ? ` na <strong>Sprint ${escape(created.sprint.number)}</strong>` : ' sem sprint'}, com tipo Suporte e status ${escape(created.status || 'Backlog')}${sent ? ` e ${sent} imagem(ns)/anexo(s) na descrição` : ''}.${created.warning ? ` ${escape(created.warning)}` : ''}`;
+      : `<strong>#${escape(created.id)}</strong> foi aberto ${created.source === 'metrics' ? 'no Metrics' : 'no Monday'}${created.sprint ? ` na <strong>Sprint ${escape(created.sprint.number)}</strong>` : ' sem sprint'}, com tipo Suporte e status ${escape(created.status || 'Backlog')}${sent ? ` e ${sent} imagem(ns)/anexo(s) ${created.source === 'metrics' ? 'na descrição' : 'guardados no Metrics'}` : ''}.${created.warning ? ` ${escape(created.warning)}` : ''}`;
     const canRetry = state.failed.length && (feature || created.commentId);
     return `<div class="nt-success">
         <div class="nt-success-icon" aria-hidden="true">✓</div>
@@ -339,7 +339,7 @@ window.NewTicket = (() => {
     state.files = [];
   }
 
-  /** Envia os anexos um por requisição: no ticket, ao comentário inicial; na demanda, à coluna Evidências. Os que falharem ficam para nova tentativa. */
+  /** Envia os anexos um por requisição: no ticket, ao comentário inicial; na demanda, ao card. Os que falharem ficam para nova tentativa. */
   async function uploadFiles(entries, onProgress) {
     const created = state.created;
     const url = created.kind === 'feature'

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CardAttachment;
 use App\Models\MondayConnection;
 use App\Models\User;
 use App\Screen;
@@ -11,6 +12,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class FeatureRequestTest extends TestCase
@@ -141,14 +143,12 @@ class FeatureRequestTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_evidence_goes_to_the_evidence_column_only_for_requests_opened_in_this_session(): void
+    public function test_evidence_goes_to_the_bucket_only_for_requests_opened_in_this_session(): void
     {
-        Http::fakeSequence('api.monday.com/v2/file')->push(['data' => ['add_file_to_column' => ['id' => '8001']]]);
+        Storage::fake('attachments');
         Http::fakeSequence('api.monday.com/v2')
             ->push($this->boardResponse())
-            ->push(['data' => ['create_item' => ['id' => '701', 'url' => '']]])
-            ->push($this->boardResponse())
-            ->push(['data' => ['items' => [['id' => '701', 'board' => ['id' => '999']]]]]);
+            ->push(['data' => ['create_item' => ['id' => '701', 'url' => '']]]);
         $this->actingAs(User::factory()->withScreens(Screen::RawData)->canCreateTickets()->create());
         $upload = fn (string $item) => $this->post("/api/feature-requests/{$item}/files",
             ['file' => UploadedFile::fake()->image('print-alarmes.png')], ['Accept' => 'application/json']);
@@ -158,9 +158,10 @@ class FeatureRequestTest extends TestCase
         $upload('555')->assertForbidden();
         $upload('701')->assertOk();
 
-        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.monday.com/v2/file'
-            && $request->hasFile('variables[file]', null, 'print-alarmes.png')
-            && str_contains((string) collect($request->data())->firstWhere('name', 'query')['contents'], 'add_file_to_column(item_id: 701, column_id: "file_ev"'));
+        $attachment = CardAttachment::sole();
+        $this->assertSame(['701', null], [$attachment->item_id, $attachment->comment_id]);
+        Storage::disk('attachments')->assertExists($attachment->path);
+        Http::assertNotSent(fn (Request $request): bool => $request->url() === 'https://api.monday.com/v2/file');
     }
 
     /**

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\MondayConnection;
 use App\Models\Task;
+use App\Services\CardAttachments;
 use App\Services\FeatureRequestService;
 use App\Services\TaskIntake;
 use Illuminate\Http\JsonResponse;
@@ -89,9 +90,9 @@ class FeatureRequestController extends Controller
     }
 
     /**
-     * Evidência anexada na coluna Evidências. Só vale para demandas abertas pelo próprio usuário nesta sessão.
+     * Evidência da demanda, guardada no bucket. Só vale para demandas abertas pelo próprio usuário nesta sessão.
      */
-    public function attachFile(Request $request, string $item, FeatureRequestService $requests, TaskIntake $intake): JsonResponse
+    public function attachFile(Request $request, string $item, CardAttachments $attachments, TaskIntake $intake): JsonResponse
     {
         $metrics = TaskIntake::usesMetrics();
         abort_unless(in_array($metrics ? self::metricsKey($item) : $item, $request->session()->get(self::OPENED_REQUESTS, []), true), 403);
@@ -102,11 +103,11 @@ class FeatureRequestController extends Controller
             'file.max' => 'Cada arquivo deve ter no máximo 50 MB.',
         ]);
 
-        return $this->attempt(function () use ($request, $requests, $intake, $item, $metrics): array {
+        return $this->attempt(function () use ($request, $attachments, $intake, $item, $metrics): array {
             if ($metrics) {
                 $intake->attach(Task::query()->findOrFail((int) $item), $request->file('file'), $request->user());
             } else {
-                $requests->attachEvidence($this->connection(), $item, $request->file('file'));
+                $attachments->store($request->file('file'), $item, null, $request->user());
             }
 
             return ['saved' => true];

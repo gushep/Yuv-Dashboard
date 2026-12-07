@@ -16,6 +16,7 @@ use App\Observers\TaskObserver;
 use App\Services\BoardColumns;
 use App\Services\MondayMirror;
 use App\Services\MondayService;
+use App\Services\TaskAttachmentService;
 use App\TaskBoard;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
@@ -645,7 +646,7 @@ class MondayTaskImporter
             'name' => $name,
             'mime' => mb_substr($this->mime($file['mime'], (string) ($asset['file_extension'] ?? '')), 0, 120),
             'size' => strlen($file['bytes']),
-            'data' => $file['bytes'],
+            'path' => TaskAttachmentService::upload($taskId, $file['bytes'], $name),
             'monday_asset_id' => (string) $asset['id'],
         ]);
         $this->report->add('attachments', 'created');

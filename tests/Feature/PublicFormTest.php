@@ -13,6 +13,7 @@ use App\TaskBoard;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -136,12 +137,12 @@ class PublicFormTest extends TestCase
             ->assertRedirect(route('forms.sent', PublicForm::Support));
 
         $attachment = TaskAttachment::query()->sole();
-        $this->assertSame([Task::query()->sole()->id, 'erro.txt', 'falhou', 6], [$attachment->task_id, $attachment->name, $attachment->data, $attachment->size]);
+        $this->assertSame([Task::query()->sole()->id, 'erro.txt', 'falhou', 6], [$attachment->task_id, $attachment->name, Storage::disk('attachments')->get($attachment->path), $attachment->size]);
     }
 
     public function test_attachment_over_the_limit_is_rejected(): void
     {
-        $tooBig = UploadedFile::fake()->create('video.mp4', TaskAttachment::MAX_KILOBYTES + 1, 'video/mp4');
+        $tooBig = UploadedFile::fake()->create('video.mp4', TaskAttachment::PUBLIC_MAX_KILOBYTES + 1, 'video/mp4');
 
         $this->post(route('forms.store', PublicForm::Support), [...$this->support(), 'attachments' => [$tooBig]])
             ->assertSessionHasErrors('attachments.0');

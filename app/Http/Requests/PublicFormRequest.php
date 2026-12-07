@@ -43,7 +43,7 @@ class PublicFormRequest extends FormRequest
             ...$rules,
             'website' => ['nullable', 'string'],
             'attachments' => ['nullable', 'array', 'max:'.PublicForm::MAX_ATTACHMENTS],
-            'attachments.*' => ['file', 'max:'.TaskAttachment::MAX_KILOBYTES, 'extensions:'.implode(',', PublicForm::ATTACHMENT_EXTENSIONS)],
+            'attachments.*' => ['file', 'max:'.TaskAttachment::PUBLIC_MAX_KILOBYTES, 'extensions:'.implode(',', PublicForm::ATTACHMENT_EXTENSIONS)],
         ];
     }
 
@@ -52,7 +52,7 @@ class PublicFormRequest extends FormRequest
      */
     public function messages(): array
     {
-        $megabytes = intdiv(TaskAttachment::MAX_KILOBYTES, 1024);
+        $megabytes = intdiv(TaskAttachment::PUBLIC_MAX_KILOBYTES, 1024);
 
         return [
             'required' => 'Preencha o campo :attribute.',

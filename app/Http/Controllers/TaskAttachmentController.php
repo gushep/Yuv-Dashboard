@@ -7,6 +7,7 @@ use App\Models\Task;
 use App\Models\TaskAttachment;
 use App\Services\TaskAttachmentService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
@@ -39,7 +40,7 @@ class TaskAttachmentController extends Controller
         return response()->json(['attachment' => $this->attachments->payload($attachment)], 201);
     }
 
-    public function show(TaskAttachment $attachment): Response
+    public function show(TaskAttachment $attachment): Response|RedirectResponse
     {
         abort_unless($this->attachments->isVisible($attachment), 404);
         Gate::authorize('view', $attachment->task);

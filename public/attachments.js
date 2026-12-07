@@ -1,4 +1,4 @@
-/* Anexos enviados ao Monday (comentários de tarefas e abertura de tickets): nome de prints colados, redução de imagens e upload. */
+/* Anexos dos cards, guardados no bucket (comentários de tarefas e abertura de tickets): nome de prints colados, redução de imagens e upload. */
 window.Attachments = (() => {
   /** Imagens acima disso são reduzidas antes do envio. */
   const SHRINK_ABOVE_BYTES = 1.5 * 1024 * 1024;
@@ -6,7 +6,7 @@ window.Attachments = (() => {
 
   function fileSize(bytes) { return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`; }
 
-  /** Prints colados chegam como "image.png"; ganham nome com data e hora para ficarem distinguíveis no Monday. */
+  /** Prints colados chegam como "image.png"; ganham nome com data e hora para ficarem distinguíveis no card. */
   function named(file) {
     return file.name && file.name !== 'image.png' ? file
       : new File([file], `print-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${(file.type.split('/')[1] || 'png')}`, {type:file.type});

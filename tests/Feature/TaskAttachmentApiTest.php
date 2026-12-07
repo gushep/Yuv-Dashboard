@@ -9,6 +9,8 @@ use App\Models\User;
 use App\Screen;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 use Tests\TestCase;
 
 class TaskAttachmentApiTest extends TestCase
@@ -28,11 +30,11 @@ class TaskAttachmentApiTest extends TestCase
             'file' => UploadedFile::fake()->create('grande.pdf', TaskAttachment::MAX_KILOBYTES + 1),
         ], ['Accept' => 'application/json'])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['file' => 'Cada arquivo deve ter no máximo 10 MB.']);
+            ->assertJsonValidationErrors(['file' => 'Cada arquivo deve ter no máximo 50 MB.']);
         $this->assertSame(0, TaskAttachment::query()->count());
     }
 
-    public function test_upload_keeps_the_bytes_in_the_database_with_the_detected_type_and_out_of_the_json(): void
+    public function test_upload_keeps_the_bytes_in_the_bucket_with_the_detected_type_and_out_of_the_json(): void
     {
         $task = Task::factory()->create();
         $editor = $this->editor();
@@ -49,9 +51,40 @@ class TaskAttachmentApiTest extends TestCase
             ->assertJsonPath('attachment.isImage', false)
             ->assertJsonMissingPath('attachment.data');
         $attachment = TaskAttachment::query()->sole();
-        $this->assertSame('apenas texto', $attachment->data);
+        $this->assertSame('apenas texto', Storage::disk('attachments')->get($attachment->path));
+        $this->assertMatchesRegularExpression('/^[0-9a-f-]{36}\.[a-z0-9]+$/', $attachment->path);
+        $this->assertSame('yuv-metrics', config('filesystems.disks.attachments.root'));
+        $this->assertNull($attachment->data);
         $this->assertSame(['task_id' => $task->id, 'user_id' => $editor->id], ['task_id' => $attachment->task_id, 'user_id' => $attachment->user_id]);
         $this->assertSame($attachment->id, $task->events()->where('field', 'attachment')->sole()->to_value);
+    }
+
+    public function test_bucket_attachment_redirects_to_a_temporary_link_and_is_removed_on_delete(): void
+    {
+        Storage::disk('attachments')->buildTemporaryUrlsUsing(fn (string $path): string => "https://bucket.test/{$path}");
+        $task = Task::factory()->create();
+        $editor = $this->editor();
+        $this->actingAs($editor)->post("/api/tasks/{$task->id}/attachments", [
+            'file' => UploadedFile::fake()->create('demo.mp4', 20480, 'video/mp4'),
+        ], ['Accept' => 'application/json'])->assertCreated();
+        $attachment = TaskAttachment::query()->sole();
+
+        $this->get("/api/task-attachments/{$attachment->id}")->assertRedirect("https://bucket.test/{$attachment->path}");
+        $this->deleteJson("/api/task-attachments/{$attachment->id}")->assertOk();
+
+        Storage::disk('attachments')->assertMissing($attachment->path);
+    }
+
+    public function test_bucket_failure_is_reported_and_records_nothing(): void
+    {
+        Storage::shouldReceive('disk->put')->andThrow(new RuntimeException('bucket fora'));
+        $task = Task::factory()->create();
+
+        $this->actingAs($this->editor())->post("/api/tasks/{$task->id}/attachments", [
+            'file' => UploadedFile::fake()->create('nota.pdf', 10),
+        ], ['Accept' => 'application/json'])->assertServiceUnavailable();
+
+        $this->assertDatabaseCount('task_attachments', 0);
     }
 
     public function test_image_opens_inline(): void

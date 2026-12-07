@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Support\SprintRules;
 use Closure;
 use DateTimeImmutable;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -1095,11 +1094,11 @@ GRAPHQL;
 
     /**
      * Publica um comentário no card. O Monday registra o dono do token como autor, por isso o texto leva quem enviou pelo dashboard.
-     * Os anexos seguem depois, um por requisição (attachFile), para cada envio caber no limite de upload do servidor.
+     * Os anexos seguem depois, um por requisição, direto para o bucket (CardAttachments).
      */
     public function postComment(string $token, array $boardIds, string $itemId, string $text, string $author): string
     {
-        $paragraphs = $text === '' ? '<p>Evidências anexadas.</p>' : '<p>'.nl2br(e($text), false).'</p>';
+        $paragraphs = $text === '' ? '<p>Evidências anexadas no Yuv Sprint Metrics.</p>' : '<p>'.nl2br(e($text), false).'</p>';
 
         return $this->postHtmlComment($token, $boardIds, $itemId, $paragraphs, $author);
     }
@@ -1122,9 +1121,9 @@ GRAPHQL;
     }
 
     /**
-     * Anexa um arquivo a um comentário do card. O comentário precisa ser desse card e o card, do quadro configurado.
+     * Confere, antes de guardar um anexo, que o comentário é desse card e o card, de um quadro configurado.
      */
-    public function attachFile(string $token, array $boardIds, string $itemId, string $updateId, UploadedFile $file): void
+    public function ensureCommentOfItem(string $token, array $boardIds, string $itemId, string $updateId): void
     {
         $query = 'query ($ids: [ID!]!, $updates: [ID!]) { items(ids: $ids) { id board { id } } updates(ids: $updates) { id item_id } }';
         $data = $this->query($token, $query, ['ids' => [$itemId], 'updates' => [$updateId]]);
@@ -1133,31 +1132,6 @@ GRAPHQL;
         }
         if ((string) ($data['updates'][0]['item_id'] ?? '') !== $itemId) {
             throw new RuntimeException('Comentário não encontrado neste card.');
-        }
-
-        $response = Http::timeout(120)
-            ->withHeaders(['Authorization' => $token, 'API-Version' => '2026-07'])
-            ->attach('variables[file]', fopen($file->getRealPath(), 'r'), $file->getClientOriginalName())
-            ->post('https://api.monday.com/v2/file', ['query' => 'mutation ($file: File!) { add_file_to_update(update_id: '.$updateId.', file: $file) { id } }']);
-        if (! $response->successful() || ! empty($response->json('errors')) || empty($response->json('data.add_file_to_update.id'))) {
-            throw new RuntimeException('Monday recusou o arquivo: '.($response->json('errors.0.message') ?? $response->json('error_message') ?? 'HTTP '.$response->status()).'.');
-        }
-    }
-
-    /**
-     * Anexa um arquivo numa coluna de arquivos do card. O card precisa ser do quadro informado.
-     */
-    public function attachFileToColumn(string $token, string $boardId, string $itemId, string $columnId, UploadedFile $file): void
-    {
-        $this->boardItem($token, [$boardId], 'query ($ids: [ID!]!) { items(ids: $ids) { id board { id } } }', ['ids' => [$itemId]]);
-        $response = Http::timeout(120)
-            ->withHeaders(['Authorization' => $token, 'API-Version' => '2026-07'])
-            ->attach('variables[file]', fopen($file->getRealPath(), 'r'), $file->getClientOriginalName())
-            ->post('https://api.monday.com/v2/file', [
-                'query' => 'mutation ($file: File!) { add_file_to_column(item_id: '.$itemId.', column_id: '.json_encode($columnId).', file: $file) { id } }',
-            ]);
-        if (! $response->successful() || ! empty($response->json('errors')) || empty($response->json('data.add_file_to_column.id'))) {
-            throw new RuntimeException('Monday recusou o arquivo: '.($response->json('errors.0.message') ?? $response->json('error_message') ?? 'HTTP '.$response->status()).'.');
         }
     }
 

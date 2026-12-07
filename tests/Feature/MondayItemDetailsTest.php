@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CardAttachment;
 use App\Models\MondayConnection;
 use App\Models\User;
 use App\Screen;
@@ -11,6 +12,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class MondayItemDetailsTest extends TestCase
@@ -261,7 +263,7 @@ class MondayItemDetailsTest extends TestCase
             ->push(['data' => ['items' => [['id' => '55', 'board' => ['id' => '123']]]]])
             ->push(['data' => ['create_update' => ['id' => '778']]]);
         $this->postJson('/api/items/55/comments', ['text' => '', 'hasAttachments' => true])->assertOk()->assertJsonPath('updateId', '778');
-        Http::assertSent(fn (Request $request): bool => str_starts_with((string) ($request['variables']['body'] ?? ''), '<p>Evidências anexadas.</p>'));
+        Http::assertSent(fn (Request $request): bool => str_starts_with((string) ($request['variables']['body'] ?? ''), '<p>Evidências anexadas no Yuv Sprint Metrics.</p>'));
     }
 
     public function test_comment_is_published_with_escaped_text_and_its_author(): void
@@ -280,17 +282,18 @@ class MondayItemDetailsTest extends TestCase
 
     public function test_file_is_attached_to_the_comment_of_the_card(): void
     {
-        Http::fakeSequence('api.monday.com/v2/file')->push(['data' => ['add_file_to_update' => ['id' => '9001']]]);
-        Http::fakeSequence('api.monday.com/v2')
-            ->push(['data' => ['items' => [['id' => '55', 'board' => ['id' => '123']]], 'updates' => [['id' => '777', 'item_id' => '55']]]]);
+        Storage::fake('attachments');
+        Http::fake(['api.monday.com/v2' => Http::response(['data' => ['items' => [['id' => '55', 'board' => ['id' => '123']]], 'updates' => [['id' => '777', 'item_id' => '55']]]])]);
 
         $this->actingAs(User::factory()->withScreens(Screen::RawData)->canUpdateItems()->create())
             ->post('/api/items/55/comments/777/files', ['file' => UploadedFile::fake()->image('evidencia.png')], ['Accept' => 'application/json'])
             ->assertOk();
 
-        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.monday.com/v2/file'
-            && $request->hasFile('variables[file]', null, 'evidencia.png')
-            && str_contains((string) collect($request->data())->firstWhere('name', 'query')['contents'], 'add_file_to_update(update_id: 777'));
+        $attachment = CardAttachment::sole();
+        $this->assertSame(['55', '777', 'evidencia.png'], [$attachment->item_id, $attachment->comment_id, $attachment->name]);
+        Storage::disk('attachments')->assertExists($attachment->path);
+        $this->assertStringNotContainsString('/', $attachment->path);
+        Http::assertNotSent(fn (Request $request): bool => $request->url() === 'https://api.monday.com/v2/file');
     }
 
     public function test_file_is_not_attached_to_a_comment_of_another_card(): void
@@ -303,15 +306,42 @@ class MondayItemDetailsTest extends TestCase
         Http::assertSentCount(1);
     }
 
-    public function test_file_refused_by_monday_returns_its_reason(): void
+    public function test_bucket_failure_is_reported_and_leaves_no_record(): void
     {
-        Http::fakeSequence('api.monday.com/v2/file')->push(['errors' => [['message' => 'File too large']]]);
-        Http::fakeSequence('api.monday.com/v2')
-            ->push(['data' => ['items' => [['id' => '55', 'board' => ['id' => '123']]], 'updates' => [['id' => '777', 'item_id' => '55']]]]);
+        config(['filesystems.disks.attachments.bucket' => null]);
+        Storage::forgetDisk('attachments');
+        Http::fake(['api.monday.com/v2' => Http::response(['data' => ['items' => [['id' => '55', 'board' => ['id' => '123']]], 'updates' => [['id' => '777', 'item_id' => '55']]]])]);
 
         $this->actingAs(User::factory()->withScreens(Screen::RawData)->canUpdateItems()->create())
             ->post('/api/items/55/comments/777/files', ['file' => UploadedFile::fake()->create('video.mp4', 100)], ['Accept' => 'application/json'])
-            ->assertUnprocessable()->assertJsonPath('error', 'Monday recusou o arquivo: File too large.');
+            ->assertUnprocessable()->assertJsonPath('error', 'Não foi possível guardar o arquivo. Tente novamente.');
+        $this->assertDatabaseCount('card_attachments', 0);
+    }
+
+    public function test_file_over_50_mb_is_refused_and_nothing_is_stored(): void
+    {
+        Storage::fake('attachments');
+
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)->canUpdateItems()->create())
+            ->post('/api/items/55/comments/777/files', ['file' => UploadedFile::fake()->create('video.mp4', 51201)], ['Accept' => 'application/json'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['file' => 'Cada arquivo deve ter no máximo 50 MB.']);
+        $this->assertDatabaseCount('card_attachments', 0);
+        $this->assertSame([], Storage::disk('attachments')->allFiles());
+    }
+
+    public function test_item_details_include_bucket_attachments_on_the_card_and_on_their_comment(): void
+    {
+        Http::fake(['api.monday.com/v2' => Http::response(['data' => ['items' => [$this->item()]]])]);
+        $commented = CardAttachment::factory()->create(['item_id' => '55', 'comment_id' => '900', 'name' => 'tela.png', 'size' => 10]);
+        $loose = CardAttachment::factory()->create(['item_id' => '55', 'name' => 'laudo.pdf', 'size' => 20]);
+        CardAttachment::factory()->create(['item_id' => '56']);
+        $image = ['id' => "local-{$commented->id}", 'name' => 'tela.png', 'url' => "/anexos/{$commented->id}", 'extension' => 'png', 'size' => 10, 'image' => true];
+        $document = ['id' => "local-{$loose->id}", 'name' => 'laudo.pdf', 'url' => "/anexos/{$loose->id}", 'extension' => 'pdf', 'size' => 20, 'image' => false];
+
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)->create())
+            ->getJson('/api/items/55')->assertOk()
+            ->assertJsonPath('attachments', [self::PRINT, $image, $document])
+            ->assertJsonPath('updates.0.assets', [self::PRINT, $image]);
     }
 
     /**

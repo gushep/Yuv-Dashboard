@@ -12,6 +12,7 @@ use App\TaskBoard;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -174,7 +175,8 @@ class TaskEndpointPermissionTest extends TestCase
         ], ['Accept' => 'application/json'])->assertCreated();
         $this->patchJson("/api/tasks/{$task->id}", ['name' => 'Outra'])->assertForbidden();
         $this->assertDatabaseHas('task_comments', ['id' => $id, 'body' => 'Revisado']);
-        $this->assertDatabaseHas('task_attachments', ['task_id' => $task->id, 'task_comment_id' => $id, 'data' => 'OK']);
+        $this->assertDatabaseHas('task_attachments', ['task_id' => $task->id, 'task_comment_id' => $id]);
+        $this->assertSame('OK', Storage::disk('attachments')->get(TaskAttachment::query()->where('task_comment_id', $id)->sole()->path));
         Notification::assertNothingSent();
     }
 

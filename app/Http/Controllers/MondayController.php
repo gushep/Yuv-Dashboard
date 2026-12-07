@@ -6,6 +6,7 @@ use App\Models\MondayActivityEvent;
 use App\Models\MondayConnection;
 use App\Models\User;
 use App\Services\BurndownService;
+use App\Services\CardAttachments;
 use App\Services\ControlTowerService;
 use App\Services\LegacyMondayItems;
 use App\Services\MetricsPeopleSettings;
@@ -313,7 +314,7 @@ class MondayController extends Controller
      * Detalhe de um card (colunas, subitens e comentários), lido direto do Monday. Com as tasks próprias como fonte,
      * responde só o id da task do Metrics ligada ao card, para o modal abrir a task (sem consultar o Monday).
      */
-    public function item(Request $request, string $item, MondayService $monday, LegacyMondayItems $legacy): JsonResponse
+    public function item(Request $request, string $item, MondayService $monday, LegacyMondayItems $legacy, CardAttachments $attachments): JsonResponse
     {
         if (LegacyMondayItems::active()) {
             $task = $legacy->find($item);
@@ -327,11 +328,11 @@ class MondayController extends Controller
             return response()->json(['taskId' => $task->id, 'source' => 'metrics']);
         }
 
-        return $this->attempt(function () use ($request, $monday, $item) {
+        return $this->attempt(function () use ($request, $monday, $item, $attachments) {
             $connection = $this->configuredConnection();
 
             return [
-                ...$monday->itemDetails($connection->token, $this->itemBoards($connection), $item),
+                ...$attachments->addTo($monday->itemDetails($connection->token, $this->itemBoards($connection), $item), $item),
                 'canUpdateItems' => $request->user()->can('update-items'),
                 // O limite real de cada anexo é o menor entre o do PHP (upload e POST) e os 50 MB aceitos pela rota.
                 'maxUploadBytes' => (int) min(UploadedFile::getMaxFilesize(), 50 * 1024 * 1024),
@@ -487,7 +488,7 @@ class MondayController extends Controller
     /**
      * Anexa um arquivo (ex.: evidência de teste) a um comentário do card. Um arquivo por requisição, para caber no limite de upload do servidor.
      */
-    public function attachItemCommentFile(Request $request, string $item, string $update, MondayService $monday): JsonResponse
+    public function attachItemCommentFile(Request $request, string $item, string $update, MondayService $monday, CardAttachments $attachments): JsonResponse
     {
         if (LegacyMondayItems::active()) {
             return $this->ownTaskOnly();
@@ -499,10 +500,11 @@ class MondayController extends Controller
             'file.max' => 'Cada arquivo deve ter no máximo 50 MB.',
         ]);
 
-        return $this->attempt(function () use ($request, $monday, $item, $update) {
+        return $this->attempt(function () use ($request, $monday, $attachments, $item, $update) {
             $connection = $this->configuredConnection();
             try {
-                $monday->attachFile($connection->token, array_keys($this->itemBoards($connection)), $item, $update, $request->file('file'));
+                $monday->ensureCommentOfItem($connection->token, array_keys($this->itemBoards($connection)), $item, $update);
+                $attachments->store($request->file('file'), $item, $update, $request->user());
             } catch (RuntimeException $exception) {
                 Log::warning('Anexo recusado ao enviar pelo dashboard.', ['item' => $item, 'update' => $update, 'file' => $request->file('file')->getClientOriginalName(), 'error' => $exception->getMessage()]);
 

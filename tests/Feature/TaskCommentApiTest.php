@@ -10,6 +10,7 @@ use App\Screen;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class TaskCommentApiTest extends TestCase
@@ -77,7 +78,7 @@ class TaskCommentApiTest extends TestCase
             ->assertJsonPath('comment.attachments.0.mime', 'text/plain')
             ->assertJsonMissingPath('comment.attachments.0.data');
         $comment = TaskComment::query()->sole();
-        $this->assertSame('conteudo do teste', $comment->attachments()->sole()->data);
+        $this->assertSame('conteudo do teste', Storage::disk('attachments')->get($comment->attachments()->sole()->path));
         $this->assertStringNotContainsString('conteudo do teste', $response->getContent());
     }
 

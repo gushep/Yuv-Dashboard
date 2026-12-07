@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\MirrorTaskToMonday;
 use App\Models\Sprint;
 use App\Models\Task;
+use App\Models\TaskAttachment;
 use App\Models\TaskComment;
 use App\Models\TaskFieldOption;
 use App\Models\User;
@@ -15,6 +16,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -100,7 +102,8 @@ class TaskIntakeTest extends TestCase
         $this->post("/api/feature-requests/{$other->id}/files", ['file' => UploadedFile::fake()->createWithContent('x.txt', 'x')], ['Accept' => 'application/json'])
             ->assertForbidden();
 
-        $this->assertDatabaseHas('task_attachments', ['task_id' => $id, 'name' => 'print.txt', 'user_id' => $user->id, 'data' => 'evidencia']);
+        $this->assertDatabaseHas('task_attachments', ['task_id' => $id, 'name' => 'print.txt', 'user_id' => $user->id]);
+        $this->assertSame('evidencia', Storage::disk('attachments')->get(TaskAttachment::query()->where('task_id', $id)->sole()->path));
         $this->assertDatabaseMissing('task_attachments', ['task_id' => $other->id]);
     }
 

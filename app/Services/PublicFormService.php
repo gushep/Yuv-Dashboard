@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Recebe o envio de um formulário público: cria a task no Funil com status "Novo" (ou, no chamado de suporte com as
- * tasks no Metrics, em Tarefas com os campos do Novo Ticket, vindos do TaskIntake), guarda os anexos no banco, registra
+ * tasks no Metrics, em Tarefas com os campos do Novo Ticket, vindos do TaskIntake), guarda os anexos no bucket, registra
  * a criação no histórico com a origem "form" e avisa no sininho quem acompanha o Funil.
  */
 class PublicFormService
@@ -64,7 +64,7 @@ class PublicFormService
                     'name' => mb_substr($file->getClientOriginalName(), 0, 255),
                     'mime' => mb_substr((string) ($file->getMimeType() ?: 'application/octet-stream'), 0, 120),
                     'size' => (int) $file->getSize(),
-                    'data' => (string) file_get_contents($file->getRealPath()),
+                    'path' => TaskAttachmentService::upload((int) $task->getKey(), $file),
                 ]);
             }
 

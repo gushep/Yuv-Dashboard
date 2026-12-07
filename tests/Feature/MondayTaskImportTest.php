@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
 use Tests\TestCase;
 
@@ -163,11 +164,11 @@ class MondayTaskImportTest extends TestCase
     public function test_attachment_above_the_size_limit_is_skipped_and_reported(): void
     {
         $this->artisan('metrics:import-monday', ['--only' => 'items,comments,attachments'])
-            ->expectsOutputToContain('Anexo "gravacao.mp4" (20.0 MB) do card 1001 acima do limite')
+            ->expectsOutputToContain('Anexo "gravacao.mp4" (60.0 MB) do card 1001 acima do limite')
             ->assertSuccessful();
 
         $attachment = TaskAttachment::query()->sole();
-        $this->assertSame(['8001', 'print.png', 'image/png', 'conteudo-do-print'], [$attachment->monday_asset_id, $attachment->name, $attachment->mime, $attachment->data]);
+        $this->assertSame(['8001', 'print.png', 'image/png', 'conteudo-do-print'], [$attachment->monday_asset_id, $attachment->name, $attachment->mime, Storage::disk('attachments')->get($attachment->path)]);
         $this->assertSame(TaskComment::query()->where('monday_update_id', '9001')->value('id'), $attachment->task_comment_id);
         Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'gravacao'));
     }
@@ -471,7 +472,7 @@ class MondayTaskImportTest extends TestCase
     {
         return [
             ['id' => '8001', 'name' => 'print.png', 'file_extension' => '.png', 'file_size' => 1000, 'public_url' => 'https://files.monday.test/print.png', 'uploaded_by' => ['id' => '88']],
-            ['id' => '8002', 'name' => 'gravacao.mp4', 'file_extension' => '.mp4', 'file_size' => 20 * 1024 * 1024, 'public_url' => 'https://files.monday.test/gravacao.mp4', 'uploaded_by' => ['id' => '88']],
+            ['id' => '8002', 'name' => 'gravacao.mp4', 'file_extension' => '.mp4', 'file_size' => 60 * 1024 * 1024, 'public_url' => 'https://files.monday.test/gravacao.mp4', 'uploaded_by' => ['id' => '88']],
         ];
     }
 

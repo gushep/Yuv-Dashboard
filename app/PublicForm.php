@@ -24,7 +24,7 @@ enum PublicForm: string
     /** Status com que toda task de formulário nasce no Funil. */
     public const STATUS = 'Novo';
 
-    /** Quantidade máxima de anexos por envio (cada um até TaskAttachment::MAX_KILOBYTES). */
+    /** Quantidade máxima de anexos por envio (cada um até TaskAttachment::PUBLIC_MAX_KILOBYTES). */
     public const MAX_ATTACHMENTS = 5;
 
     /** Extensões aceitas nos anexos: imagens, vídeos curtos, PDF, planilhas, documentos e texto. */

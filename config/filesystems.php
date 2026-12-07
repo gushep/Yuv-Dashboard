@@ -60,6 +60,23 @@ return [
             'report' => false,
         ],
 
+        // Anexos dos cards: bucket OCI (API compatível com S3), privado, lido só por URL assinada.
+        'attachments' => [
+            'driver' => 's3',
+            'key' => env('OCI_ACCESS_KEY_ID'),
+            'secret' => env('OCI_SECRET_ACCESS_KEY'),
+            'region' => env('OCI_REGION'),
+            'bucket' => env('OCI_BUCKET_ASSETS'),
+            'endpoint' => env('OCI_ENDPOINT'),
+            'use_path_style_endpoint' => env('OCI_USE_PATH_STYLE_ENDPOINT', true),
+            'root' => 'yuv-metrics',
+            'visibility' => 'private',
+            // O armazenamento da Oracle recusa os checksums que o SDK da AWS envia por padrão.
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
+            'throw' => true,
+        ],
+
     ],
 
     /*

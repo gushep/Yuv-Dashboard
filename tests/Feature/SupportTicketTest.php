@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CardAttachment;
 use App\Models\MondayConnection;
 use App\Models\User;
 use App\Screen;
@@ -12,6 +13,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class SupportTicketTest extends TestCase
@@ -142,7 +144,7 @@ class SupportTicketTest extends TestCase
     public function test_description_images_are_attached_only_to_the_comment_of_a_ticket_opened_in_this_session(): void
     {
         $this->today('2026-10-01');
-        Http::fakeSequence('api.monday.com/v2/file')->push(['data' => ['add_file_to_update' => ['id' => '7001']]]);
+        Storage::fake('attachments');
         Http::fakeSequence('api.monday.com/v2')
             ->push($this->columnsResponse())
             ->push(['data' => ['create_item' => ['id' => '901', 'url' => '']]])
@@ -158,9 +160,10 @@ class SupportTicketTest extends TestCase
         $upload('555', '9901')->assertForbidden();
         $upload('901', '9901')->assertOk();
 
-        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.monday.com/v2/file'
-            && $request->hasFile('variables[file]', null, 'print-erro.png')
-            && str_contains((string) collect($request->data())->firstWhere('name', 'query')['contents'], 'add_file_to_update(update_id: 9901'));
+        $attachment = CardAttachment::sole();
+        $this->assertSame(['901', '9901'], [$attachment->item_id, $attachment->comment_id]);
+        Storage::disk('attachments')->assertExists($attachment->path);
+        Http::assertNotSent(fn (Request $request): bool => $request->url() === 'https://api.monday.com/v2/file');
     }
 
     public function test_board_without_client_column_is_reported_before_creating(): void

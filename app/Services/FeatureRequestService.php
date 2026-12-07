@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\MondayConnection;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -165,15 +164,6 @@ class FeatureRequestService
         $this->snapshots->markStale();
 
         return ['id' => (string) $created['id'], 'url' => (string) ($created['url'] ?? '')];
-    }
-
-    /**
-     * Evidência anexada na coluna Evidências da demanda.
-     */
-    public function attachEvidence(MondayConnection $connection, string $itemId, UploadedFile $file): void
-    {
-        $columns = $this->board($connection)['columns'];
-        $this->monday->attachFileToColumn((string) $connection->token, (string) $connection->roadmap_board_id, $itemId, $columns['evidence']['id'], $file);
     }
 
     /**
