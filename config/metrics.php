@@ -31,7 +31,7 @@ return [
     |
     */
 
-    'tasks_source' => env('METRICS_TASKS_SOURCE', 'monday'),
+    'tasks_source' => env('METRICS_TASKS_SOURCE', 'metrics'),
 
     /*
     |--------------------------------------------------------------------------

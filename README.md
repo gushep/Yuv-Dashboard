@@ -100,7 +100,7 @@ O que muda para quem usa (com a fonte `metrics`):
 
 | Chave | Padrão | Efeito |
 | --- | --- | --- |
-| `METRICS_TASKS_SOURCE` | `monday` | `monday` lê tudo da Monday; `metrics` usa as tasks próprias em todas as telas, APIs e no MCP. |
+| `METRICS_TASKS_SOURCE` | `metrics` | `metrics` usa as tasks próprias em todas as telas, APIs e no MCP; `monday` volta a ler tudo da Monday. |
 | `METRICS_MIRROR_TO_MONDAY` | `false` | Espelha na Monday o que muda no Metrics (job `MirrorTaskToMonday` na fila, pendências em `task_mirror_changes`), para as outras áreas continuarem vendo os cards lá. |
 | `METRICS_PULL_FROM_MONDAY` | `false` | Convivência: a cada 15 minutos traz para o Metrics o que mudou na Monday (`metrics:pull-monday`), sem espelhar de volta. |
 
@@ -120,7 +120,7 @@ Em produção, as chaves vão no `config.env` do Metrics no repositório `yuv-ap
 | `php artisan metrics:pull-monday [--since=...]` | Convivência: traz o que mudou na Monday desde a última rodada (agendado a cada 15 minutos; só com `METRICS_PULL_FROM_MONDAY` ligado). |
 | `php artisan metrics:board-automations-daily` | Roda as automações com o gatilho "a data chegar" (agendado todo dia às 07h, horário de São Paulo). |
 
-O passo a passo do corte é: backup do banco, deploy com a fonte `monday`, `migrate`, sincronização final (botão ou comando), `metrics:link-assignees`, `metrics:cutover-check` sem falhas e, por fim, `METRICS_TASKS_SOURCE=metrics`. Para voltar, basta retornar a chave para `monday`: as tabelas próprias ficam guardadas.
+O passo a passo do corte é: backup do banco, deploy com a fonte `monday`, `migrate`, sincronização final (botão ou comando), `metrics:link-assignees`, `metrics:cutover-check` sem falhas e, por fim, a fonte `metrics`, que é o padrão desde o corte. Para voltar, basta pôr `METRICS_TASKS_SOURCE=monday` no ambiente: as tabelas próprias ficam guardadas.
 
 ## Integração com a Monday
 
