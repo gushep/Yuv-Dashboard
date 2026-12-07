@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><title>Campos de indicadores no modal · testes</title>
+<pre id="test-result">RUNNING</pre>
+<dialog id="item-modal"></dialog>
+<script>
+const modalRequests=[];
+const modalTask={id:7,board:'tarefas',boardLabel:'Tarefas',name:'Ajustar mapa',status:'Em andamento',type:'Melhoria',priority:'Alta',planned:'Planejada',
+  estimateHours:8,realHours:3,remainingHours:5.5,impediment:'Acesso pendente',module:'Mapa',assignees:[],sprints:[],epic:null,demand:null,derived:[],
+  historicalAssignees:['Pessoa <antiga>'],history:[],eventsCount:0,moveTargets:[],can:{edit:true,comment:false},description:'',requirements:'',maxUploadBytes:10485760};
+window.canAccessScreen=()=>true;
+window.fetch=async (path,options={})=>{
+  path=String(path);
+  let data;
+  if(path==='/api/tasks/7'){
+    if(options.method==='PATCH'){
+      const patch=JSON.parse(options.body);modalRequests.push(patch);
+      const props={remaining_hours:'remainingHours',impediment:'impediment',module:'module'};
+      Object.entries(patch).forEach(([key,value])=>{modalTask[props[key]]=value;});
+    }
+    data={task:structuredClone(modalTask)};
+  } else if(path.endsWith('/comments'))data={comments:[]};
+  else if(path.endsWith('/attachments'))data={attachments:[]};
+  else if(path.endsWith('/checklist'))data={items:[]};
+  else if(path.startsWith('/api/task-field-options'))data={fields:{},users:[],epics:[]};
+  else if(path==='/api/sprints')data={sprints:[]};
+  else throw new Error('Requisição inesperada: '+path);
+  return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
+};
+</script>
+<script src="../public/item-detail.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded',async()=>{
+  const checks=[],check=(name,condition)=>{checks.push(`${condition?'PASS':'FAIL'} ${name}`);if(!condition)throw new Error(name);};
+  const settle=()=>new Promise(resolve=>setTimeout(resolve,5));
+  const edit=async(key,value)=>{
+    document.querySelector(`[data-task-edit="${key}"]`).click();
+    const form=document.querySelector(`[data-task-editor="${key}"]`);
+    if(!form)throw new Error('Editor ausente: '+key);
+    form.elements.v.value=value;form.requestSubmit();await settle();
+  };
+  try{
+    await ItemDetail.openTask(7);await settle();
+    const modal=document.getElementById('item-modal');
+    check('Modal mostra esforço restante, impedimento e módulo locais',modal.textContent.includes('Esforço restante (h)')&&modal.textContent.includes('5,5 h')&&modal.textContent.includes('Acesso pendente')&&modal.textContent.includes('Mapa'));
+    const historicalField=Array.from(modal.querySelectorAll('.td-field')).find(field=>field.querySelector('.td-field-label')?.textContent==='Responsáveis no Monday');
+    check('Responsáveis importados aparecem como texto de histórico',historicalField?.textContent.includes('Pessoa <antiga>')&&!historicalField.querySelector('[data-task-edit], antiga'));
+    await edit('remaining_hours','2,5');
+    check('Editar restante converte a vírgula e envia o campo técnico',modalRequests.at(-1).remaining_hours===2.5&&modal.textContent.includes('2,5 h'));
+    await edit('impediment','QA externo');
+    check('Editar impedimento grava e mostra a resposta atualizada',modalRequests.at(-1).impediment==='QA externo'&&modal.textContent.includes('QA externo'));
+    await edit('module','Relatórios');
+    check('Editar módulo grava e mostra a resposta atualizada',modalRequests.at(-1).module==='Relatórios'&&modal.textContent.includes('Relatórios'));
+    await edit('remaining_hours','');
+    check('Limpar esforço restante envia null em vez de zero',modalRequests.at(-1).remaining_hours===null);
+    modalTask.can.edit=false;await ItemDetail.openTask(7);await settle();
+    check('Permissão de leitura não oferece editor dos campos novos',!modal.querySelector('[data-task-edit="remaining_hours"]')&&!modal.querySelector('[data-task-edit="impediment"]')&&!modal.querySelector('[data-task-edit="module"]'));
+    document.getElementById('test-result').textContent=checks.join('\n')+'\nALL PASSED';
+  }catch(error){document.getElementById('test-result').textContent=checks.join('\n')+'\nFAIL '+error.message;}
+});
+</script>
+</html>

@@ -4,13 +4,18 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Notifications\ResetPasswordNotification;
+use App\Observers\UserObserver;
 use App\Screen;
 use App\Support\NotificationPreferences;
+use App\TaskAction;
+use App\TaskBoard;
 use App\Theme;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Casts\AsEnumCollection;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -34,9 +39,11 @@ use Laravel\Passport\Token;
  * @property string|null $monday_user_id
  * @property string|null $monday_user_name
  * @property array<string, mixed>|null $notification_settings
+ * @property array<string, list<string>>|null $board_permissions
  */
-#[Fillable(['name', 'email', 'password', 'screens', 'can_update_items', 'can_create_tickets', 'can_conduct_planning', 'can_estimate_planning', 'can_use_mcp', 'job_title', 'phone', 'monday_user_id', 'monday_user_name'])]
+#[Fillable(['name', 'email', 'password', 'screens', 'can_update_items', 'can_create_tickets', 'can_conduct_planning', 'can_estimate_planning', 'can_use_mcp', 'board_permissions', 'job_title', 'phone', 'monday_user_id', 'monday_user_name'])]
 #[Hidden(['password', 'remember_token'])]
+#[ObservedBy(UserObserver::class)]
 class User extends Authenticatable implements OAuthenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -82,6 +89,39 @@ class User extends Authenticatable implements OAuthenticatable
             'notification_settings' => 'array',
             'avatar_updated_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Permissões próprias nos quadros de tasks, uma lista de ações por quadro (null = padrão do perfil). Ao gravar,
+     * descarta quadros e ações desconhecidos, ordena as ações e inclui "ver" em todo quadro com alguma ação.
+     *
+     * @return Attribute<array<string, list<string>>|null, array<string, mixed>|null>
+     */
+    protected function boardPermissions(): Attribute
+    {
+        return Attribute::make(
+            get: fn (?string $value): ?array => $value === null ? null : json_decode($value, true),
+            set: fn (?array $value): ?string => $value === null ? null : json_encode(self::normalizeBoardPermissions($value)),
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $permissions
+     * @return array<string, list<string>>
+     */
+    public static function normalizeBoardPermissions(array $permissions): array
+    {
+        $normalized = [];
+        foreach (TaskBoard::cases() as $board) {
+            $chosen = (array) ($permissions[$board->value] ?? []);
+            $actions = array_values(array_filter(TaskAction::cases(), fn (TaskAction $action): bool => in_array($action->value, $chosen, true)));
+            if ($actions !== [] && ! in_array(TaskAction::View, $actions, true)) {
+                array_unshift($actions, TaskAction::View);
+            }
+            $normalized[$board->value] = array_map(fn (TaskAction $action): string => $action->value, $actions);
+        }
+
+        return $normalized;
     }
 
     /**
@@ -158,6 +198,37 @@ class User extends Authenticatable implements OAuthenticatable
     public function canUpdateItems(): bool
     {
         return $this->can_update_items && $this->canAccessScreen(Screen::RawData);
+    }
+
+    /**
+     * Ação sobre as tasks de um quadro do Metrics (Funil, Backlog, Tarefas). Exige a tela Tarefas, onde ficam os
+     * quadros, e a ação liberada no quadro (ver boardPermissionMap()).
+     */
+    public function canPerformTaskAction(TaskBoard $board, TaskAction $action): bool
+    {
+        return $this->canAccessScreen(Screen::RawData) && in_array($action->value, $this->boardPermissionMap()[$board->value], true);
+    }
+
+    /**
+     * Ações liberadas em cada quadro, sem considerar a tela. Sem permissões próprias vale o padrão do perfil: quem tem
+     * "Atualizar cards" faz tudo em todos os quadros; os demais só veem e comentam.
+     *
+     * @return array<string, list<string>>
+     */
+    public function boardPermissionMap(): array
+    {
+        if ($this->hasCustomBoardPermissions()) {
+            return self::normalizeBoardPermissions($this->board_permissions);
+        }
+        $actions = $this->can_update_items ? TaskAction::values() : array_map(fn (TaskAction $action): string => $action->value, TaskAction::readOnlyDefaults());
+
+        return array_fill_keys(TaskBoard::values(), $actions);
+    }
+
+    /** A administração marcou permissões próprias nos quadros, em vez do padrão do perfil. */
+    public function hasCustomBoardPermissions(): bool
+    {
+        return $this->board_permissions !== null;
     }
 
     /**

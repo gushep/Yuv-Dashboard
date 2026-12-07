@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Mcp\Support\OwnTasks;
 use App\Models\MondayConnection;
 use App\Models\User;
 use App\Screen;
@@ -56,9 +57,22 @@ abstract class ScreenTool extends Tool
     }
 
     /**
-     * Conexão com o Monday já configurada (quadro e token), como os controllers exigem.
+     * Conexão usada pelas telas. Com as tasks próprias do Metrics como fonte (METRICS_TASKS_SOURCE=metrics), os dados
+     * vêm do snapshot local e o Monday não precisa estar configurado; senão, exige quadro e token, como os controllers.
      */
     protected function connection(): MondayConnection
+    {
+        if (OwnTasks::enabled()) {
+            return MondayConnection::current();
+        }
+
+        return $this->mondayConnection();
+    }
+
+    /**
+     * Conexão com o Monday já configurada (quadro e token), para as ferramentas que consultam o Monday ao vivo.
+     */
+    protected function mondayConnection(): MondayConnection
     {
         $connection = MondayConnection::current();
         if (blank($connection->token) || blank($connection->board_id)) {

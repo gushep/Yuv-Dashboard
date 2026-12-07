@@ -8,12 +8,18 @@ use App\Models\PlanningParticipant;
 use App\Models\PlanningRound;
 use App\Models\PlanningSession;
 use App\Models\PlanningVote;
+use App\Models\Task;
+use App\Models\TaskComment;
+use App\Models\TaskEvent;
 use App\Models\User;
 use App\PlanningStatus;
 use App\Support\SprintRules;
+use App\TaskBoard;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
@@ -74,7 +80,7 @@ class PlanningService
             'round' => $round ? [...$this->presentRound($round, $votes, $user), 'estimators' => collect($seats)->where('role', 'estimator')->count()] : null,
             'seats' => $seats,
             'estimated' => $estimated->map(fn (PlanningRound $closed): array => [
-                'itemId' => $closed->item_id, 'name' => $closed->item_name, 'url' => $closed->item_url,
+                'itemId' => $this->roundItemId($closed), 'name' => $closed->item_name, 'url' => $closed->item_url,
                 'finalEstimate' => $closed->final_estimate, 'finalSource' => $closed->final_source,
                 'average' => $closed->average, 'aiEstimate' => $closed->ai_estimate,
             ])->all(),
@@ -99,7 +105,7 @@ class PlanningService
     {
         $snapshot = $this->snapshots->latest($connection, PHP_INT_MAX);
         $teams = $connection->teamRules();
-        $overrides = $connection->capacity_overrides ?? [];
+        $overrides = $connection->resolvedCapacityOverrides();
         $people = [];
         $empty = ['inSprint' => 0.0, 'planned' => 0.0, 'support' => 0.0];
         foreach ($teams->members() as $member) {
@@ -124,7 +130,7 @@ class PlanningService
         // Card estimado aqui que já entrou na sprint no Monday conta uma vez só, pela sprint.
         $sprintIds = $inSprint->pluck('Id')->all();
         foreach ($estimated as $round) {
-            if (! in_array($round->item_id, $sprintIds, true)) {
+            if (! in_array($this->roundItemId($round), $sprintIds, true)) {
                 $add((string) $round->item_owner, (float) $round->final_estimate, ['planned']);
             }
         }
@@ -197,7 +203,7 @@ class PlanningService
         $snapshot = $this->snapshots->latest($connection, PHP_INT_MAX);
         $schedule = collect($snapshot['sprints'] ?? [])->firstWhere('number', $sprint);
         if ($sessions->isEmpty() && $schedule === null) {
-            throw new RuntimeException("A Sprint {$sprint} não está no cronograma de sprints do Monday.");
+            throw new RuntimeException("A Sprint {$sprint} não está no cronograma de sprints do ".(TaskIntake::usesMetrics() ? 'Metrics' : 'Monday').'.');
         }
         $rounds = $this->withoutRemovedCards($connection, PlanningRound::query()->whereIn('planning_session_id', $sessions->modelKeys())->where('status', PlanningStatus::Closed)
             ->with(['votes.user', 'decider'])->orderBy('closed_at')->get());
@@ -218,9 +224,12 @@ class PlanningService
             ->unique('Id')->map($card)->keyBy('id');
         $cardsById = $sprintCards->union($allRows->unique('Id')->map($card)->keyBy('id'));
         $ownerColumn = $connection->column_map['Responsavel'] ?? null;
-        $ownerChanges = $ownerColumn && $rounds->isNotEmpty() ? MondayActivityEvent::query()->where('board_id', (string) $connection->board_id)
+        $ownerChanges = ! TaskIntake::usesMetrics() && $ownerColumn && $rounds->isNotEmpty() ? MondayActivityEvent::query()->where('board_id', (string) $connection->board_id)
             ->where('column_id', $ownerColumn)->whereIn('item_id', $rounds->pluck('item_id')->unique()->all())
             ->orderBy('occurred_at')->get(['item_id', 'occurred_at'])->groupBy('item_id') : collect();
+        if (TaskIntake::usesMetrics()) {
+            $ownerChanges = TaskEvent::query()->where('field', 'assignees')->whereIn('task_id', $rounds->map(fn (PlanningRound $round): string => $this->roundItemId($round))->all())->orderBy('occurred_at')->get()->groupBy('task_id');
+        }
 
         return [
             'sprint' => $sprint, 'name' => $sessions->last()?->sprint_name ?? $schedule['name'], 'startedBy' => $sessions->first()?->starter?->name,
@@ -235,7 +244,7 @@ class PlanningService
             'reserveHours' => $connection->teamRules()->configured() ? round($connection->supportReserveMinutes($sprint) / 60, 2) : 0.0,
             'sprintCards' => $sprintCards->values()->all(),
             'rounds' => $rounds->map(fn (PlanningRound $round): array => [
-                'itemId' => $round->item_id, 'current' => $this->currentCard($cardsById, $sprintCards, $round, $ownerChanges),
+                'itemId' => $this->roundItemId($round), 'current' => $this->currentCard($cardsById, $sprintCards, $round, $ownerChanges),
                 'name' => $round->item_name, 'url' => $round->item_url, 'owner' => $round->item_owner,
                 'aiEstimate' => $round->ai_estimate, 'average' => $round->average, 'finalEstimate' => $round->final_estimate, 'finalSource' => $round->final_source,
                 'decidedBy' => $round->decider?->name, 'note' => $round->decision_note, 'closedAt' => $round->closed_at?->toIso8601String(),
@@ -256,6 +265,22 @@ class PlanningService
     {
         if ($rounds->isEmpty()) {
             return $rounds;
+        }
+        if (TaskIntake::usesMetrics()) {
+            $localIds = $rounds->map(fn (PlanningRound $round): ?int => $this->roundLocalId($round))->filter()->all();
+            $legacyIds = $rounds->filter(fn (PlanningRound $round): bool => $this->roundLocalId($round) === null)->pluck('item_id')->all();
+            $tasks = Task::query()->where('board', TaskBoard::Tasks)->whereNull('archived_at')
+                ->where(fn (Builder $query) => $query->whereIn('id', $localIds)->orWhereIn('monday_item_id', $legacyIds))->get();
+            $local = $tasks->keyBy('id');
+            $legacy = $tasks->whereNotNull('monday_item_id')->keyBy('monday_item_id');
+
+            return $rounds->filter(function (PlanningRound $round) use ($local, $legacy): bool {
+                $id = $this->roundLocalId($round);
+                $task = $id !== null ? $local->get($id) : $legacy->get((string) $round->item_id);
+                $round->setRelation('ceremonyTask', $task);
+
+                return $task !== null;
+            })->values();
         }
         $removed = MondayActivityEvent::query()->where('board_id', (string) $connection->board_id)
             ->whereIn('item_id', $rounds->pluck('item_id')->unique()->all())
@@ -279,13 +304,13 @@ class PlanningService
      */
     private function currentCard(Collection $cardsById, Collection $sprintCards, PlanningRound $round, Collection $ownerChanges): array
     {
-        $row = $cardsById->get((string) $round->item_id);
-        $after = collect($ownerChanges->get((string) $round->item_id, []))
-            ->filter(fn (MondayActivityEvent $event): bool => $round->closed_at === null || Carbon::parse($event->occurred_at)->gt($round->closed_at));
+        $row = $cardsById->get($this->roundItemId($round));
+        $after = collect($ownerChanges->get($this->roundItemId($round), []))
+            ->filter(fn (MondayActivityEvent|TaskEvent $event): bool => $round->closed_at === null || Carbon::parse($event->occurred_at)->gt($round->closed_at));
 
         return [
             'found' => $row !== null, 'owner' => $row['owner'] ?? null, 'estimate' => $row['estimate'] ?? null, 'status' => $row['status'] ?? null,
-            'inSprint' => $sprintCards->has((string) $round->item_id),
+            'inSprint' => $sprintCards->has($this->roundItemId($round)),
             'ownerChanges' => $after->count(),
             'ownerChangedAt' => $after->last() ? Carbon::parse($after->last()->occurred_at)->toIso8601String() : null,
         ];
@@ -360,10 +385,18 @@ class PlanningService
         if ($session->status !== PlanningSession::OPEN) {
             throw new RuntimeException('Esta planning já foi encerrada.');
         }
+        $ownTask = null;
         $previous = $session->rounds()->where('item_id', $itemId)->where('status', PlanningStatus::Closed)->latest('closed_at')->first();
+        if (TaskIntake::usesMetrics()) {
+            $ownTask = app(CeremonyTasks::class)->find($itemId, $user);
+            $previous = $this->withoutRemovedCards($connection, $session->rounds()->where('status', PlanningStatus::Closed)->latest('closed_at')->get())->first(fn (PlanningRound $round): bool => $this->roundItemId($round) === $itemId);
+        }
         $card = collect($this->backlog($connection)['items'])->firstWhere('Id', $itemId)
-            ?? ($previous ? ['Id' => $previous->item_id, 'Nome' => $previous->item_name, 'Url' => $previous->item_url, 'Responsavel' => $previous->item_owner] : null)
+            ?? ($previous ? ['Id' => $this->roundItemId($previous), 'Nome' => $previous->item_name, 'Url' => $previous->item_url, 'Responsavel' => $previous->item_owner] : null)
             ?? throw new RuntimeException('Este card não está no Backlog do quadro Tarefas (sem sprint e não iniciado).');
+        if ($ownTask !== null) {
+            $card['Url'] = app(CeremonyTasks::class)->link($ownTask);
+        }
         $details = $this->cardDetails($connection, $itemId);
         if ($previous !== null) {
             $details['aiEstimate'] = $previous->ai_estimate;
@@ -456,6 +489,9 @@ class PlanningService
             throw new RuntimeException('Ninguém do time apontou horas: use a estimativa da IA ou tire a carta da mesa.');
         }
         $estimate = $source === PlanningRound::SOURCE_AI ? $round->ai_estimate : $round->average;
+        if (TaskIntake::usesMetrics()) {
+            return $this->decideOwn($round, $user, $source, $note, $estimate);
+        }
         $this->monday->changeItemColumn((string) $connection->token, [(string) $connection->board_id => null], $round->item_id, $this->estimateColumn($connection), (string) $estimate);
         $this->snapshots->markStale();
 
@@ -526,7 +562,7 @@ class PlanningService
         $today = SprintRules::today();
 
         return collect($snapshot['sprints'] ?? [])
-            ->filter(fn (array $sprint): bool => $sprint['end'] >= $today)
+            ->filter(fn (array $sprint): bool => $sprint['end'] >= $today && (! TaskIntake::usesMetrics() || ! ($sprint['completed'] ?? false)))
             ->sortBy('start')
             ->map(fn (array $sprint): array => ['number' => (int) $sprint['number'], 'name' => (string) $sprint['name'], 'start' => (string) $sprint['start'], 'end' => (string) $sprint['end']])
             ->values()->all();
@@ -555,6 +591,23 @@ class PlanningService
      */
     private function cardDetails(MondayConnection $connection, string $itemId): array
     {
+        if (TaskIntake::usesMetrics()) {
+            $task = app(CeremonyTasks::class)->find($itemId);
+            $comments = $task->comments()->reorder()->latest('created_at')->latest('id')->get();
+            $scope = null;
+            $title = null;
+            foreach (self::SCOPE_MARKS as $mark) {
+                $scope = $comments->first(fn (TaskComment $comment): bool => str_contains((string) $comment->body, $mark));
+                if ($scope !== null) {
+                    $title = $mark;
+                    break;
+                }
+            }
+            $html = $scope ? nl2br(e((string) $scope->body), false) : $task->description;
+
+            return ['aiEstimate' => $task->estimate_hours === null ? null : (float) $task->estimate_hours,
+                'scopeTitle' => $title ?? ($html ? 'Descrição da task' : null), 'scopeHtml' => $html ? $this->sanitize($html) : null];
+        }
         $query = 'query ($ids: [ID!]!, $columns: [String!]) { items(ids: $ids) { id board { id } column_values(ids: $columns) { text } updates(limit: 100) { body text_body created_at } } }';
         $item = $this->monday->query((string) $connection->token, $query, ['ids' => [$itemId], 'columns' => [$this->estimateColumn($connection)]])['items'][0] ?? null;
         if ($item === null || (string) ($item['board']['id'] ?? '') !== (string) $connection->board_id) {
@@ -587,6 +640,48 @@ class PlanningService
         return preg_replace('~<(/?)('.implode('|', $tags).')\b[^>]*>~i', '<$1$2>', $html);
     }
 
+    /** Código local só quando o link o declara, para nunca interpretar um id legado como id do Metrics. */
+    private function roundLocalId(PlanningRound $round): ?int
+    {
+        parse_str((string) parse_url((string) $round->item_url, PHP_URL_QUERY), $query);
+
+        return isset($query['task']) && is_scalar($query['task']) && ctype_digit((string) $query['task']) ? (int) $query['task'] : null;
+    }
+
+    private function roundItemId(PlanningRound $round): string
+    {
+        if (! TaskIntake::usesMetrics()) {
+            return (string) $round->item_id;
+        }
+        $task = $round->relationLoaded('ceremonyTask') ? $round->getRelation('ceremonyTask') : app(CeremonyTasks::class)->reference($round->item_id, $round->item_url);
+
+        return $task === null ? (string) $round->item_id : (string) $task->id;
+    }
+
+    private function decideOwn(PlanningRound $round, User $user, string $source, ?string $note, float $estimate): PlanningRound
+    {
+        return DB::transaction(function () use ($round, $user, $source, $note, $estimate): PlanningRound {
+            $locked = PlanningRound::query()->lockForUpdate()->findOrFail($round->id);
+            if ($locked->status !== PlanningStatus::Revealed) {
+                throw new RuntimeException('Revele as cartas antes de escolher a estimativa.');
+            }
+            $task = app(CeremonyTasks::class)->reference($locked->item_id, $locked->item_url)
+                ?? throw new RuntimeException('Task não encontrada no quadro Tarefas do Metrics.');
+            Gate::forUser($user)->authorize('update', $task);
+            Gate::forUser($user)->authorize('comment', $task);
+            $tasks = app(TaskService::class);
+            $tasks->update($task, $tasks->validate(['estimate_hours' => $estimate], $task), $user);
+            $previous = $this->withoutRemovedCards(MondayConnection::current(), $locked->session->rounds()->where('status', PlanningStatus::Closed)->get())
+                ->filter(fn (PlanningRound $candidate): bool => $this->roundItemId($candidate) === (string) $task->id)->modelKeys();
+            PlanningRound::query()->whereKey($previous)->whereKeyNot($locked->id)->update(['status' => PlanningStatus::Canceled]);
+            $locked->update(['status' => PlanningStatus::Closed, 'final_estimate' => $estimate, 'final_source' => $source,
+                'decided_by' => $user->id, 'decision_note' => filled($note) ? trim($note) : null, 'closed_at' => now()]);
+            app(CeremonyTasks::class)->comment($task, $user, $this->summary($locked->fresh()));
+
+            return $locked;
+        });
+    }
+
     private function estimateColumn(MondayConnection $connection): string
     {
         return (string) ($connection->column_map['EstH'] ?? '') ?: throw new RuntimeException('Mapeie a coluna Tempo estimado nas Configurações antes de usar a planning.');
@@ -605,7 +700,7 @@ class PlanningService
 
         return [
             'id' => $round->id,
-            'item' => ['id' => $round->item_id, 'name' => $round->item_name, 'url' => $round->item_url, 'owner' => $round->item_owner],
+            'item' => ['id' => $this->roundItemId($round), 'name' => $round->item_name, 'url' => $round->item_url, 'owner' => $round->item_owner],
             'status' => $round->status->value,
             'hasScope' => $round->scope_html !== null,
             'votes' => $votes->count(),

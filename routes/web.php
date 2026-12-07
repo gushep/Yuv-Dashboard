@@ -1,7 +1,13 @@
 <?php
 
+use App\Http\Controllers\BoardAutomationController;
+use App\Http\Controllers\BoardColumnController;
+use App\Http\Controllers\BoardFieldMappingSettingsController;
 use App\Http\Controllers\DailyController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\EpicController;
 use App\Http\Controllers\FeatureRequestController;
+use App\Http\Controllers\FinalSyncController;
 use App\Http\Controllers\McpConnectionController;
 use App\Http\Controllers\MondayController;
 use App\Http\Controllers\NotificationController;
@@ -9,9 +15,22 @@ use App\Http\Controllers\NotificationPreferencesController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\PlanningController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\PublicFormController;
 use App\Http\Controllers\RetrospectiveController;
+use App\Http\Controllers\SettingsSourceController;
+use App\Http\Controllers\SprintController;
 use App\Http\Controllers\SprintReviewController;
 use App\Http\Controllers\SupportTicketController;
+use App\Http\Controllers\TaskAttachmentController;
+use App\Http\Controllers\TaskBoardMoveController;
+use App\Http\Controllers\TaskBulkUpdateController;
+use App\Http\Controllers\TaskChecklistController;
+use App\Http\Controllers\TaskCommentController;
+use App\Http\Controllers\TaskController;
+use App\Http\Controllers\TaskFieldOptionController;
+use App\Http\Controllers\TaskFieldOptionSettingsController;
+use App\Http\Controllers\TaskSavedViewController;
+use App\Http\Controllers\TaskTimeEntryController;
 use App\Http\Controllers\ThemeController;
 use App\Http\Controllers\UserController;
 use App\Screen;
@@ -44,16 +63,32 @@ Route::middleware('guest')->group(function () {
 // "Parar de receber" do rodapé dos e-mails: link assinado, funciona sem login.
 Route::get('/notificacoes/parar/{user}', [NotificationPreferencesController::class, 'unsubscribe'])->middleware('signed')->name('notifications.unsubscribe');
 
+// Formulários públicos (sem login): demanda, suporte e Roadmap, no lugar dos formulários do Monday. Criam a task no Funil.
+Route::prefix('/formularios')->name('forms.')->group(function () {
+    Route::get('/{form}', [PublicFormController::class, 'create'])->name('create');
+    Route::post('/{form}', [PublicFormController::class, 'store'])->middleware('throttle:5,1')->name('store');
+    Route::get('/{form}/enviado', [PublicFormController::class, 'sent'])->name('sent');
+});
+
 Route::middleware('auth')->group(function () {
     // Cada tela tem seu endereço, mas todas são servidas pela mesma página; quem decide o acesso é a tela no front e a API.
-    Route::get('/', fn () => view('dashboard'))->name('home');
+    Route::get('/', DashboardController::class)->name('home');
     // A tela Dado Bruto passou a se chamar Tarefas; links antigos continuam funcionando.
     Route::get('/dados/{sprint?}', function (Request $request, ?string $sprint = null) {
         $query = http_build_query(array_filter(['sprint' => $sprint, ...$request->query()]));
 
         return redirect('/tarefas'.($query === '' ? '' : "?{$query}"), 301);
     })->where('sprint', '[0-9]{1,6}');
-    Route::get('/{screen}/{sprint?}', fn () => view('dashboard'))
+    // A tela Quadros virou a própria tela Tarefas; links antigos continuam funcionando, com os mesmos parâmetros.
+    Route::get('/quadros/{sprint?}', function (Request $request, ?string $sprint = null) {
+        $query = (string) $request->server('QUERY_STRING');
+        if ($sprint !== null && ! array_key_exists('sprint', $request->query())) {
+            $query .= ($query === '' ? '' : '&').'sprint='.$sprint;
+        }
+
+        return redirect('/tarefas'.($query === '' ? '' : "?{$query}"), 301);
+    })->where('sprint', '[0-9]{1,6}');
+    Route::get('/{screen}/{sprint?}', DashboardController::class)
         ->where(['screen' => implode('|', Screen::slugs()), 'sprint' => '[0-9]{1,6}'])
         ->name('screen');
     Route::post('/logout', function (Request $request) {
@@ -72,6 +107,12 @@ Route::middleware('auth')->group(function () {
     Route::post('/api/theme', ThemeController::class)->name('theme.update');
 
     Route::middleware('screen:settings')->group(function () {
+        // Configurações da fonte e opções próprias; independem da API do Monday.
+        Route::get('/api/settings-source', [SettingsSourceController::class, 'show'])->name('settings-source.show');
+        Route::get('/api/settings/task-field-options', [TaskFieldOptionSettingsController::class, 'index'])->name('settings.task-field-options.index');
+        Route::post('/api/settings/task-field-options', [TaskFieldOptionSettingsController::class, 'store'])->name('settings.task-field-options.store');
+        Route::patch('/api/settings/task-field-options/{option}', [TaskFieldOptionSettingsController::class, 'update'])->whereNumber('option')->name('settings.task-field-options.update');
+        Route::post('/api/settings/task-field-options/{option}/archive', [TaskFieldOptionSettingsController::class, 'archive'])->whereNumber('option')->name('settings.task-field-options.archive');
         Route::post('/api/boards', [MondayController::class, 'boards']);
         Route::post('/api/inspect', [MondayController::class, 'inspect']);
         Route::post('/api/config', [MondayController::class, 'saveConfig']);
@@ -98,6 +139,87 @@ Route::middleware('auth')->group(function () {
         Route::post('/api/items/{item}/comments', [MondayController::class, 'postItemComment'])->middleware('can:update-items')->name('items.comments.store');
         Route::post('/api/items/{item}/comments/{update}/files', [MondayController::class, 'attachItemCommentFile'])
             ->whereNumber('update')->middleware('can:update-items')->name('items.comments.files.store');
+    });
+
+    // Comentários e anexos respeitam as ações permitidas no quadro da task.
+    Route::middleware('screen:raw')->prefix('/api')->whereNumber(['task', 'comment', 'attachment'])->group(function () {
+        Route::get('/tasks/{task}/comments', [TaskCommentController::class, 'index'])->middleware('can:view,task')->name('tasks.comments.index');
+        Route::get('/tasks/{task}/attachments', [TaskAttachmentController::class, 'index'])->middleware('can:view,task')->name('tasks.attachments.index');
+        Route::get('/task-attachments/{attachment}', [TaskAttachmentController::class, 'show'])->name('task-attachments.show');
+        Route::post('/tasks/{task}/comments', [TaskCommentController::class, 'store'])->middleware('can:comment,task')->name('tasks.comments.store');
+        Route::patch('/task-comments/{comment}', [TaskCommentController::class, 'update'])->name('task-comments.update');
+        Route::delete('/task-comments/{comment}', [TaskCommentController::class, 'destroy'])->name('task-comments.destroy');
+        Route::post('/tasks/{task}/attachments', [TaskAttachmentController::class, 'store'])->name('tasks.attachments.store');
+        Route::delete('/task-attachments/{attachment}', [TaskAttachmentController::class, 'destroy'])->name('task-attachments.destroy');
+    });
+
+    // Checklist: ler exige acesso ao quadro; alterar exige editar a task. Cada ação vai para o histórico.
+    Route::middleware('screen:raw')->prefix('/api/tasks/{task}/checklist')->name('tasks.checklist.')->whereNumber(['task', 'checklistItem'])->scopeBindings()->group(function () {
+        Route::get('/', [TaskChecklistController::class, 'index'])->middleware('can:view,task')->name('index');
+        Route::middleware('can:update,task')->group(function () {
+            Route::post('/', [TaskChecklistController::class, 'store'])->name('store');
+            Route::post('/reorder', [TaskChecklistController::class, 'reorder'])->name('reorder');
+            Route::patch('/{checklistItem}', [TaskChecklistController::class, 'update'])->name('update');
+            Route::post('/{checklistItem}/toggle', [TaskChecklistController::class, 'toggle'])->name('toggle');
+            Route::delete('/{checklistItem}', [TaskChecklistController::class, 'destroy'])->name('destroy');
+        });
+    });
+
+    // Tasks próprias do Metrics: permissões por quadro e por ação, além do acesso à tela Tarefas.
+    Route::middleware('screen:raw')->prefix('/api/tasks')->name('tasks.')->whereNumber('task')->group(function () {
+        Route::get('/', [TaskController::class, 'index'])->name('index');
+        Route::get('/{task}', [TaskController::class, 'show'])->middleware('can:view,task')->name('show');
+        Route::post('/', [TaskController::class, 'store'])->middleware('can:create,App\Models\Task')->name('store');
+        Route::post('/reorder', [TaskController::class, 'reorder'])->name('reorder');
+        Route::patch('/{task}', [TaskController::class, 'update'])->middleware('can:update,task')->name('update');
+        Route::delete('/{task}', [TaskController::class, 'destroy'])->middleware('can:delete,task')->name('destroy');
+        Route::post('/{task}/move', [TaskController::class, 'move'])->middleware('can:move,task')->name('move');
+        Route::post('/{task}/generate', [TaskController::class, 'generate'])->middleware('can:view,task')->name('generate');
+        Route::post('/{task}/duplicate', [TaskController::class, 'duplicate'])->middleware('can:view,task')->name('duplicate');
+        Route::post('/{task}/archive', [TaskController::class, 'archive'])->middleware('can:archive,task')->name('archive');
+        Route::post('/{task}/unarchive', [TaskController::class, 'unarchive'])->middleware('can:archive,task')->name('unarchive');
+        Route::post('/{task}/restore', [TaskController::class, 'restore'])->withTrashed()->middleware('can:restore,task')->name('restore');
+    });
+
+    // Fluxo Funil → Backlog → Sprint (TaskFlow): aprovar e recusar demandas do Funil e planejar itens do Backlog na sprint.
+    // Além de ver a task, cada ação confere no controller a permissão de mover/criar no destino ou de editar e comentar.
+    Route::middleware(['screen:raw', 'can:view,task'])->prefix('/api/tasks/{task}')->name('tasks.')->whereNumber('task')->group(function () {
+        Route::post('/approve', [TaskController::class, 'approve'])->name('approve');
+        Route::post('/reject', [TaskController::class, 'reject'])->name('reject');
+        Route::post('/plan', [TaskController::class, 'plan'])->name('plan');
+    });
+
+    // Modal das tasks próprias (abre em qualquer tela com a tela Tarefas): histórico completo, paginado.
+    Route::get('/api/tasks/{task}/events', [TaskController::class, 'events'])->whereNumber('task')->middleware(['screen:raw', 'can:view,task'])->name('tasks.events');
+
+    // Rastreamento de tempo (cronômetro e lançamentos manuais): ler exige ver a task; registrar tempo exige editá-la.
+    // Um cronômetro rodando por pessoa; cada pessoa exclui só os próprios lançamentos (conferido no controller).
+    Route::middleware('screen:raw')->prefix('/api/tasks/{task}')->name('tasks.time.')->whereNumber(['task', 'timeEntry'])->scopeBindings()->group(function () {
+        Route::get('/time-entries', [TaskTimeEntryController::class, 'index'])->middleware('can:view,task')->name('index');
+        Route::middleware('can:update,task')->group(function () {
+            Route::post('/timer/start', [TaskTimeEntryController::class, 'start'])->name('start');
+            Route::post('/timer/stop', [TaskTimeEntryController::class, 'stop'])->name('stop');
+            Route::post('/time-entries', [TaskTimeEntryController::class, 'store'])->name('store');
+            Route::delete('/time-entries/{timeEntry}', [TaskTimeEntryController::class, 'destroy'])->name('destroy');
+        });
+    });
+
+    // Mover tasks entre quadros comparando as colunas (TaskBoardMover): prévia do mapeamento e movimento em massa, com a
+    // permissão conferida task a task (mover na origem e criar no destino). Os mapeamentos salvos por par de quadros são
+    // editados em Configurações e aplicados automaticamente.
+    Route::middleware('screen:raw')->prefix('/api/tasks')->name('tasks.')->group(function () {
+        Route::get('/move-preview', [TaskBoardMoveController::class, 'preview'])->name('move-preview');
+        Route::post('/move-bulk', [TaskBoardMoveController::class, 'bulk'])->name('move-bulk');
+    });
+
+    // Alterar um campo em várias tasks (seleção em massa da Tabela): mesmas regras do PATCH, permissão de editar
+    // conferida task a task; as puladas voltam no resumo com o motivo.
+    Route::post('/api/tasks/bulk-update', TaskBulkUpdateController::class)->middleware('screen:raw')->name('tasks.bulk-update');
+    Route::middleware('screen:settings')->prefix('/api/settings/board-field-mappings')->name('settings.board-field-mappings.')->whereNumber('mapping')->group(function () {
+        Route::get('/', [BoardFieldMappingSettingsController::class, 'index'])->name('index');
+        Route::post('/', [BoardFieldMappingSettingsController::class, 'store'])->name('store');
+        Route::patch('/{mapping}', [BoardFieldMappingSettingsController::class, 'update'])->name('update');
+        Route::delete('/{mapping}', [BoardFieldMappingSettingsController::class, 'destroy'])->name('destroy');
     });
 
     Route::middleware('can:create-tickets')->group(function () {
@@ -191,12 +313,78 @@ Route::middleware('auth')->group(function () {
         });
     });
 
+    // Sprints e épicos próprios do Metrics (fora do Monday): leitura pela tela de cada um, escrita com "Atualizar cards".
+    // O /roadmap-proprio mostra os épicos na linha do tempo, ao lado do roadmap atual, enquanto o time valida.
+    // A lista da tela Sprints também lê e gerencia as sprints: basta a tela Tarefas ou a tela Sprints.
+    Route::middleware('screen:raw,sprint')->prefix('/api/sprints')->name('sprints.')->whereNumber('sprint')->group(function () {
+        Route::get('/', [SprintController::class, 'index'])->name('index');
+        Route::middleware('can:update-items')->group(function () {
+            Route::post('/', [SprintController::class, 'store'])->name('store');
+            Route::put('/{sprint}', [SprintController::class, 'update'])->name('update');
+            Route::post('/{sprint}/complete', [SprintController::class, 'complete'])->name('complete');
+            Route::post('/{sprint}/reopen', [SprintController::class, 'reopen'])->name('reopen');
+        });
+    });
+    Route::middleware('screen:epicos')->group(function () {
+        Route::get('/roadmap-proprio', [EpicController::class, 'roadmap'])->name('roadmap.own');
+        Route::prefix('/api/epics')->name('epics.')->whereNumber(['epic', 'task'])->group(function () {
+            Route::get('/', [EpicController::class, 'index'])->name('index');
+            Route::middleware(['screen:raw', 'can:update-items'])->group(function () {
+                Route::post('/', [EpicController::class, 'store'])->name('store');
+                Route::put('/{epic}', [EpicController::class, 'update'])->name('update');
+                Route::delete('/{epic}', [EpicController::class, 'destroy'])->name('destroy');
+                Route::post('/{epic}/archive', [EpicController::class, 'archive'])->name('archive');
+                Route::post('/{epic}/unarchive', [EpicController::class, 'unarchive'])->name('unarchive');
+                Route::post('/{epic}/tasks', [EpicController::class, 'attachTasks'])->name('tasks.attach');
+                Route::delete('/{epic}/tasks/{task}', [EpicController::class, 'detachTask'])->name('tasks.detach');
+            });
+        });
+    });
+
+    // Tela Quadros (Kanban e tabela das tasks do Metrics): opções dos campos e permissões por quadro, e as visualizações
+    // (abas): as pessoais (só a dona vê, altera e exclui) e as compartilhadas do quadro (todos veem; quem edita o quadro
+    // cria, altera, reordena e exclui). As tasks em si usam as rotas de /api/tasks. As opções também servem ao modal da
+    // task, que abre em qualquer tela para quem tem a tela Tarefas.
+    Route::get('/api/task-field-options', [TaskFieldOptionController::class, 'index'])->middleware('screen:raw')->name('task-field-options.index');
+    Route::middleware('screen:raw')->prefix('/api')->whereNumber('taskSavedView')->group(function () {
+        Route::get('/task-saved-views', [TaskSavedViewController::class, 'index'])->name('task-saved-views.index');
+        Route::post('/task-saved-views', [TaskSavedViewController::class, 'store'])->name('task-saved-views.store');
+        Route::post('/task-saved-views/reorder', [TaskSavedViewController::class, 'reorder'])->name('task-saved-views.reorder');
+        Route::patch('/task-saved-views/{taskSavedView}', [TaskSavedViewController::class, 'update'])->middleware('can:update,taskSavedView')->name('task-saved-views.update');
+        Route::delete('/task-saved-views/{taskSavedView}', [TaskSavedViewController::class, 'destroy'])->middleware('can:delete,taskSavedView')->name('task-saved-views.destroy');
+    });
+
+    // Colunas dos quadros (Configurações, aba por quadro, e o cabeçalho e as células da tabela da tela Quadros): fixas e
+    // personalizadas. Alterar exige a tela Configurações ou editar as tasks do quadro (gate manage-board-columns, no
+    // controller). Os valores das personalizadas vão pelo PATCH /api/tasks/{task} (`custom`).
+    Route::middleware('screen:settings,raw')->prefix('/api/board-columns')->name('board-columns.')->whereNumber('boardColumn')->group(function () {
+        Route::get('/', [BoardColumnController::class, 'index'])->name('index');
+        Route::post('/', [BoardColumnController::class, 'store'])->name('store');
+        Route::post('/reorder', [BoardColumnController::class, 'reorder'])->name('reorder');
+        Route::patch('/{boardColumn}', [BoardColumnController::class, 'update'])->name('update');
+        Route::post('/{boardColumn}/archive', [BoardColumnController::class, 'archive'])->name('archive');
+        Route::post('/{boardColumn}/duplicate', [BoardColumnController::class, 'duplicate'])->name('duplicate');
+        Route::post('/{boardColumn}/labels', [BoardColumnController::class, 'labels'])->name('labels');
+    });
+
+    // Automações dos quadros ("quando X, faça Y"), no painel da tela Quadros: quem vê o quadro vê a lista e o registro;
+    // criar, alterar, duplicar e excluir exigem a tela Configurações ou editar o quadro (conferido no controller).
+    Route::middleware('screen:raw')->prefix('/api/board-automations')->name('board-automations.')->whereNumber('boardAutomation')->group(function () {
+        Route::get('/', [BoardAutomationController::class, 'index'])->name('index');
+        Route::post('/', [BoardAutomationController::class, 'store'])->name('store');
+        Route::patch('/{boardAutomation}', [BoardAutomationController::class, 'update'])->name('update');
+        Route::post('/{boardAutomation}/duplicate', [BoardAutomationController::class, 'duplicate'])->name('duplicate');
+        Route::delete('/{boardAutomation}', [BoardAutomationController::class, 'destroy'])->name('destroy');
+        Route::get('/{boardAutomation}/runs', [BoardAutomationController::class, 'runs'])->name('runs');
+    });
+
     Route::apiResource('/api/users', UserController::class)->except('show')->middleware('screen:users');
     Route::post('/api/users/{user}/mcp-revoke', [McpConnectionController::class, 'revokeForUser'])->middleware('screen:users')->name('users.mcp-revoke');
 
     // Conta da pessoa: perfil, foto, senha, preferências de notificação e o sininho. Vale para todos, sem depender de tela.
     Route::get('/perfil', [ProfileController::class, 'show'])->name('profile.show');
     Route::put('/perfil', [ProfileController::class, 'update'])->name('profile.update');
+    Route::post('/perfil/vincular-monday', [ProfileController::class, 'linkMonday'])->middleware('throttle:5,1')->name('profile.monday.link');
     Route::post('/perfil/foto', [ProfileController::class, 'storeAvatar'])->middleware('throttle:10,1')->name('profile.avatar.store');
     Route::delete('/perfil/foto', [ProfileController::class, 'destroyAvatar'])->name('profile.avatar.destroy');
     Route::put('/perfil/senha', [ProfileController::class, 'updatePassword'])->middleware('throttle:5,1')->name('profile.password.update');
@@ -216,4 +404,10 @@ Route::middleware('auth')->group(function () {
     // Ferramentas de IA conectadas pelo MCP: a pessoa vê e revoga as próprias autorizações.
     Route::get('/ferramentas-ia', [McpConnectionController::class, 'index'])->name('mcp.connections');
     Route::delete('/ferramentas-ia/{client}', [McpConnectionController::class, 'destroy'])->whereUuid('client')->name('mcp.connections.destroy');
+
+    // Sincronização final com o Monday (Configurações): o botão registra o pedido e o agendador executa metrics:final-sync.
+    Route::middleware('screen:settings')->prefix('/api/final-sync')->name('final-sync.')->group(function () {
+        Route::get('/', [FinalSyncController::class, 'show'])->name('show');
+        Route::post('/', [FinalSyncController::class, 'store'])->middleware('throttle:10,1')->name('store');
+    });
 });

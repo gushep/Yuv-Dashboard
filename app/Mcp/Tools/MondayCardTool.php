@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools;
 
 use App\Mcp\Support\ConsultingBoards;
+use App\Mcp\Support\OwnTasks;
 use App\Models\MondayConnection;
 use App\Models\User;
 use App\Screen;
@@ -19,7 +20,8 @@ use RuntimeException;
 
 /**
  * Tudo o que existe no card para o escopo: colunas, comentários com respostas, subitens, anexos e a demanda de origem
- * no Funil de Demandas (pela coluna de relação ou, sem vínculo, pelo nome do card). Só leitura.
+ * no Funil de Demandas (pela coluna de relação ou, sem vínculo, pelo nome do card). Só leitura. Nas tasks próprias, a
+ * task do Metrics e as demandas de origem ligadas por demand_id.
  */
 #[Name('monday-card')]
 #[Description('Lê um card do Monday (quadros Backlog, Tarefas ou Funil de Demandas): título, colunas, comentários com respostas, subitens, anexos (links públicos temporários) e a demanda de origem no Funil de Demandas. Use para levantar as informações do Escopo Funcional.')]
@@ -40,6 +42,9 @@ class MondayCardTool extends Tool
     {
         if (! $this->shouldRegister($request)) {
             return Response::error('Sua conta não tem acesso à tela Tarefas no Metrics.');
+        }
+        if (OwnTasks::enabled()) {
+            return $this->ownCard($request);
         }
         $validated = $request->validate(['item_id' => ['required', 'regex:/^\d{1,20}$/']], [
             'item_id.required' => 'Informe o id do card.',
@@ -65,11 +70,47 @@ class MondayCardTool extends Tool
         ]);
     }
 
+    public function description(): string
+    {
+        return OwnTasks::enabled()
+            ? 'Lê uma task do Metrics (Funil de Demandas, Backlog ou Tarefas) pelo código (task_id) ou pelo id do card no Monday (item_id): campos, descrição, requisitos, comentários, anexos, checklist, o histórico inteiro e a demanda de origem (a cadeia de demandas ligadas). Use para levantar as informações do Escopo Funcional.'
+            : parent::description();
+    }
+
+    /**
+     * Task própria com o histórico inteiro e a cadeia de demandas de origem que a pessoa pode ver.
+     */
+    private function ownCard(Request $request): Response
+    {
+        $data = $request->validate(OwnTasks::identifierRules(), OwnTasks::identifierMessages());
+        try {
+            $task = OwnTasks::find($data, $request->user());
+        } catch (RuntimeException $exception) {
+            return Response::error($exception->getMessage());
+        }
+        $origins = [];
+        $demand = $task->demand;
+        while ($demand !== null && count($origins) < self::ORIGIN_LIMIT && $request->user()->can('view', $demand)) {
+            $origins[] = OwnTasks::card($demand, $request->user(), true);
+            $demand = $demand->demand;
+        }
+
+        return Response::json([
+            'quadro' => $task->board->value,
+            'card' => OwnTasks::card($task, $request->user(), true),
+            'origem' => $origins,
+        ]);
+    }
+
     /**
      * @return array<string, Type>
      */
     public function schema(JsonSchema $schema): array
     {
+        if (OwnTasks::enabled()) {
+            return OwnTasks::identifierSchema($schema);
+        }
+
         return [
             'item_id' => $schema->string()->description('Id do card no Monday.')->required(),
         ];

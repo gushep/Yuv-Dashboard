@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lista de Sprints · testes</title><link rel="stylesheet" href="../public/sprint-list.css">
+<style>:root{--card:#fff;--text:#172253;--text2:#4c5f88;--muted:#64748b;--border:#dce5ff;--blue:#1d6ef5;--blue-bg:#eff6ff;--green:#059669;--green-bg:#ecfdf5;--green-bd:#a7f3d0}body{font-family:Arial,sans-serif}.tcard{max-width:100%}</style>
+<pre id="test-result">RUNNING</pre><div id="fixture"></div>
+<script>
+var SPRINTS=[],DATA=[];
+let CAN_UPDATE_ITEMS=true;
+window.SprintRules={today:()=> '2026-12-02',isOpen:status=>status!=='Implementado'};
+window.filtSp=number=>DATA.filter(row=>row.Sprint===number);
+window.defaultSprint=()=>SPRINTS.at(-1)??null;
+</script>
+<script src="../public/sprint-list.js"></script>
+<script>
+(async()=>{
+  const checks=[];
+  const check=(name,condition)=>{checks.push(`${condition?'PASS':'FAIL'} ${name}`);if(!condition)throw new Error(name);};
+  const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
+  const originalFetch=window.fetch;
+  try{
+    const source=await(await originalFetch('../resources/views/dashboard.blade.php')).text();
+    const markup=new DOMParser().parseFromString(source,'text/html');
+    const fixture=document.getElementById('fixture');
+    fixture.append(markup.getElementById('page-sprint').cloneNode(true));
+    document.getElementById('page-sprint').dataset.tasksSource='metrics';
+    ['tb-title','tb-sub','tb-right','monday-sync'].forEach(id=>{const node=document.createElement('div');node.id=id;fixture.append(node);});
+    const functionSource=(text,name)=>{const start=text.indexOf(`function ${name}(`),end=text.indexOf('\n}',start);if(start<0||end<0)throw new Error(name);return text.slice(text.slice(start-6,start)==='async '?start-6:start,end+2);};
+    const app=new Function(`
+      const ALLOWED_SCREENS=['sprint'],SCREEN_SLUGS={sprint:'sprints'};
+      let currentPage='sprint',currentSprint=null;
+      const canAccessScreen=()=>true,setActiveNav=()=>{},dismissSidebar=()=>{},sprintRangeLabel=()=>'';
+      const renderSprint=sp=>document.querySelector('[data-sprint-detail]').dataset.rendered=String(sp);
+      ${['screenUrl','screenFromUrl','navigate'].map(name=>functionSource(source,name)).join('\n')}
+      return {navigate,screenFromUrl};
+    `)();
+    window.navigate=app.navigate;
+    const sprints=[{id:2,number:22,name:'Sprint 22',startsOn:'2026-12-02',endsOn:'2026-12-11',isCurrent:true,completedAt:null,tasks:3,openTasks:1},{id:1,number:21,name:'Sprint 21',startsOn:'2026-11-16',endsOn:'2026-11-27',isCurrent:false,completedAt:'2026-11-27T20:00:00Z',tasks:0,openTasks:0}];
+    const requests=[];
+    window.fetch=async(url,options={})=>{requests.push({url,method:options.method||'GET'});return {ok:true,json:async()=>({sprints,suggestedNumber:23})};};
+    const root=document.getElementById('sprint-list'),detail=document.querySelector('[data-sprint-detail]');
+    app.navigate('sprint');await settle();
+    check('Sprints abre a lista sem escolher a sprint mais recente',!root.hidden&&detail.hidden&&location.pathname==='/sprints');
+    check('Lista Metrics inclui sprint vazia e período',root.querySelectorAll('[data-action=open]').length===2&&root.textContent.includes('02/12/2026'));
+    check('Editor autorizado recebe as ações de gestão',Boolean(root.querySelector('[data-action=new]')));
+    root.querySelector('[data-action=open][data-number="22"]').click();
+    check('Olhinho abre indicadores e preserva o número no endereço',root.hidden&&!detail.hidden&&detail.dataset.rendered==='22'&&location.pathname==='/sprints/22');
+    document.querySelector('[data-sprint-list-back]').click();await settle();
+    check('Voltar retorna para a lista',!root.hidden&&detail.hidden&&location.pathname==='/sprints');
+    history.replaceState({},'', '/sprints/99');
+    const requested=app.screenFromUrl();app.navigate(requested.page,requested.sprint,{history:'none'});
+    check('Link direto mantém sprint sem tarefas no seletor e nos indicadores',detail.dataset.rendered==='99'&&document.getElementById('sprintSel').value==='99'&&location.pathname==='/sprints/99');
+    CAN_UPDATE_ITEMS=false;app.navigate('sprint');await settle();
+    check('Leitor mantém olhinho e não recebe ações de escrita',root.querySelector('[data-action=open]')&&!root.querySelector('[data-action=new]')&&!root.querySelector('[data-action=edit]'));
+    const writesBefore=requests.filter(item=>item.method!=='GET').length;
+    root.insertAdjacentHTML('beforeend','<button data-action="reopen" data-id="2">Teste</button>');root.lastElementChild.click();await settle();
+    check('Ação de escrita continua bloqueada sem permissão',requests.filter(item=>item.method!=='GET').length===writesBefore);
+    CAN_UPDATE_ITEMS=true;document.getElementById('page-sprint').dataset.tasksSource='monday';
+    SPRINTS.splice(0,SPRINTS.length,21);DATA.splice(0,DATA.length,{Sprint:21,Status:'Implementado'});
+    window.MONDAY_SPRINT_DATES={};app.navigate('sprint');await settle();
+    check('Legado permanece somente leitura mesmo para editor',!root.querySelector('[data-action=new]')&&!root.querySelector('[data-action=edit]'));
+    const clientSource=await(await originalFetch('../public/monday-client.js')).text();
+    window.Capacity={onLoading:()=>{},onDataUpdated:result=>{window.MONDAY_SPRINT_DATES=Object.fromEntries(result.sprints.map(sprint=>[sprint.number,sprint]));}};
+    const sync=new Function(`
+      let mondaySyncInFlight=false,mondayTasksSource='monday',mondayFollowUps=0;const MONDAY_MAX_FOLLOW_UPS=2,currentPage='sprint';
+      const mondayMessage=()=>{},scheduleMondayRefresh=()=>{},canAccessScreen=()=>false;
+      const mondayRequest=async()=>({source:'monday',rows:DATA,sprints:[{number:21,start:'2026-11-16',end:'2026-11-27'},{number:22,start:'2026-12-02',end:'2026-12-11'}],syncedAt:'2026-12-02T12:00:00Z',fetched:1,skipped:0,refreshing:false});
+      const useMondayRows=()=>window.navigate('sprint');
+      ${functionSource(clientSource,'syncMonday')}
+      return syncMonday;
+    `)();
+    await sync();await settle();
+    check('Sincronização redesenha o legado depois de receber as datas',root.textContent.includes('16/11/2026')&&root.querySelectorAll('[data-action=open]').length===2);
+    check('API de escrita não é chamada no legado',requests.every(item=>item.method==='GET'));
+    document.documentElement.dataset.theme='dark';
+    check('Tabela fica contida no viewport estreito',document.documentElement.scrollWidth<=window.innerWidth+1);
+    document.getElementById('test-result').textContent=`${checks.join('\n')}\nOK ${checks.length} verificações`;
+  }catch(error){document.getElementById('test-result').textContent=`${checks.join('\n')}\nFAIL ${error.stack}`;throw error;}
+})();
+</script></html>

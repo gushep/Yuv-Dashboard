@@ -351,7 +351,7 @@ window.Capacity = (() => {
     el('cap-calendar').textContent = 'Dias úteis: segunda a sexta; hoje completo';
     el('cap-calendar').title = 'Capacidade até hoje = capacidade total × dias úteis transcorridos ÷ dias úteis totais. Inclui o dia atual completo no fuso America/Sao_Paulo; não há feriados configurados.';
     const updated = window.MONDAY_LAST_SYNC ? `Última atualização: ${new Date(window.MONDAY_LAST_SYNC).toLocaleString('pt-BR')}` : 'Base incorporada disponível';
-    el('cap-last-sync').textContent = state.loading ? `Buscando dados atuais do Monday... ${updated}` : updated;
+    el('cap-last-sync').textContent = state.loading ? `Buscando dados atuais do ${typeof dataSourceName === 'function' ? dataSourceName() : 'Monday'}... ${updated}` : updated;
     const warnings = [];
     if (!dates) warnings.push('Datas da sprint indisponíveis: utilização até hoje não pode ser calculada.');
     if (!window.MONDAY_LIVE_SPRINTS?.has(state.sprint)) warnings.push('Esta sprint usa a base incorporada; ela não distingue ausência de tempo de zero nem contém IDs para auditar duplicações.');

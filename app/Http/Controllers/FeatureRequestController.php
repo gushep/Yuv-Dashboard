@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\MondayConnection;
+use App\Models\Task;
 use App\Services\FeatureRequestService;
+use App\Services\TaskIntake;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -11,23 +13,24 @@ use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 /**
- * Botão Novo Ticket, opção Melhoria / Feature: abre demandas no Funil de Demandas (quadro do Roadmap).
+ * Botão Novo Ticket, opção Melhoria / Feature: abre demandas no Funil de Demandas (quadro do Roadmap) do Monday ou, com
+ * `metrics.tasks_source` = "metrics", no Funil do próprio Metrics (TaskIntake).
  */
 class FeatureRequestController extends Controller
 {
     /** Demandas abertas nesta sessão que ainda podem receber as evidências. */
     private const OPENED_REQUESTS = 'opened-feature-requests';
 
-    public function options(Request $request, FeatureRequestService $requests): JsonResponse
+    public function options(Request $request, FeatureRequestService $requests, TaskIntake $intake): JsonResponse
     {
         return $this->attempt(fn (): array => [
-            ...$requests->options($this->connection()),
+            ...(TaskIntake::usesMetrics() ? $intake->demandOptions() : $requests->options($this->connection())),
             'requester' => $request->user()->name,
             'maxUploadBytes' => (int) min(UploadedFile::getMaxFilesize(), 50 * 1024 * 1024),
         ]);
     }
 
-    public function store(Request $request, FeatureRequestService $requests): JsonResponse
+    public function store(Request $request, FeatureRequestService $requests, TaskIntake $intake): JsonResponse
     {
         $long = ['required', 'string', 'max:2000'];
         $optionalLong = ['nullable', 'string', 'max:2000'];
@@ -64,13 +67,20 @@ class FeatureRequestController extends Controller
             'requirements.max' => 'Os requisitos devem ter no máximo 2.000 caracteres.',
         ]);
 
-        return $this->attempt(function () use ($requests, $data, $request): array {
+        return $this->attempt(function () use ($requests, $intake, $data, $request): array {
             $trimmed = array_map(fn (mixed $value): mixed => is_string($value) ? trim($value) : $value, $data);
-            $created = $requests->create($this->connection(), [
+            $fields = [
                 ...$trimmed,
                 'solution' => $trimmed['solution'] ?? '', 'requirements' => $trimmed['requirements'] ?? '', 'mrr' => $trimmed['mrr'] ?? '',
                 'affected' => array_values(array_unique($data['affected'])),
-            ]);
+            ];
+            if (TaskIntake::usesMetrics()) {
+                $task = $intake->createDemand($fields, $request->user());
+                $request->session()->push(self::OPENED_REQUESTS, self::metricsKey($task->id));
+
+                return ['saved' => true, 'id' => (string) $task->id, 'taskId' => $task->id, 'url' => '', 'boardName' => $task->board->label(), 'source' => TaskIntake::SOURCE_METRICS];
+            }
+            $created = $requests->create($this->connection(), $fields);
             Log::info('Demanda aberta pelo dashboard.', ['item' => $created['id'], 'user' => $request->user()->email]);
             $request->session()->push(self::OPENED_REQUESTS, $created['id']);
 
@@ -81,9 +91,10 @@ class FeatureRequestController extends Controller
     /**
      * Evidência anexada na coluna Evidências. Só vale para demandas abertas pelo próprio usuário nesta sessão.
      */
-    public function attachFile(Request $request, string $item, FeatureRequestService $requests): JsonResponse
+    public function attachFile(Request $request, string $item, FeatureRequestService $requests, TaskIntake $intake): JsonResponse
     {
-        abort_unless(in_array($item, $request->session()->get(self::OPENED_REQUESTS, []), true), 403);
+        $metrics = TaskIntake::usesMetrics();
+        abort_unless(in_array($metrics ? self::metricsKey($item) : $item, $request->session()->get(self::OPENED_REQUESTS, []), true), 403);
         $request->validate(['file' => ['required', 'file', 'max:51200']], [
             'file.required' => 'Selecione um arquivo.',
             'file.file' => 'O servidor não recebeu o arquivo; ele pode ser maior que o limite de upload configurado no PHP.',
@@ -91,11 +102,23 @@ class FeatureRequestController extends Controller
             'file.max' => 'Cada arquivo deve ter no máximo 50 MB.',
         ]);
 
-        return $this->attempt(function () use ($request, $requests, $item): array {
-            $requests->attachEvidence($this->connection(), $item, $request->file('file'));
+        return $this->attempt(function () use ($request, $requests, $intake, $item, $metrics): array {
+            if ($metrics) {
+                $intake->attach(Task::query()->findOrFail((int) $item), $request->file('file'), $request->user());
+            } else {
+                $requests->attachEvidence($this->connection(), $item, $request->file('file'));
+            }
 
             return ['saved' => true];
         });
+    }
+
+    /**
+     * Chave na sessão da demanda aberta no Metrics, separada dos ids de card do Monday.
+     */
+    private static function metricsKey(int|string $taskId): string
+    {
+        return "metrics:{$taskId}";
     }
 
     private function connection(): MondayConnection

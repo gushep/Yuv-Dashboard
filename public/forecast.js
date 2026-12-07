@@ -1,5 +1,7 @@
 /* Previsibilidade usa o mesmo snapshot e a mesma sincronização do Capacity. */
 window.Forecast = (() => {
+  /** "Metrics" com as tasks próprias como fonte, senão "Monday" (dataSourceName, em monday-client.js). */
+  const sourceName = () => typeof dataSourceName === 'function' ? dataSourceName() : 'Monday';
   const el = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const normalize = value => String(value ?? '').trim().toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -76,11 +78,11 @@ window.Forecast = (() => {
         const estimate = duration(row.EstH), real = duration(row.RealH), revised = duration(row.RemainingH);
         const multipleSprints = row.Id && seenSprints.get(String(row.Id))?.size > 1;
         const reasons = [];
-        if (people.length > 1) reasons.push('Atribuição compartilhada: o Monday não fornece a parcela por pessoa; esforço fora do total até corrigir a atribuição na origem.');
-        if (multipleSprints) reasons.push('Card em várias sprints: tempo acumulado não separado por sprint. Corrija o escopo e o esforço restante no Monday.');
+        if (people.length > 1) reasons.push(`Atribuição compartilhada: o ${sourceName()} não fornece a parcela por pessoa; esforço fora do total até corrigir a atribuição na origem.`);
+        if (multipleSprints) reasons.push(`Card em várias sprints: tempo acumulado não separado por sprint. Corrija o escopo e o esforço restante no ${sourceName()}.`);
         let remainingEffort = null, source = '', issue = '';
-        if (people.length > 1 || multipleSprints) issue = 'Revisar esforço restante e atribuição no Monday';
-        else if (revised !== null) { remainingEffort = revised; source = 'Esforço restante revisado no Monday'; }
+        if (people.length > 1 || multipleSprints) issue = `Revisar esforço restante e atribuição no ${sourceName()}`;
+        else if (revised !== null) { remainingEffort = revised; source = `Esforço restante revisado no ${sourceName()}`; }
         else if (estimate === null || estimate <= 0) issue = 'Sem estimativa válida';
         else if (!String(row.Status || '').trim()) issue = 'Status ausente: revisar esforço restante';
         else if (real !== null && real >= estimate) issue = 'Revisar esforço restante: estimativa consumida';
@@ -132,7 +134,7 @@ window.Forecast = (() => {
     return window.ItemDetail ? ItemDetail.link({id: row.Id, name: row.Nome, url: row.Url}) : escape(row.Nome || 'Sem título');
   }
   function summary(dev) {
-    if (dev.available === null) return 'Datas da sprint indisponíveis: configure o cronograma no Monday para calcular a capacidade futura.';
+    if (dev.available === null) return `Datas da sprint indisponíveis: configure o cronograma no ${sourceName()} para calcular a capacidade futura.`;
     return `${dev.missing ? 'Pelo menos ' : ''}${format(dev.known)} de demanda para ${format(dev.available)} disponíveis: ${balance(dev)}.${dev.missing ? ` Previsão incompleta: ${dev.missing} item(ns) pendente(s) de revisão.` : ''}`;
   }
   function detail(dev) {
@@ -174,7 +176,7 @@ window.Forecast = (() => {
     if (!state.loaded || !shown.length) tbody.innerHTML = `<tr><td colspan="6" class="cap-empty">${!state.loaded ? 'Aguardando configurações salvas para calcular a previsão.' : 'Nenhum desenvolvedor nesta sprint.'}</td></tr>`;
     const calendar = capacity(window.SprintRules.capacityMinutes(),dates,state.reference);
     el('forecast-cutoff').textContent = `Corte: fim de ${state.reference.split('-').reverse().join('/')} · ${calendar.days ?? '?'} dias úteis posteriores · America/Sao_Paulo`;
-    el('forecast-last-sync').textContent = state.loading ? 'Atualizando dados do Monday…' : window.MONDAY_LAST_SYNC ? `Última atualização: ${new Date(window.MONDAY_LAST_SYNC).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}` : 'Base incorporada · sem atualização do Monday';
+    el('forecast-last-sync').textContent = state.loading ? `Atualizando dados do ${sourceName()}…` : window.MONDAY_LAST_SYNC ? `Última atualização: ${new Date(window.MONDAY_LAST_SYNC).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}` : `Base incorporada · sem atualização do ${sourceName()}`;
     const warnings = ['Segunda a sexta; não há calendário de feriados ou calendário individual configurado. Corte exclui o dia de referência inteiro.','Nas tarefas em andamento, o cálculo usa estimativa menos tempo real compatível como aproximação. Esforço restante revisado no Monday tem prioridade. Tempo real ausente ou estimativa consumida em tarefa aberta exigem revisão. Cards compartilhados ou em várias sprints ficam pendentes para evitar atribuição incorreta.','Capacidade herdada do painel Capacity (sem ajuste na sprint, vale o último valor salvo). A reserva do Bombeiro é descontada só no resumo Full stack; na linha de cada pessoa, não. Ausências não estão disponíveis na integração atual. Ajustes de esforço devem ser feitos no Monday.', 'A data de referência altera a capacidade futura; tarefas refletem a base atual, sem reconstruir histórico.'];
     if (!dates) warnings.push('Cronograma da sprint ausente: não é possível calcular a capacidade futura.');
     if (!window.MONDAY_LIVE_SPRINTS?.has(state.sprint)) warnings.push('Base incorporada sem IDs e sem distinção entre tempo ausente e zero: tarefas em andamento exigem atualização dos dados.');

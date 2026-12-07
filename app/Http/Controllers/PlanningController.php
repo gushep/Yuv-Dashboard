@@ -7,6 +7,7 @@ use App\Models\PlanningRound;
 use App\Models\PlanningSession;
 use App\Services\DailyService;
 use App\Services\PlanningService;
+use App\Services\TaskIntake;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -117,7 +118,7 @@ class PlanningController extends Controller
     private function connection(): MondayConnection
     {
         $connection = MondayConnection::current();
-        if (blank($connection->token) || blank($connection->board_id)) {
+        if (! TaskIntake::usesMetrics() && (blank($connection->token) || blank($connection->board_id))) {
             throw new RuntimeException('Integração com o Monday não configurada.');
         }
 

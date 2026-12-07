@@ -5,6 +5,7 @@ window.Consumption = (() => {
   const normalize = value => String(value ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
   const state = {active:false, rows:null, dates:{}, sprint:null, developer:'', updated:null, reserves:{}, defaultMinutes:null, loaded:false, saving:false, loading:false, error:'', configError:'', expanded:new Set()};
   const duration = value => window.Forecast.duration(value);
+  const sourceName = () => typeof dataSourceName === 'function' ? dataSourceName() : 'Monday';
   function format(minutes) {
     if (minutes === null) return 'Sem registro';
     const value = Math.round(Math.abs(minutes));
@@ -66,7 +67,7 @@ window.Consumption = (() => {
   function paceText(support, dates, reserve, today = window.SprintRules.today()) {
     const pace = window.SprintRules.pace(support, dates, today, reserve);
     const day = value => value.split('-').reverse().slice(0, 2).join('/');
-    if (pace.status === 'unavailable') return {text:'Ritmo indisponível: datas da sprint ausentes no Monday.', risk:false};
+    if (pace.status === 'unavailable') return {text:`Ritmo indisponível: datas da sprint ausentes no ${sourceName()}.`, risk:false};
     if (pace.status === 'not-started') return {text:'Sprint ainda não começou: sem ritmo de consumo.', risk:false};
     if (pace.status === 'finished') return {text:`Sprint encerrada: média de ${format(pace.daily)} de suporte por dia útil.`, risk:false};
     if (!reserve) return {text:`Ritmo atual: ${format(pace.daily)} por dia útil · ${format(pace.projected)} previstas até o fim da sprint.`, risk:false};
@@ -116,8 +117,8 @@ window.Consumption = (() => {
     if (state.sprint !== null) { el('cons-sprint').value = state.sprint; window.rememberScreenSprint?.('consumption', state.sprint); }
     const dates = state.dates[state.sprint];
     const date = value => new Date(`${value}T12:00:00`).toLocaleDateString('pt-BR');
-    el('cons-dates').textContent = dates ? `${date(dates.start)} – ${date(dates.end)}` : 'Datas da sprint indisponíveis no Monday';
-    el('cons-updated').textContent = `${state.loading ? 'Atualizando… ' : ''}${state.updated ? `Última atualização: ${new Date(state.updated).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}` : 'Aguardando sincronização do Monday'}`;
+    el('cons-dates').textContent = dates ? `${date(dates.start)} – ${date(dates.end)}` : `Datas da sprint indisponíveis no ${sourceName()}`;
+    el('cons-updated').textContent = `${state.loading ? 'Atualizando… ' : ''}${state.updated ? `Última atualização: ${new Date(state.updated).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}` : `Aguardando os dados do ${sourceName()}`}`;
     el('cons-refresh').disabled = state.loading;
     el('cons-error').textContent = [state.error,state.configError].filter(Boolean).join(' ');
     el('cons-error').hidden = !(state.error || state.configError);

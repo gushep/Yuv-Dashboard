@@ -3,6 +3,7 @@
 <link rel="stylesheet" href="../public/planning.css"><link rel="stylesheet" href="../public/teams.css">
 <style>#test-result{position:fixed;left:0;bottom:0;max-height:40%;overflow:auto;z-index:100;background:white;font-size:10px;margin:0}</style>
 <main class="main"><div class="content"><div class="pp-game" id="fixture"><section id="pp-load" class="pp-load" hidden></section></div></div></main><pre id="test-result">RUNNING</pre>
+<script src="../public/avatars.js"></script>
 <script>
 const load = src => new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.body.append(script); });
 const person = (name, team, inSprint, planned, support, capacity) => ({name, team, inSprint, planned, support, total: inSprint + planned, capacity, percent: capacity ? Math.round((inSprint + planned) / capacity * 100) : null});

@@ -7,13 +7,16 @@ use App\Models\DailyActionEvent;
 use App\Models\DailyParticipant;
 use App\Models\DailyScrum;
 use App\Models\MondayConnection;
+use App\Models\TaskComment;
 use App\Models\User;
 use App\Support\SprintRules;
+use App\TaskBoard;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
@@ -55,7 +58,7 @@ class DailyService
         $selected = $dailies->first(fn (DailyScrum $daily): bool => $daily->date->toDateString() === $date);
         $actions = DailyAction::query()->where('sprint', $sprint)
             ->whereHas('daily', fn ($query) => $query->whereDate('date', '<=', $date))
-            ->with(['daily', 'responsible', 'opener', 'closer', 'events.user'])->orderBy('opened_at')->get();
+            ->with(['daily', 'responsible', 'opener', 'closer', 'events.user'])->orderBy('opened_at')->orderBy('id')->get();
 
         return [
             'sprint' => $sprint,
@@ -71,7 +74,7 @@ class DailyService
             'actions' => $actions->map(fn (DailyAction $action): array => $this->present($action))->all(),
             'users' => User::query()->orderBy('name')->get(['id', 'name'])->map(fn (User $person): array => ['id' => $person->id, 'name' => $person->name])->all(),
             'statusAges' => $this->statusAges($snapshot, $connection, $sprint, min($date, $today)),
-            'canPublish' => $user->canPublishDailyResolutions(),
+            'canPublish' => TaskIntake::usesMetrics() ? $user->can('task-action', [TaskBoard::Tasks, 'comment']) : $user->canPublishDailyResolutions(),
             // Ações das retrospectivas ainda abertas, de qualquer sprint: lembradas em todas as Dailies até serem concluídas.
             'retroActions' => $this->retrospectives->openActions($user),
             'syncedAt' => $snapshot['syncedAt'] ?? null,
@@ -198,7 +201,22 @@ class DailyService
         }
 
         $available = true;
-        foreach ($cards === [] ? [] : $this->monday->releaseComments((string) $connection->token, array_map('strval', array_keys($cards))) as $id => $result) {
+        $comments = [];
+        if ($cards !== []) {
+            if (TaskIntake::usesMetrics()) {
+                $stored = TaskComment::query()->whereIn('task_id', array_keys($cards))->with('user:id,name')->orderBy('created_at')->orderBy('id')->get();
+                foreach ($cards as $id => $card) {
+                    $comments[$id] = ['available' => true, 'comments' => []];
+                }
+                foreach ($stored as $comment) {
+                    $comments[(string) $comment->task_id]['comments'][] = ['text_body' => preg_replace(TaskComment::MENTION_PATTERN, '@$1', $comment->body),
+                        'created_at' => $comment->created_at?->toIso8601String(), 'creator' => ['name' => $comment->authorName()]];
+                }
+            } else {
+                $comments = $this->monday->releaseComments((string) $connection->token, array_map('strval', array_keys($cards)));
+            }
+        }
+        foreach ($comments as $id => $result) {
             $available = $available && $result['available'];
             $cards[(string) $id]['comments'] = $this->commentsBetween($result['comments'], $from, $to);
         }
@@ -308,7 +326,11 @@ class DailyService
     public function open(MondayConnection $connection, User $user, int $sprint, string $description, ?int $responsibleId, ?string $itemId): DailyAction
     {
         $item = null;
-        if ($itemId !== null) {
+        if ($itemId !== null && TaskIntake::usesMetrics()) {
+            $task = app(CeremonyTasks::class)->find($itemId, $user);
+            $item = ['task_id' => $task->id, 'item_id' => (string) ($task->monday_item_id ?: $task->id),
+                'item_name' => (string) $task->name, 'item_url' => app(CeremonyTasks::class)->link($task)];
+        } elseif ($itemId !== null) {
             $row = collect($this->snapshots->latest($connection, PHP_INT_MAX)['rows'] ?? [])->first(fn (array $row): bool => (string) ($row['Id'] ?? '') === $itemId)
                 ?? throw new RuntimeException('Card não encontrado nos dados sincronizados do Monday. Atualize os dados e tente de novo.');
             $item = ['item_id' => $itemId, 'item_name' => (string) ($row['Nome'] ?? ''), 'item_url' => ($row['Url'] ?? '') ?: null];
@@ -324,7 +346,7 @@ class DailyService
 
             return $action;
         });
-        if ($item !== null && $user->canPublishDailyResolutions()) {
+        if ($item !== null && (TaskIntake::usesMetrics() ? $user->can('comment', $task) : $user->canPublishDailyResolutions())) {
             $this->notice($connection, $user, $action);
         }
 
@@ -337,6 +359,10 @@ class DailyService
      */
     public function notice(MondayConnection $connection, User $user, DailyAction $action): DailyAction
     {
+        if (TaskIntake::usesMetrics()) {
+            return $this->publishOwn($user, $action, true);
+        }
+
         if (! $user->canPublishDailyResolutions()) {
             throw new RuntimeException('Comentar no card do Monday exige a permissão "Atualizar cards".');
         }
@@ -389,7 +415,13 @@ class DailyService
     public function complete(MondayConnection $connection, User $user, DailyAction $action, string $resolution, bool $publish): DailyAction
     {
         $publish = $publish && $action->item_id !== null;
-        if ($publish && ! $user->canPublishDailyResolutions()) {
+        if ($publish && TaskIntake::usesMetrics()) {
+            $task = app(CeremonyTasks::class)->reference($action->item_id, $action->item_url, $action->task_id);
+            if ($task === null) {
+                throw new RuntimeException('Task vinculada à responsabilidade não encontrada.');
+            }
+            Gate::forUser($user)->authorize('comment', $task);
+        } elseif ($publish && ! $user->canPublishDailyResolutions()) {
             throw new RuntimeException('Publicar no card do Monday exige a permissão "Atualizar cards". Conclua sem publicar ou peça a permissão.');
         }
         DB::transaction(function () use ($user, $action, $resolution, $publish): void {
@@ -417,6 +449,10 @@ class DailyService
      */
     public function publish(MondayConnection $connection, User $user, DailyAction $action): DailyAction
     {
+        if (TaskIntake::usesMetrics()) {
+            return $this->publishOwn($user, $action, false);
+        }
+
         if (! $user->canPublishDailyResolutions()) {
             throw new RuntimeException('Publicar no card do Monday exige a permissão "Atualizar cards".');
         }
@@ -445,6 +481,33 @@ class DailyService
         Log::info('Resolução de ação da Daily publicada no card.', ['action' => $action->id, 'item' => $action->item_id, 'update' => $updateId]);
 
         return $action;
+    }
+
+    /** Comentário local e marca de publicação na mesma transação: falha não deixa comentário nem estado parcial. */
+    private function publishOwn(User $user, DailyAction $action, bool $notice): DailyAction
+    {
+        return DB::transaction(function () use ($user, $action, $notice): DailyAction {
+            $action = DailyAction::query()->lockForUpdate()->findOrFail($action->id);
+            $task = app(CeremonyTasks::class)->reference($action->item_id, $action->item_url, $action->task_id)
+                ?? throw new RuntimeException('Task vinculada à responsabilidade não encontrada.');
+            Gate::forUser($user)->authorize('comment', $task);
+            $field = $notice ? 'notice_status' : 'publish_status';
+            if ($action->{$field} === DailyAction::PUBLISHED || $action->{$field} === 'sending') {
+                throw new RuntimeException($notice ? 'Esta responsabilidade já foi avisada no card.' : 'Esta conclusão já foi publicada no card.');
+            }
+            if (! $notice && ! $action->isDone()) {
+                throw new RuntimeException('Só uma ação concluída e ligada a uma task pode ser publicada.');
+            }
+            $action->load(['daily', 'responsible', 'opener', 'closer']);
+            $html = $notice ? $this->noticeHtml($action) : $this->commentHtml($action, $action->closed_at ?? now(), (string) $action->resolution);
+            $comment = app(CeremonyTasks::class)->comment($task, $user, app(CeremonyTasks::class)->plain($html));
+            $idField = $notice ? 'notice_update_id' : 'monday_update_id';
+            $action->update(['task_id' => $task->id, $field => DailyAction::PUBLISHED, $idField => (string) $comment->id]);
+            $action->events()->create(['type' => $notice ? DailyActionEvent::NOTICED : DailyActionEvent::PUBLISHED,
+                'user_id' => $user->id, 'monday_update_id' => (string) $comment->id]);
+
+            return $action;
+        });
     }
 
     /** Reabre a ação: volta às pendências; a conclusão anterior (e a publicação dela) fica no histórico. */
@@ -505,11 +568,13 @@ class DailyService
     public function present(DailyAction $action): array
     {
         $at = fn (?Carbon $value): ?string => $value?->toIso8601String();
+        parse_str((string) parse_url((string) $action->item_url, PHP_URL_QUERY), $reference);
+        $taskId = $action->task_id ?? (isset($reference['task']) && is_scalar($reference['task']) && ctype_digit((string) $reference['task']) ? (int) $reference['task'] : null);
 
         return [
             'id' => $action->id, 'description' => $action->description, 'origin' => $action->daily->date->toDateString(),
             'responsible' => $action->responsible ? ['id' => $action->responsible->id, 'name' => $action->responsible->name] : null,
-            'item' => $action->item_id ? ['id' => $action->item_id, 'name' => $action->item_name, 'url' => $action->item_url] : null,
+            'item' => $action->item_id ? ['id' => $taskId !== null ? (string) $taskId : $action->item_id, ...($taskId !== null ? ['taskId' => $taskId] : []), 'name' => $action->item_name, 'url' => $action->item_url] : null,
             'status' => $action->status, 'openedAt' => $at($action->opened_at), 'openedBy' => $action->opener?->name,
             'closedAt' => $at($action->closed_at), 'closedBy' => $action->closer?->name, 'resolution' => $action->resolution,
             'elapsed' => $action->closed_at ? self::elapsed($action->opened_at, $action->closed_at) : null,

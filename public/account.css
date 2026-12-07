@@ -107,3 +107,16 @@ legend{font-size:12px;font-weight:600;color:var(--text2);margin-bottom:8px;paddi
 .auth-card img{width:130px;height:auto}
 .auth-card h1{margin:4px 0 0;font-size:24px}
 .auth-card p{margin:0;color:var(--text2);line-height:1.5}
+/* Formulários públicos (demanda, suporte e Roadmap): o cartão do login, mais largo */
+.auth-card.form-card{width:min(100%,680px)}
+.form-card form{display:flex;flex-direction:column;gap:16px}
+label.field textarea{min-height:110px;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font:inherit;font-size:14px;color:var(--text);background:var(--card);resize:vertical}
+label.field textarea:focus{outline:2px solid var(--blue);outline-offset:-1px}
+label.field input[type=file]{height:auto;padding:10px 12px}
+.field .req{color:var(--red)}
+.field .error{font-weight:500;color:var(--red)}
+.form-card fieldset{border:0;margin:0;padding:0}
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(max-width:640px){.choices{grid-template-columns:1fr}.auth-card.form-card{padding:26px 18px}}
+.isca{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.protocol{font-size:28px;font-weight:700;color:var(--blue)}

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\OwnTaskChangeReader;
 use App\Services\TaskChangeReader;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -61,7 +62,9 @@ class NotificationController extends Controller
             'actor' => (string) ($notification->data['actor'] ?? ''),
             'ago' => $notification->created_at->locale('pt_BR')->diffForHumans(),
             'read' => $notification->read_at !== null,
-            'itemId' => ($notification->data['source'] ?? '') === 'task' ? (string) ($notification->data['item_id'] ?? '') : '',
+            // Task própria (task_id) abre o modal pelo taskId (ou pelo link /tarefas?task=ID); o itemId é o id do card do Monday.
+            'itemId' => ($notification->data['source'] ?? '') === 'task' && ! isset($notification->data['task_id']) ? (string) ($notification->data['item_id'] ?? '') : '',
+            'taskId' => isset($notification->data['task_id']) ? (int) $notification->data['task_id'] : null,
             'openUrl' => route('notifications.open', $notification->id),
             'readUrl' => route('notifications.read', $notification->id),
             'unreadUrl' => route('notifications.unread', $notification->id),
@@ -102,6 +105,10 @@ class NotificationController extends Controller
     private function target(DatabaseNotification $notification): string
     {
         $itemId = (string) ($notification->data['item_id'] ?? '');
+        $taskId = (int) ($notification->data['task_id'] ?? 0);
+        if (($notification->data['source'] ?? '') === 'task' && $taskId > 0) {
+            return OwnTaskChangeReader::taskLink($taskId);
+        }
         if (($notification->data['source'] ?? '') === 'task' && preg_match('/^\d{1,20}$/', $itemId)) {
             return TaskChangeReader::itemLink($itemId);
         }

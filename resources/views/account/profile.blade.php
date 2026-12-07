@@ -37,6 +37,7 @@
                     <label class="field">Cargo<input name="job_title" value="{{ old('job_title', $user->job_title) }}" maxlength="80" autocomplete="organization-title"></label>
                     <label class="field">Telefone<input name="phone" value="{{ old('phone', $user->phone) }}" maxlength="30" autocomplete="tel" inputmode="tel"></label>
                     <label class="field">E-mail de acesso<input value="{{ $user->email }}" disabled></label>
+                    @unless (config('metrics.tasks_source') === 'metrics')
                     <label class="field span2">Pessoa no Monday
                         <select name="monday_user_id">
                             <option value="">Não vinculada</option>
@@ -49,11 +50,27 @@
                         </select>
                         <span class="note">É por ela que o Metrics sabe em quais tasks você está envolvido. Quando o e-mail do Monday é o mesmo do Metrics, o vínculo é feito sozinho.</span>
                     </label>
+                    @endunless
                 </div>
                 <div class="actions"><button type="submit" class="btn">Salvar alterações</button></div>
             </form>
         </div>
     </section>
+
+    @if (config('metrics.tasks_source') === 'metrics')
+        <section class="card" aria-labelledby="t-monday">
+            <h2 id="t-monday">Vínculo com o Monday</h2>
+            @if ($user->monday_user_id)
+                <p>Conta vinculada: {{ $user->monday_user_name ?: $user->monday_user_id }}</p>
+            @else
+                <p>Se você ainda tem conta no Monday com o mesmo e-mail de acesso, pode vinculá-la ao seu perfil.</p>
+                <form method="POST" action="{{ route('profile.monday.link') }}">
+                    @csrf
+                    <button type="submit" class="btn ghost">Vincular minha conta do Monday</button>
+                </form>
+            @endif
+        </section>
+    @endif
 
     <div class="row">
         <section class="card" id="senha" aria-labelledby="t-senha">

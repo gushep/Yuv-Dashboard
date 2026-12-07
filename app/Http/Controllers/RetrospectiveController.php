@@ -8,6 +8,7 @@ use App\Models\RetrospectiveAction;
 use App\Models\RetrospectiveCard;
 use App\Models\RetrospectiveTopic;
 use App\Services\RetrospectiveService;
+use App\Services\TaskIntake;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -199,7 +200,7 @@ class RetrospectiveController extends Controller
     private function connection(): MondayConnection
     {
         $connection = MondayConnection::current();
-        if (blank($connection->token) || blank($connection->board_id)) {
+        if (! TaskIntake::usesMetrics() && (blank($connection->token) || blank($connection->board_id))) {
             throw new RuntimeException('Integração com o Monday não configurada.');
         }
 

@@ -3,8 +3,16 @@
 namespace App\Providers;
 
 use App\Models\PassportKey;
+use App\Models\TaskComment;
+use App\Models\TaskEvent;
 use App\Models\User;
+use App\Policies\TaskPolicy;
 use App\Screen;
+use App\Services\BoardAutomationEngine;
+use App\Services\MondayMirror;
+use App\Services\OwnTaskNotifier;
+use App\TaskAction;
+use App\TaskBoard;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
@@ -25,7 +33,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Guarda o buffer dos avisos das tasks próprias durante a requisição, o comando ou o job.
+        $this->app->singleton(OwnTaskNotifier::class);
     }
 
     /**
@@ -38,8 +47,16 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('create-tickets', fn (User $user): bool => $user->canCreateTickets());
         Gate::define('conduct-planning', fn (User $user): bool => $user->canConductPlanning());
         Gate::define('manage-capacity', fn (User $user): bool => $user->canManageCapacity());
+        Gate::define('task-action', fn (User $user, TaskBoard|string $board, TaskAction|string $action): bool => TaskPolicy::allows($user, $board, $action));
+        // Automações do quadro: quem tem a tela Configurações ou pode editar as tasks do quadro.
+        Gate::define('manage-board-automations', fn (User $user, TaskBoard|string $board): bool => $user->canAccessScreen(Screen::Settings) || TaskPolicy::allows($user, $board, TaskAction::Edit));
+        // Colunas e etiquetas do quadro (Configurações ou a tabela da tela Quadros): a mesma regra das automações.
+        Gate::define('manage-board-columns', fn (User $user, TaskBoard|string $board): bool => $user->canAccessScreen(Screen::Settings) || TaskPolicy::allows($user, $board, TaskAction::Edit));
 
         $this->configureOAuth();
+        $this->configureMondayMirror();
+        $this->configureOwnTaskNotices();
+        $this->configureBoardAutomations();
 
         // O CDN da hospedagem guarda .js e .css por 7 dias; a versão no endereço faz o navegador buscar o arquivo novo após cada deploy.
         URL::macro('versioned', function (string $path): string {
@@ -47,6 +64,35 @@ class AppServiceProvider extends ServiceProvider
 
             return asset($path).(is_file($file) ? '?v='.filemtime($file) : '');
         });
+    }
+
+    /**
+     * Espelho Metrics → Monday (config metrics.mirror_to_monday): toda mudança de task já vira uma linha do histórico
+     * com a origem, então ouvir a criação dessas linhas cobre campos, responsáveis, sprints, arquivamento e exclusão
+     * sem mexer no TaskObserver; os comentários novos entram pelo próprio modelo.
+     */
+    private function configureMondayMirror(): void
+    {
+        TaskEvent::created(fn (TaskEvent $event) => app(MondayMirror::class)->record($event));
+        TaskComment::created(fn (TaskComment $comment) => app(MondayMirror::class)->recordComment($comment));
+    }
+
+    /**
+     * Avisos das tasks próprias pelo histórico (sininho, e-mail imediato e canal do Bombeiro): cada linha nova do
+     * histórico entra no buffer do OwnTaskNotifier, que avisa uma vez por salvamento depois da resposta.
+     */
+    private function configureOwnTaskNotices(): void
+    {
+        TaskEvent::created(fn (TaskEvent $event) => app(OwnTaskNotifier::class)->record($event));
+    }
+
+    /**
+     * Gatilhos das automações dos quadros que vêm do histórico (pessoa atribuída, comentário criado e checklist
+     * concluído); os do salvamento da task ficam no TaskObserver.
+     */
+    private function configureBoardAutomations(): void
+    {
+        TaskEvent::created(fn (TaskEvent $event) => app(BoardAutomationEngine::class)->recordEvent($event));
     }
 
     /**

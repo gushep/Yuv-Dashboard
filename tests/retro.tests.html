@@ -3,6 +3,7 @@
 <link rel="stylesheet" href="../public/capacity.css"><link rel="stylesheet" href="../public/planning.css"><link rel="stylesheet" href="../public/retro.css">
 <style>#test-result{position:fixed;left:0;bottom:0;max-height:40%;overflow:auto;z-index:100;background:white;font-size:10px;margin:0}</style>
 <main class="main"><div class="content" id="fixture"></div></main><pre id="test-result">RUNNING</pre>
+<script src="../public/avatars.js"></script>
 <script>
 var currentPage = 'sprint-retrospective';
 function canAccessScreen() { return false; }
@@ -88,6 +89,7 @@ const load = src => new Promise((resolve, reject) => { const script = document.c
     check('Clicar no card filtra a lista', document.querySelectorAll('#rt-actions .rt-action').length === 1 && text('rt-actions').includes('sinal atingido'));
     const rows = [...document.querySelectorAll('.rt-row')];
     check('Histórico: sprint em andamento com Iniciar desabilitado até fechar no Monday', rows[0].querySelector('[data-start]').disabled && rows[0].querySelector('[data-start]').title.includes('fechada no Monday'));
+    check('Histórico: o aviso da sprint em andamento mostra o nome da fonte, sem ${...} literal', rows[0].textContent.includes('A retro abre quando a sprint for fechada no Monday') && !document.getElementById('rt-history').textContent.includes('${'));
     check('Histórico: sprint fechada sem retro libera Iniciar; retro feita mostra cartas, focos e ações', !rows[1].querySelector('[data-start]').disabled && rows[2].textContent.includes('Manter 5') && rows[2].textContent.includes('2 foco(s)') && rows[2].textContent.includes('4 ação(ões)') && rows[2].querySelector('[data-review]'));
 
     check('Histórico da retro: quem esteve e quanto durou', rows[2].textContent.includes('👥 3 · ⏱ 47 min') && rows[2].querySelector('[title="Presentes: Gustavo, Igor, Rafael"]') && !rows[1].querySelector('.cer-attendance'));

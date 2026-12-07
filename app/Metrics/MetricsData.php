@@ -46,7 +46,7 @@ final class MetricsData
     }
 
     /**
-     * Último snapshot salvo do Monday, sem esperar uma nova consulta, como as telas abrem.
+     * Snapshot da fonte ativa, com o mesmo congelamento das sprints usado pelas telas.
      */
     public static function load(MondaySnapshotService $snapshots, ?MondayConnection $connection = null): self
     {
@@ -62,7 +62,7 @@ final class MetricsData
             rows: $rows,
             sprintDates: $dates,
             settings: $connection->metricSettings(),
-            capacityOverrides: $connection->capacity_overrides ?? [],
+            capacityOverrides: $connection->resolvedCapacityOverrides(),
             supportReserves: array_map('intval', $connection->forecast_settings['supportReserves'] ?? []),
             today: SprintRules::today(),
             syncedAt: $snapshot['syncedAt'] ?? null,

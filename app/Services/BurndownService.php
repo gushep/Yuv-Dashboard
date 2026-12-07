@@ -34,8 +34,8 @@ class BurndownService
         $historyStart = $timeline->historyStart();
         $base = ['sprint' => $sprint, 'sprints' => $numbers->all(), 'today' => $today, 'syncedAt' => $snapshot['syncedAt'] ?? null, 'historyStart' => $historyStart?->toIso8601String()];
         $range = $sprint === null ? null : $dates->get($sprint);
-        if ($range === null) {
-            return $base + ['available' => false, 'reason' => 'Datas da sprint indisponíveis no Monday: cadastre o cronograma da sprint para acompanhar o burndown.'];
+        if ($range === null || empty($range['start']) || empty($range['end'])) {
+            return $base + ['available' => false, 'reason' => 'Datas da sprint indisponíveis: cadastre o cronograma da sprint para acompanhar o burndown.'];
         }
 
         $workingDays = SprintRules::workingDays($range['start'], $range['end']);

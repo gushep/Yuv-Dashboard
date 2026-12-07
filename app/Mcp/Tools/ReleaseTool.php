@@ -32,7 +32,7 @@ class ReleaseTool extends ScreenTool
         // A tela usa as sprints encerradas congeladas no último dia, como o /api/sync entrega.
         $snapshot = app(MondaySnapshotService::class)->withFrozenSprints($this->snapshot($connection), $connection);
 
-        return app(SprintReleaseService::class)->build($snapshot, $this->sprintArgument($request), $connection->token, $connection->board_id);
+        return app(SprintReleaseService::class)->build($snapshot, $this->sprintArgument($request), (string) $connection->token, (string) $connection->board_id);
     }
 
     /**

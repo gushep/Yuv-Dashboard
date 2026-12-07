@@ -17,7 +17,7 @@
       <button type="button" id="users-screens-none">Limpar</button>
     </div>
     <fieldset class="users-permissions">
-      <legend>Alterações na Monday</legend>
+      <legend>{{ config('metrics.tasks_source') === 'metrics' ? 'Alterações nas tasks' : 'Alterações na Monday' }}</legend>
       <label class="users-switch">
         <input type="checkbox" role="switch" id="users-update-items">
         <span class="users-switch-track" aria-hidden="true"></span>
@@ -43,6 +43,16 @@
         <span class="users-switch-track" aria-hidden="true"></span>
         <span class="users-switch-text"><strong>Acesso ao MCP</strong><small>Autoriza ferramentas de IA (Claude, Gemini, ChatGPT) a consultar o Metrics com o login da pessoa, só nas telas liberadas acima. Desligar corta na hora o acesso das ferramentas já conectadas.</small></span>
       </label>
+    </fieldset>
+    <fieldset class="users-permissions users-boards">
+      <legend>Quadros de tasks do Metrics</legend>
+      <label class="users-switch">
+        <input type="checkbox" role="switch" id="users-boards-custom">
+        <span class="users-switch-track" aria-hidden="true"></span>
+        <span class="users-switch-text"><strong>Permissões próprias por quadro</strong><small>Desligado, vale o padrão: com "Atualizar cards" a pessoa faz tudo no Funil, no Backlog e em Tarefas; sem ela, só vê e comenta. Toda ação exige a tela Tarefas. Marcar qualquer ação num quadro libera também ver esse quadro.</small></span>
+      </label>
+      <div class="tscroll users-boards-grid"><table class="users-boards-table" id="users-boards-table" aria-describedby="users-boards-hint"></table></div>
+      <span class="users-boards-hint" id="users-boards-hint">Mover para outro quadro também exige "Criar" no quadro de destino.</span>
     </fieldset>
     <div class="settings-actions">
       <button type="submit" id="users-save">Cadastrar usuário</button>

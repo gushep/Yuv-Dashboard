@@ -1,5 +1,7 @@
 /* Torre de controle: trajetória, sinais, previsão e manobras da sprint calculados no back-end. */
 window.ControlTower = (() => {
+  /** "Metrics" com as tasks próprias como fonte, senão "Monday" (dataSourceName, em monday-client.js). */
+  const sourceName = () => typeof dataSourceName === 'function' ? dataSourceName() : 'Monday';
   const el = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const SEEN_KEY = 'yuv-seen-alerts';
@@ -248,7 +250,7 @@ window.ControlTower = (() => {
     if (!state.active) return;
     const data = state.data;
     el('tower-refresh').disabled = state.loading;
-    el('tower-updated').textContent = state.loading ? 'Atualizando…' : data?.syncedAt ? `Dados do Monday de ${new Date(data.syncedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}` : '';
+    el('tower-updated').textContent = state.loading ? 'Atualizando…' : data?.syncedAt ? `Dados do ${sourceName()} de ${new Date(data.syncedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}` : '';
     el('tower-error').textContent = state.error; el('tower-error').hidden = !state.error;
     const sprints = data?.sprints || [];
     el('tower-sprint').replaceChildren(...sprints.map(value => new Option(`Sprint ${value}`, String(value))));
@@ -298,7 +300,7 @@ window.ControlTower = (() => {
     renderItems();
 
     const t = data.thresholds;
-    el('tower-footer').textContent = `Regras: card parado = ${t.stalledDays}+ dias úteis no mesmo status; impedimento vermelho a partir de ${t.blockedRedDays} dias úteis; escopo adicionado amarelo acima de ${t.scopeYellow}% e vermelho acima de ${t.scopeRed}% da linha de base (suporte fora da conta); entrega verde a partir de ${t.probabilityGreen}% de chance e vermelha abaixo de ${t.probabilityRed}%. Histórico do Monday disponível desde ${data.historyStart ? new Date(data.historyStart).toLocaleDateString('pt-BR') : '—'}.`;
+    el('tower-footer').textContent = `Regras: card parado = ${t.stalledDays}+ dias úteis no mesmo status; impedimento vermelho a partir de ${t.blockedRedDays} dias úteis; escopo adicionado amarelo acima de ${t.scopeYellow}% e vermelho acima de ${t.scopeRed}% da linha de base (suporte fora da conta); entrega verde a partir de ${t.probabilityGreen}% de chance e vermelha abaixo de ${t.probabilityRed}%. Histórico do ${sourceName()} disponível desde ${data.historyStart ? new Date(data.historyStart).toLocaleDateString('pt-BR') : '—'}.`;
   }
 
   /**

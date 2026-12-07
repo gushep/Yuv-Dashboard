@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Fonte dos indicadores</title>
+<h1>Fonte dos indicadores</h1>
+<pre id="results">Executando…</pre>
+<select id="timeDevSel"><option>Todos</option></select>
+<select id="timeSpSel"><option>Todas</option></select>
+<div id="tb-right"></div>
+<script>
+var DATA = [{Id:'legacy', Nome:'Demonstração', Sprint:16, Epico:'Legado', Responsavel:'Ana'}];
+var SPRINTS = [16], EPICOS_LIST = [], DEVS = [], currentPage = 'dashboard', currentSprint = null, timeInited = true;
+var SprintRules = {isExcludedPerson: () => false};
+function devPeople(row) { return row.Responsavel ? row.Responsavel.split(', ') : []; }
+function initSprintNav() {}
+function navigate() {}
+function sprintRangeLabel() { return ''; }
+const originalAddEventListener = document.addEventListener.bind(document);
+document.addEventListener = function(type, listener, options) {
+  if (type !== 'DOMContentLoaded') originalAddEventListener(type, listener, options);
+};
+window.fetch = () => Promise.reject(new Error('Este teste não permite chamadas de rede.'));
+</script>
+<script src="../public/monday-client.js"></script>
+<script>
+const results = [];
+function equal(actual, expected, label) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(label + ': ' + JSON.stringify(actual));
+  results.push('OK ' + label);
+}
+try {
+  const local = {Id:'1', TaskId:1, Nome:'Task própria', Sprint:42, Epico:'Metrics', Responsavel:'Bruno'};
+  useMondayRows([local], 'metrics');
+  equal(DATA.map(row => row.Id), ['1'], 'Fonte Metrics substitui a fixture inteira');
+  equal(SPRINTS, [42], 'Sprints da fixture não permanecem');
+  equal(DEVS, ['Bruno'], 'Pessoas da fixture não permanecem');
+  useMondayRows(DATA.slice());
+  equal(DATA.map(row => row.Id), ['1'], 'Reaplicar configurações preserva a fonte ativa');
+  useMondayRows([], 'metrics');
+  equal(DATA, [], 'Banco vazio limpa dados anteriores sem erro');
+  equal(SPRINTS, [], 'Banco vazio limpa sprints anteriores');
+  equal(EPICOS_LIST, [], 'Banco vazio limpa épicos anteriores');
+  equal(DEVS, [], 'Banco vazio limpa pessoas anteriores');
+  useMondayRows([{Id:'2', Nome:'Monday atual', Sprint:42}], 'monday');
+  equal(DATA.map(row => row.Id), ['legacy', '2'], 'Fonte Monday preserva o complemento histórico legado');
+  let rejected = false;
+  try { useMondayRows([], 'monday'); } catch { rejected = true; }
+  equal(rejected, true, 'Fonte Monday ainda sinaliza mapeamento sem sprint');
+  document.body.dataset.status = 'passed';
+  document.getElementById('results').textContent = results.join('\n') + '\n10 verificações passaram.';
+} catch (error) {
+  document.body.dataset.status = 'failed';
+  document.getElementById('results').textContent = results.join('\n') + '\nFALHOU: ' + error.message;
+}
+</script>
+</html>

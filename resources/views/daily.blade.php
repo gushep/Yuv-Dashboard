@@ -21,7 +21,7 @@
   {{-- A pessoa escolhida: horas, tendência e conquistas na largura toda; abaixo, o Kanban dela --}}
   <section class="daily-person" id="daily-person" aria-live="polite"></section>
   <section class="daily-board-card" id="daily-board-card">
-    <p class="daily-note">Kanban só leitura: o status muda no detalhe do card ou no Monday. Concluir uma responsabilidade não conclui o card.</p>
+    <p class="daily-note">Kanban só leitura: o status muda no detalhe {{ config('metrics.tasks_source') === 'metrics' ? 'da task' : 'do card ou no Monday' }}. Concluir uma responsabilidade não conclui o card.</p>
     <div id="daily-board"></div>
   </section>
 

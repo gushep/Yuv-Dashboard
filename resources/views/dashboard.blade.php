@@ -347,6 +347,11 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
 <link rel="stylesheet" href="{{ URL::versioned('item-detail.css') }}">
 <link rel="stylesheet" href="{{ URL::versioned('new-ticket.css') }}">
 <link rel="stylesheet" href="{{ URL::versioned('task-views.css') }}">
+<link rel="stylesheet" href="{{ URL::versioned('kanban.css') }}">
+<link rel="stylesheet" href="{{ URL::versioned('sprint-list.css') }}">
+<link rel="stylesheet" href="{{ URL::versioned('board-cells.css') }}">
+<link rel="stylesheet" href="{{ URL::versioned('move-board.css') }}">
+<link rel="stylesheet" href="{{ URL::versioned('board-automations.css') }}">
 <link rel="stylesheet" href="{{ URL::versioned('responsive.css') }}">
 {{-- Gerado por php artisan theme:dark a partir dos estilos acima; fica por último para valer sobre eles. --}}
 <link rel="stylesheet" href="{{ URL::versioned('dark-theme.css') }}">
@@ -518,7 +523,7 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
     <button type="button" class="hamburger" onclick="openSidebar()" aria-label="Abrir menu lateral">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
     </button>
-    <div class="topbar-heading"><div class="topbar-title" id="tb-title">Dashboard</div><div class="topbar-sub" id="tb-sub">aguardando dados do Monday</div></div>
+    <div class="topbar-heading"><div class="topbar-title" id="tb-title">Dashboard</div><div class="topbar-sub" id="tb-sub">aguardando dados do {{ config('metrics.tasks_source') === 'metrics' ? 'Metrics' : 'Monday' }}</div></div>
     <div class="tb-hours" id="tb-hours" role="group" aria-label="Horas da sprint: previsto e registrado contra a capacidade" hidden></div>
     <div class="topbar-right" id="tb-right"></div>
     {{-- Tour guiado da tela aberta (public/screen-tours.js); o "Tour das novidades" continua no menu lateral. --}}
@@ -573,6 +578,8 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
 
     <!-- DASHBOARD -->
     <div class="page active" id="page-dashboard">
+      <p class="empty-state" data-indicators-empty role="status" hidden>Nenhuma tarefa vinculada a sprint nesta consulta. Os indicadores aparecerão quando houver dados.</p>
+      <div data-indicators-content>
       <div class="sec"><span class="sec-label">indicadores gerais</span><div class="sec-line"></div></div>
       <div class="kpi-grid" id="dash-kpis"></div>
       <div class="sec"><span class="sec-label">entrega</span><div class="sec-line"></div></div>
@@ -602,10 +609,18 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
         <div class="card"><div class="card-head"><div class="card-title">Distribuição por Tipo</div><div class="card-sub">todos os sprints</div></div><div class="cw h220"><canvas id="cType"></canvas></div></div>
         <div class="card"><div class="card-head"><div class="card-title">Breakup de Qualidade</div><div class="card-sub">limpos vs retrabalho vs bug vs ambos</div></div><div class="cw h220"><canvas id="cQuality"></canvas></div></div>
       </div>
+      </div>
     </div>
 
     <!-- SPRINT -->
-    <div class="page" id="page-sprint">
+    <div class="page" id="page-sprint" data-tasks-source="{{ config('metrics.tasks_source', 'monday') }}">
+      <div id="sprint-list" class="sprint-list" hidden></div>
+      <div data-sprint-detail>
+      <div class="filter-bar sl-detail-bar">
+        <button type="button" class="sl-back" data-sprint-list-back onclick="navigate('sprint')">← Voltar para a lista</button>
+      </div>
+      <p class="empty-state" data-indicators-empty role="status" hidden>Nenhuma tarefa disponível para esta sprint na consulta atual.</p>
+      <div data-indicators-content>
       <div class="filter-bar">
         <div class="fgroup">
           <label class="flabel" for="sprintSel">Sprint</label>
@@ -628,6 +643,8 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
       </div>
       <div class="sec"><span class="sec-label">itens da sprint</span><div class="sec-line"></div></div>
       <div class="tcard" id="sprint-table-wrap"></div>
+      </div>
+      </div>
     </div>
 
     <!-- ÉPICOS -->
@@ -693,7 +710,10 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
       </div>
     </div>
 
-    <!-- RAW -->
+    <!-- RAW: com as tasks no Metrics, a tela Tarefas é o quadro completo (kanban.blade.php); com o Monday, a lista abaixo. -->
+    @if (config('metrics.tasks_source') === 'metrics')
+    @include('kanban')
+    @else
     <div class="page" id="page-raw">
       <div class="raw-tabs" id="raw-tabs" role="tablist" aria-label="Listas de tarefas">
         <button type="button" role="tab" data-tab="visao360" aria-selected="false" onclick="chooseRawTab('visao360')">Visão 360° <span class="raw-tab-count" id="raw-tab-count-visao360"></span></button>
@@ -758,6 +778,7 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
         <div id="raw-board-view" class="raw-board-view" hidden></div>
       </div>
     </div>
+    @endif
 
     @include('forecast')
     @include('consumption')
@@ -814,7 +835,7 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
     <div class="page" id="page-bombeiro">
       <div class="fire-hero">
         <div class="fire-brand"><img src="{{ asset('yuv-logo.png') }}" alt="YUV"></div>
-        <div class="fire-hero-copy"><div class="fire-eyebrow">PAINEL DO BOMBEIRO · MONDAY</div><h1>Sustentação</h1><p id="fire-context">Carregando quadro e sprint...</p></div>
+        <div class="fire-hero-copy"><div class="fire-eyebrow">PAINEL DO BOMBEIRO{{ config('metrics.tasks_source') === 'metrics' ? '' : ' · MONDAY' }}</div><h1>Sustentação</h1><p id="fire-context">Carregando quadro e sprint...</p></div>
         <div class="fire-hero-orb" aria-hidden="true"></div>
       </div>
       <div class="fire-toolbar">
@@ -848,7 +869,7 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
     <div class="page" id="page-sprint-panel">
       <div class="fire-hero">
         <div class="fire-brand"><img src="{{ asset('yuv-logo.png') }}" alt="YUV"></div>
-        <div class="fire-hero-copy"><div class="fire-eyebrow">ACOMPANHAMENTO DE DEMANDAS · MONDAY</div><h1 id="sp-title">Painel da Sprint</h1><p id="sp-context">Aguardando dados do Monday...</p></div>
+        <div class="fire-hero-copy"><div class="fire-eyebrow">ACOMPANHAMENTO DE DEMANDAS{{ config('metrics.tasks_source') === 'metrics' ? '' : ' · MONDAY' }}</div><h1 id="sp-title">Painel da Sprint</h1><p id="sp-context">Aguardando dados do {{ config('metrics.tasks_source') === 'metrics' ? 'Metrics' : 'Monday' }}...</p></div>
         <div class="fire-hero-orb" aria-hidden="true"></div>
       </div>
       <div class="fire-toolbar">
@@ -866,7 +887,23 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
     </div>
 
     <!-- CONFIGURAÇÕES -->
-    <div class="page" id="page-settings">
+    <div class="page" id="page-settings" data-tasks-source="{{ config('metrics.tasks_source', 'monday') }}">
+      <div class="settings-card">
+        <h2>Fonte do trabalho</h2>
+        <p id="settings-source-description">{{ config('metrics.tasks_source') === 'metrics' ? 'As tasks, sprints e responsáveis são do Metrics. Não é necessário vincular uma pessoa do Monday para trabalhar.' : 'O Monday é a fonte durante a transição. As opções próprias do Metrics podem ser preparadas abaixo.' }}</p>
+        <p class="settings-message" id="settings-people-review" aria-live="polite"></p>
+      </div>
+      <div class="settings-card" id="final-sync-card">
+        <h2>Sincronização final com o Monday</h2>
+        <p>Traz do Monday, uma última vez, todos os dados dos quadros Funil, Backlog e Tarefas (sprints, épicos, colunas, cards, arquivados, comentários, anexos e histórico), as opções dos campos e os responsáveis. Só lê o Monday: nada é alterado lá. A execução começa em até um minuto e pode levar alguns minutos.</p>
+        <div class="settings-actions">
+          <button type="button" id="final-sync-run">Sincronização final com o Monday</button>
+          <button type="button" class="secondary" id="final-sync-again" hidden>Rodar de novo</button>
+        </div>
+        <p class="settings-message" id="final-sync-status" aria-live="polite"></p>
+        <details id="final-sync-details" hidden><summary>Resultado da última execução</summary><pre id="final-sync-output" style="max-height:260px;overflow:auto;white-space:pre-wrap;font-size:12px"></pre></details>
+      </div>
+      <div id="legacy-monday-settings" @if (config('metrics.tasks_source') === 'metrics' && ! config('metrics.mirror_to_monday')) hidden @endif>
       <div class="sec"><span class="sec-label">integração com Monday</span><div class="sec-line"></div></div>
       <div class="settings-card">
         <h2>Conexão</h2>
@@ -916,6 +953,7 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
         </div>
         <div class="settings-message" id="monday-sync-status"></div>
       </div>
+      </div>
       <div class="settings-card">
         <h2>Regras dos indicadores</h2>
         <p>Valem para todas as telas. Concluído é somente "Implementado"; "Aguardando Deploy" e "QA - Aprovado" contam como feitos, não entregues; cancelados, descontinuados e despriorizados saem do total da sprint.</p>
@@ -931,14 +969,75 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
             <span class="team-counts" id="team-counts" aria-live="polite"></span>
           </div>
           <div class="team-legacy" id="team-legacy" hidden></div>
-          <div class="team-list" id="team-list" role="list" aria-label="Usuários ativos do Monday e seus times"></div>
+          <div class="team-list" id="team-list" role="list" aria-label="Pessoas e seus times"></div>
         </div>
         <div class="settings-actions"><button type="button" id="metric-save" onclick="saveMetricSettings()">Salvar regras e times</button></div>
         <div class="settings-message" id="metric-status" aria-live="polite"></div>
       </div>
+      <div class="settings-card" id="task-option-settings">
+        <h2>Opções dos campos das tasks</h2>
+        <p>Cadastre status, tipos, prioridades e planejamento por quadro. Opções gerais valem quando o quadro não tem opções próprias. Arquivar ou renomear uma opção preserva o texto das tasks e do histórico existentes.</p>
+        <form id="task-option-form">
+          <div class="settings-grid">
+            <label class="settings-field">Quadro<select id="task-option-board"><option value="">Geral</option><option value="funil">Funil de Demandas</option><option value="backlog">Backlog</option><option value="tarefas">Tarefas</option></select></label>
+            <label class="settings-field">Campo<select id="task-option-field"><option value="status">Status</option><option value="type">Tipo</option><option value="priority">Prioridade</option><option value="planned">Planejamento</option></select></label>
+            <label class="settings-field">Rótulo<input id="task-option-label" required maxlength="80"></label>
+            <label class="settings-field">Cor<input id="task-option-color" type="color" value="#579bfc"></label>
+            <label class="settings-field">Ordem<input id="task-option-position" type="number" value="0" min="0" max="65535" required></label>
+          </div>
+          <div class="settings-actions"><button type="submit" id="task-option-save">Adicionar opção</button><button type="button" class="secondary" id="task-option-cancel" hidden>Cancelar edição</button></div>
+        </form>
+        <div class="settings-message" id="task-option-status" aria-live="polite"></div>
+        <div style="overflow:auto"><table class="dt" aria-label="Opções configuradas"><thead><tr><th>Quadro</th><th>Campo</th><th>Rótulo</th><th>Situação</th><th>Ações</th></tr></thead><tbody id="task-option-rows"></tbody></table></div>
+      </div>
+      <div class="settings-card" id="board-columns-card">
+        <style>
+          #board-columns-card .bc-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
+          #board-columns-card .bc-tab{border:1px solid currentColor;background:transparent;color:inherit;opacity:.65;border-radius:999px;padding:4px 12px;cursor:pointer}
+          #board-columns-card .bc-tab.active{opacity:1;font-weight:700}
+          #board-columns-card .bc-option{display:inline-flex;align-items:center;gap:4px;margin:0 6px 2px 0;white-space:nowrap}
+          #board-columns-card .bc-dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+          #board-columns-card .bc-badge{font-size:11px;border:1px solid currentColor;border-radius:4px;padding:0 4px;opacity:.7}
+          #board-columns-card .bc-move{background:transparent;border:0;color:inherit;cursor:pointer;padding:0 2px}
+          #board-columns-card .bc-move:disabled{opacity:.25;cursor:default}
+          #board-columns-card tr.bc-archived{opacity:.55}
+          #board-columns-card textarea{width:100%;min-height:90px;font:inherit}
+        </style>
+        <h2>Colunas dos quadros</h2>
+        <p>As colunas de cada quadro, na ordem das telas. As fixas são os campos da task: só o nome, a ordem e ocultar mudam. As personalizadas (inclusive as trazidas do Monday) podem ter qualquer tipo; arquivar guarda os valores das tasks.</p>
+        <div class="bc-tabs" id="board-columns-tabs" role="tablist" aria-label="Quadro"></div>
+        <form id="board-columns-form" hidden>
+          <div class="settings-grid">
+            <label class="settings-field">Nome da coluna<input id="board-column-label" required maxlength="120"></label>
+            <label class="settings-field">Tipo<select id="board-column-type"></select></label>
+          </div>
+          <label class="settings-field" id="board-column-options-wrap" hidden>Opções (uma por linha; cor opcional no fim, ex.: <code>Cliente #00c875</code>)<textarea id="board-column-options"></textarea></label>
+          <div class="settings-actions"><button type="submit" id="board-column-save">Adicionar coluna</button><button type="button" class="secondary" id="board-column-cancel" hidden>Cancelar edição</button></div>
+        </form>
+        <p id="board-columns-readonly" hidden>Você vê as colunas, mas só quem pode editar as tasks deste quadro altera.</p>
+        <label class="settings-field" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="board-columns-archived"> Mostrar arquivadas</label>
+        <div class="settings-message" id="board-columns-status" aria-live="polite"></div>
+        <div style="overflow:auto"><table class="dt" aria-label="Colunas do quadro"><thead><tr><th>Ordem</th><th>Coluna</th><th>Tipo</th><th>Opções</th><th>Situação</th><th>Ações</th></tr></thead><tbody id="board-columns-rows"></tbody></table></div>
+      </div>
+      <div class="settings-card" id="board-mapping-settings">
+        <h2>Mapeamento entre quadros</h2>
+        <p>Ao mover tasks de um quadro para outro, cada valor de status, tipo, prioridade e planejamento vai para a opção correspondente no destino. Sem mapeamento salvo, vale o mesmo rótulo ou um equivalente (sem diferenciar acento e maiúsculas); aqui você define o que fazer com os demais. O diálogo de mover sempre mostra a prévia antes de gravar.</p>
+        <form id="board-mapping-form">
+          <div class="settings-grid">
+            <label class="settings-field">De<select id="board-mapping-from"><option value="tarefas">Tarefas</option><option value="backlog">Backlog</option><option value="funil">Funil de Demandas</option></select></label>
+            <label class="settings-field">Para<select id="board-mapping-to"><option value="funil">Funil de Demandas</option><option value="backlog" selected>Backlog</option><option value="tarefas">Tarefas</option></select></label>
+            <label class="settings-field">Campo<select id="board-mapping-field"><option value="status">Status</option><option value="type">Tipo</option><option value="priority">Prioridade</option><option value="planned">Planejamento</option></select></label>
+            <label class="settings-field">Valor na origem<input id="board-mapping-from-value" list="board-mapping-from-options" required maxlength="80"><datalist id="board-mapping-from-options"></datalist></label>
+            <label class="settings-field">Valor no destino<select id="board-mapping-to-value"><option value="">Deixar vazio</option></select></label>
+          </div>
+          <div class="settings-actions"><button type="submit" id="board-mapping-save">Salvar mapeamento</button><button type="button" class="secondary" id="board-mapping-cancel" hidden>Cancelar edição</button></div>
+        </form>
+        <div class="settings-message" id="board-mapping-status" aria-live="polite"></div>
+        <div style="overflow:auto"><table class="dt" aria-label="Mapeamentos salvos"><thead><tr><th>Quadros</th><th>Campo</th><th>Na origem</th><th>No destino</th><th>Ações</th></tr></thead><tbody id="board-mapping-rows"></tbody></table></div>
+      </div>
       <div class="settings-card">
         <h2>Como os dados aparecem</h2>
-        <p>Todas as sprints vêm do Monday. O log de atividades do Monday é copiado para o banco local, preservando o histórico de status, sprint, estimativas e horas além do prazo de retenção do Monday.</p>
+        <p>{{ config('metrics.tasks_source') === 'metrics' ? 'As sprints e o histórico ficam no banco do Metrics. Os indicadores usam os responsáveis cadastrados aqui e preservam os dados das sprints encerradas.' : 'As sprints vêm do Monday e seu histórico é copiado para o banco local durante a transição.' }}</p>
       </div>
     </div>
 
@@ -962,6 +1061,8 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
 <script src="{{ URL::versioned('responsive.js') }}"></script>
 <script>
 const DATA=[];
+/** Com as tasks no Metrics, a tela Tarefas é o quadro completo (public/kanban.js) e a lista lida do Monday fica de fora. */
+const RAW_IS_BOARD=@json(config('metrics.tasks_source') === 'metrics');
 
 // ── CONFIG ────────────────────────────────────────────────────────────────────
 const SPRINTS=[];
@@ -1146,8 +1247,12 @@ const SCREEN_SLUGS=@json(\App\Screen::slugs());
 function screenUrl(page,sp=null){
   const slug=SCREEN_SLUGS[page];
   if(!slug) return location.pathname+location.search;
-  if(page==='sprint') return sp?`/${slug}/${sp}`:`/${slug}`;
-  return sp?`/${slug}?sprint=${sp}`:`/${slug}`;
+  // A task aberta no modal (?task=ID / ?item=ID) continua no endereço para o link poder ser encaminhado.
+  const current=new URLSearchParams(location.search), keep=new URLSearchParams();
+  if(page==='sprint'){ ['task','item'].forEach(k=>{ if(current.has(k)) keep.set(k,current.get(k)); }); return (sp?`/${slug}/${sp}`:`/${slug}`)+(keep.toString()?`?${keep}`:''); }
+  if(sp) keep.set('sprint',sp);
+  ['task','item'].forEach(k=>{ if(current.has(k)) keep.set(k,current.get(k)); });
+  return `/${slug}${keep.toString()?`?${keep}`:''}`;
 }
 /** Tela e sprint pedidas na URL atual; aceita os links antigos com #tela. */
 function screenFromUrl(){
@@ -1186,8 +1291,8 @@ function navigate(page,sp=null,{history:mode='push'}={}){
   if(previousPage==='okrs'&&page!=='okrs') window.Okrs?.leave();
   if(previousPage==='scrum-indicators'&&page!=='scrum-indicators') window.ScrumIndicators?.leave();
   if(previousPage==='users'&&page!=='users') window.Users?.leave();
-  // Antes dos dados chegarem, guarda a sprint pedida na URL; depois, troca por uma que exista.
-  if(page==='sprint'&&SPRINTS.length&&!SPRINTS.includes(sp)) sp=defaultSprint();
+  if(RAW_IS_BOARD&&previousPage==='raw'&&page!=='raw') window.Kanban?.leave();
+  // Tela Sprints: sem número abre a lista (SprintList); com número, os indicadores daquela sprint (vazios se ela não tiver tasks).
   // Nas telas com filtro próprio, a sprint vem da URL ou de quem estava na tela Sprints.
   const hint=page==='sprint'?sp:(sp??(previousPage==='sprint'?previousSprint:null));
   document.querySelectorAll('.page').forEach(e=>e.classList.remove('active'));
@@ -1198,9 +1303,13 @@ function navigate(page,sp=null,{history:mode='push'}={}){
     else history.replaceState({page,sp:hint},'',url);
   }
   setActiveNav(`nav-${page}`);
-  if(page==='sprint'&&sp!==null) document.getElementById('sprintSel').value=String(sp);
+  if(page==='sprint'&&sp!==null){
+    const select=document.getElementById('sprintSel');
+    if(![...select.options].some(option=>option.value===String(sp))) select.add(new Option(`Sprint ${sp}`,String(sp)));
+    select.value=String(sp);
+  }
   document.getElementById('page-'+page)?.classList.add('active');
-  const titles={dashboard:['Dashboard',SPRINTS.length?`visão geral histórica · sprints ${SPRINTS[0]}–${SPRINTS.at(-1)}`:'aguardando dados do Monday'],sprint:[sp===null?'Sprint':`Sprint ${sp}`,`análise detalhada · comparação com sprint ${SPRINTS[SPRINTS.indexOf(sp)-1]||'—'}`],epicos:['Épicos','investimento e histórico por épico'],time:['Time','análise por desenvolvedor'],raw:['Tarefas','tarefas das sprints · detalhe, status e evidências'],bombeiro:['Painel do Bombeiro','sustentação · atualização a cada 60 segundos'],'sprint-panel':['Painel da Sprint','demandas da sprint · atualização a cada 60 segundos'],carousel:['Apresentação dos Painéis','alternância automática · Sustentação e Sprint'],capacity:['Capacity','capacidade e execução por sprint'],forecast:['Previsibilidade da sprint','demanda restante versus capacidade futura'],consumption:['Consumo de horas | Sprint e Suporte','Onde o esforço do time está sendo consumido'],release:['Release da sprint','Itens implementados, organizados automaticamente por Tipo'],settings:['Configurações','integração com Monday'],users:['Usuários','cadastro e permissões de acesso às telas'],'no-access':['Sem acesso','esta tela não está liberada para o seu usuário'],'control-tower':['Torre de controle','para onde a sprint está indo e quanto tempo resta para manobrar'],burndown:['Burndown','quanto falta implementar na sprint, dia a dia'],planning:['Sprint Planning','planning poker · estimativa em horas dos cards do Backlog do quadro Tarefas'],'daily-scrum':['Daily Scrum','Gerenciamento Ágil · alinhamento diário pessoa por pessoa'],'sprint-review':['Sprint Review','Gerenciamento Ágil · o que foi entregue e o que os interessados acharam'],'sprint-retrospective':['Sprint Retrospective','Gerenciamento Ágil · aprender com a sprint e acompanhar as ações'],okrs:['OKRs do time','Gerenciamento Ágil · se estamos atingindo os resultados-chave'],'scrum-indicators':['Indicadores Scrum','Gerenciamento Ágil · antes e depois das mudanças, no período escolhido']};
+  const titles={dashboard:['Dashboard',SPRINTS.length?`visão geral histórica · sprints ${SPRINTS[0]}–${SPRINTS.at(-1)}`:'aguardando dados do Monday'],sprint:sp===null?['Sprints','todas as sprints · situação, andamento e indicadores']:[`Sprint ${sp}`,`análise detalhada · comparação com sprint ${SPRINTS[SPRINTS.indexOf(sp)-1]||'—'}`],epicos:['Épicos','investimento e histórico por épico'],time:['Time','análise por desenvolvedor'],raw:RAW_IS_BOARD?['Tarefas','Funil, Backlog e Tarefas · tabela, Kanban e visualizações']:['Tarefas','tarefas das sprints · detalhe, status e evidências'],bombeiro:['Painel do Bombeiro','sustentação · atualização a cada 60 segundos'],'sprint-panel':['Painel da Sprint','demandas da sprint · atualização a cada 60 segundos'],carousel:['Apresentação dos Painéis','alternância automática · Sustentação e Sprint'],capacity:['Capacity','capacidade e execução por sprint'],forecast:['Previsibilidade da sprint','demanda restante versus capacidade futura'],consumption:['Consumo de horas | Sprint e Suporte','Onde o esforço do time está sendo consumido'],release:['Release da sprint','Itens implementados, organizados automaticamente por Tipo'],settings:['Configurações','integração com Monday'],users:['Usuários','cadastro e permissões de acesso às telas'],'no-access':['Sem acesso','esta tela não está liberada para o seu usuário'],'control-tower':['Torre de controle','para onde a sprint está indo e quanto tempo resta para manobrar'],burndown:['Burndown','quanto falta implementar na sprint, dia a dia'],planning:['Sprint Planning','planning poker · estimativa em horas dos cards do Backlog do quadro Tarefas'],'daily-scrum':['Daily Scrum','Gerenciamento Ágil · alinhamento diário pessoa por pessoa'],'sprint-review':['Sprint Review','Gerenciamento Ágil · o que foi entregue e o que os interessados acharam'],'sprint-retrospective':['Sprint Retrospective','Gerenciamento Ágil · aprender com a sprint e acompanhar as ações'],okrs:['OKRs do time','Gerenciamento Ágil · se estamos atingindo os resultados-chave'],'scrum-indicators':['Indicadores Scrum','Gerenciamento Ágil · antes e depois das mudanças, no período escolhido']};
   const [t,s]=titles[page]||[page,''];
   document.getElementById('tb-title').textContent=t;
   document.getElementById('tb-sub').textContent=s;
@@ -1213,9 +1322,10 @@ function navigate(page,sp=null,{history:mode='push'}={}){
   if(tourButton){const has=Boolean(window.ScreenTours?.has(page));tourButton.hidden=!has;tourButton.title=has?`Tour guiado da tela ${t}`:'';tourButton.setAttribute('aria-label',tourButton.title||'Tour guiado desta tela');}
   dismissSidebar();
   if(page==='dashboard') renderDashboard();
-  else if(page==='sprint'&&SPRINTS.includes(sp)) renderSprint(sp);
+  else if(page==='sprint'){window.SprintList?.toggle(sp===null);if(sp!==null) renderSprint(sp);}
   else if(page==='epicos') renderEpicos();
   else if(page==='time'){if(!timeInited)initTime();renderTime();}
+  else if(page==='raw'&&RAW_IS_BOARD) window.Kanban?.enter();
   else if(page==='raw'){if(hint) rawState(isBoardTab()||isOverviewTab()?'tarefas':rawTab).sprint=String(hint);renderRaw();}
   else if(page==='bombeiro') window.Bombeiro?.enter(hint);
   else if(page==='sprint-panel') window.SprintPanel?.enter(hint);
@@ -1282,6 +1392,7 @@ function initSprintNav(){
   sprintSel.replaceChildren(...[...SPRINTS].reverse().map(s=>new Option(`Sprint ${s}`,String(s))));
   if(currentSprint!==null) sprintSel.value=String(currentSprint);
   // raw filters: as opções são refeitas a cada sincronização, mantendo o que estava selecionado.
+  if(RAW_IS_BOARD) return;
   const rsp=document.getElementById('rawSpSel');
   rsp.length=1;
   [...SPRINTS].reverse().forEach(s=>rsp.appendChild(new Option(`Sprint ${s}`,String(s))));
@@ -1317,8 +1428,21 @@ function renderMultiSelect(id,{label,all,search=false,selected,options}){
 document.addEventListener('click',e=>{document.querySelectorAll('details.msel[open]').forEach(d=>{if(!d.contains(e.target)) d.open=false;});});
 
 // ── DASHBOARD ─────────────────────────────────────────────────────────────────
+/** Limpa a visualização anterior quando a última task sai da consulta e a restaura quando os dados voltam. */
+function indicatorsEmptyState(page,empty){
+  const root=document.getElementById(`page-${page}`);
+  root.querySelector('[data-indicators-empty]').hidden=!empty;
+  root.querySelector('[data-indicators-content]').hidden=empty;
+  if(!empty) return false;
+  root.querySelectorAll('canvas').forEach(canvas=>{
+    charts[canvas.id]?.destroy();
+    delete charts[canvas.id];
+  });
+  root.querySelectorAll('.kpi-grid,#sprint-table-wrap').forEach(node=>node.replaceChildren());
+  return true;
+}
 function renderDashboard(){
-  if(!SPRINTS.length){document.getElementById('dash-kpis').innerHTML='<p class="empty-state">Nenhuma sprint carregada ainda. Configure a integração com o Monday em Configurações ou aguarde a atualização dos dados.</p>';return;}
+  if(indicatorsEmptyState('dashboard',!SPRINTS.length)) return;
   const all=DATA.filter(x=>x.Sprint&&!SprintRules.isRemoved(x.Status));
   // Os mesmos indicadores da tela Sprints, sobre os cards de todas as sprints, com descrição e lista de tasks.
   const m=metricsOf(DATA.filter(x=>x.Sprint));
@@ -1518,6 +1642,7 @@ function renderKpiGrid(grid,kpis,m,modalOptions){
   });
 }
 function renderSprint(sp){
+  if(indicatorsEmptyState('sprint',!SPRINTS.includes(sp))) return;
   const d=filtSp(sp);
   const m=spMetrics(sp);
   const prevSp=SPRINTS[SPRINTS.indexOf(sp)-1]||null;
@@ -1538,7 +1663,10 @@ function renderSprint(sp){
   mk('sPriority',{type:'doughnut',data:{labels:prE.map(x=>x[0]),datasets:[{data:prE.map(x=>x[1]),backgroundColor:prE.map(x=>prCol[x[0]]),borderWidth:2,borderColor:'#fff'}]},options:donutOpts()});
   const planCount=d.filter(x=>x.Planejada==='Planejada').length;
   const nplanCount=d.filter(x=>x.Planejada==='Não Planejado').length;
-  mk('sPlanned',{type:'doughnut',data:{labels:['Planejado','Não Planejado'],datasets:[{data:[planCount,nplanCount],backgroundColor:['#1d6ef5','#dc2626'],borderWidth:2,borderColor:'#fff'}]},options:donutOpts()});
+  // Cards sem a coluna preenchida entram como "Sem informação", para a soma bater com o total da sprint.
+  const unknownPlanCount=d.length-planCount-nplanCount;
+  const planE=[['Planejado',planCount,'#1d6ef5'],['Não Planejado',nplanCount,'#dc2626'],['Sem informação',unknownPlanCount,'#94a3b8']].filter((x,i)=>i<2||x[1]>0);
+  mk('sPlanned',{type:'doughnut',data:{labels:planE.map(x=>x[0]),datasets:[{data:planE.map(x=>x[1]),backgroundColor:planE.map(x=>x[2]),borderWidth:2,borderColor:'#fff'}]},options:donutOpts()});
   // Épicos
   const epicMap={};
   d.filter(x=>x.Epico).forEach(x=>{epicMap[x.Epico]=(epicMap[x.Epico]||0)+1;});
@@ -1869,8 +1997,8 @@ const RAW_VIEWS=['table','board','list'];
 const rawPref=key=>{try{return localStorage.getItem('yuv.tarefas.'+key);}catch{return null;}};
 const rawSavePref=(key,value)=>{try{localStorage.setItem('yuv.tarefas.'+key,value);}catch{}};
 const isSupportTask=x=>SprintRules.normalize(x.Tipo)==='suporte';
-const isBoardTab=(tab=rawTab)=>BOARD_TABS.includes(tab);
-const isOverviewTab=(tab=rawTab)=>tab==='visao360';
+const isBoardTab=(tab=rawTab)=>!RAW_IS_BOARD&&BOARD_TABS.includes(tab);
+const isOverviewTab=(tab=rawTab)=>!RAW_IS_BOARD&&tab==='visao360';
 let rawView=RAW_VIEWS.includes(rawPref('view'))?rawPref('view'):'table';
 let rawTab=RAW_TABS.includes(rawPref('tab'))?rawPref('tab'):'tarefas';
 const rawTabState={};
@@ -2020,6 +2148,7 @@ function chooseRawSprint(value){
 }
 /** Opções dos filtros a partir dos itens da aba atual, mantendo o que já estava marcado nela. */
 function buildRawFilters(){
+  if(RAW_IS_BOARD) return;
   const s=rawState(),rows=rawDataset(),board=isBoardTab(),overview=isOverviewTab();
   const has=field=>!board||RAW_BOARDS[rawTab].fields.includes(field);
   const uniq=field=>[...new Set(rows.map(x=>clean(x[field])).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
@@ -2093,6 +2222,7 @@ function rawBulkContext(board,boardData){
   };
 }
 function renderRaw(){
+  if(RAW_IS_BOARD) return;
   document.querySelectorAll('#raw-tabs [data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===rawTab)));
   const spSel=document.getElementById('rawSpSel');
   const active=defaultSprint();
@@ -2111,7 +2241,7 @@ function renderRaw(){
     return;
   }
   if(board&&!boardData.loaded){
-    showBoardMessage(BOARD_TITLES[rawTab],'Carregando os itens do Monday...');
+    showBoardMessage(BOARD_TITLES[rawTab],`Carregando os itens do ${dataSourceName()}...`);
     loadBoardTab(rawTab);
     return;
   }
@@ -2205,6 +2335,10 @@ window.addEventListener('popstate',()=>{
 <dialog class="kpi-modal" id="kpi-modal" aria-label="Tasks do indicador" onclick="if(event.target===this) this.close()"></dialog>
 <dialog class="kpi-modal task-modal" id="item-modal" aria-label="Detalhe do card"></dialog>
 <script src="{{ URL::versioned('monday-client.js') }}"></script>
+<script src="{{ URL::versioned('settings-source.js') }}"></script>
+<script src="{{ URL::versioned('final-sync.js') }}"></script>
+<script src="{{ URL::versioned('board-columns-admin.js') }}"></script>
+<script src="{{ URL::versioned('board-field-mappings.js') }}"></script>
 <script src="{{ URL::versioned('bombeiro.js') }}"></script>
 <script src="{{ URL::versioned('sprint-panel.js') }}"></script>
 <script src="{{ URL::versioned('panel-carousel.js') }}"></script>
@@ -2225,9 +2359,15 @@ window.addEventListener('popstate',()=>{
 <script src="{{ URL::versioned('scrum-indicators.js') }}"></script>
 <script src="{{ URL::versioned('users.js') }}"></script>
 <script src="{{ URL::versioned('attachments.js') }}"></script>
+<script src="{{ URL::versioned('board-columns.js') }}"></script>
+<script src="{{ URL::versioned('board-cells.js') }}"></script>
 <script src="{{ URL::versioned('item-detail.js') }}"></script>
+<script src="{{ URL::versioned('move-board.js') }}"></script>
 <script src="{{ URL::versioned('bulk-edit.js') }}"></script>
 <script src="{{ URL::versioned('task-views.js') }}"></script>
+<script src="{{ URL::versioned('kanban.js') }}"></script>
+<script src="{{ URL::versioned('sprint-list.js') }}"></script>
+<script src="{{ URL::versioned('board-automations.js') }}"></script>
 <script src="{{ URL::versioned('pipeline-export.js') }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.js.iife.js"></script>
 <script src="{{ URL::versioned('screen-tours.js') }}"></script>

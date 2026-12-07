@@ -3,6 +3,7 @@
 <link rel="stylesheet" href="../public/capacity.css"><link rel="stylesheet" href="../public/teams.css"><link rel="stylesheet" href="../public/kpi-table.css"><link rel="stylesheet" href="../public/planning.css"><link rel="stylesheet" href="../public/daily.css">
 <style>#test-result{position:fixed;left:0;bottom:0;max-height:40%;overflow:auto;z-index:100;background:white;font-size:10px;margin:0}</style>
 <main class="main"><div class="content" id="fixture"></div></main><pre id="test-result">RUNNING</pre>
+<script src="../public/avatars.js"></script>
 <script>
 var currentPage = 'daily-scrum';
 function canAccessScreen() { return false; }
@@ -107,6 +108,10 @@ const load = src => new Promise((resolve, reject) => { const script = document.c
     document.querySelector('[data-daily-card-action="1"]').click(); await tick();
     check('+ responsabilidade no card já preenche o card e a pessoa', document.getElementById('daily-new-item').value === '1' && document.getElementById('daily-new-responsible').value === '1');
     check('Com card escolhido, avisa que a responsabilidade será comentada no card como pendente', text('daily-new-hint').includes('comentada no card do Monday como pendente'));
+    window.dataSourceName = () => 'Metrics';
+    document.querySelector('[data-daily-card-action="1"]').click(); await tick();
+    check('Com a fonte no Metrics, a dica diz que a responsabilidade é comentada na task', text('daily-new-hint').includes('comentada na task como pendente') && !text('daily-new-hint').includes('Monday'));
+    delete window.dataSourceName;
     document.getElementById('daily-new-item').value = ''; document.getElementById('daily-new-responsible').value = '';
     document.body.focus(); document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true})); await tick();
     check('→ passa para a próxima pessoa; sem histórico, não calcula o tempo de impedimento', document.querySelectorAll('.daily-face')[1].classList.contains('selected') && counts() === '0,1,1,0,0' && text('daily-board').includes('sem histórico confiável'));

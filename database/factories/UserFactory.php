@@ -86,6 +86,18 @@ class UserFactory extends Factory
     }
 
     /**
+     * Permissões próprias nos quadros de tasks, no lugar do padrão do perfil.
+     *
+     * @param  array<string, list<string>>  $permissions  ações por quadro, ex.: ['funil' => ['view', 'create']]
+     */
+    public function withBoardPermissions(array $permissions): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'board_permissions' => $permissions,
+        ]);
+    }
+
+    /**
      * Acesso ao MCP: autoriza ferramentas de IA a consultar o Metrics com o login da pessoa.
      */
     public function mcpUser(): static

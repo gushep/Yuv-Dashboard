@@ -2,9 +2,12 @@
 
 namespace App\Mcp\Tools;
 
+use App\Mcp\Support\OwnTasks;
 use App\Models\MondayConnection;
 use App\Models\User;
+use App\Screen;
 use App\Services\MondayService;
+use App\TaskAction;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\JsonSchema\Types\Type;
 use Laravel\Mcp\Request;
@@ -15,7 +18,8 @@ use RuntimeException;
 /**
  * Ferramenta do MCP que lê as opções ou altera cards do Monday com as mesmas regras da tela Tarefas: só aparece e só
  * responde para quem tem a permissão "Atualizar cards" e a tela Tarefas. A escrita vai direto para o Monday, assinada
- * no log da aplicação com a pessoa conectada.
+ * no log da aplicação com a pessoa conectada. Com METRICS_TASKS_SOURCE=metrics, lê e grava nas tasks próprias do
+ * Metrics (runOwn), com a permissão do quadro pela TaskPolicy e o histórico assinado pela pessoa do token.
  */
 abstract class TaskTool extends Tool
 {
@@ -44,15 +48,33 @@ abstract class TaskTool extends Tool
      */
     abstract protected function run(Request $request, User $user, MondayConnection $connection): array;
 
+    /**
+     * Executa a ferramenta nas tasks próprias do Metrics.
+     *
+     * @return array<string, mixed>
+     */
+    abstract protected function runOwn(Request $request, User $user): array;
+
+    /**
+     * Ação de quadro que a ferramenta exige nas tasks próprias: ela aparece para quem pode fazê-la em algum quadro.
+     */
+    abstract protected function ownAction(): TaskAction;
+
     public function shouldRegister(Request $request): bool
     {
         $user = $request->user();
+        if (OwnTasks::enabled()) {
+            return $user instanceof User && $user->canAccessScreen(Screen::RawData) && OwnTasks::allowedSomewhere($user, $this->ownAction());
+        }
 
         return $user instanceof User && $user->canUpdateItems();
     }
 
     public function handle(Request $request): Response
     {
+        if (OwnTasks::enabled()) {
+            return $this->handleOwn($request);
+        }
         $user = $request->user();
         if (! $user instanceof User || ! $user->canUpdateItems()) {
             return Response::error('Alterar cards pelo MCP exige a permissão "Atualizar cards" e a tela Tarefas no Yuv Sprint Metrics.');
@@ -64,6 +86,19 @@ abstract class TaskTool extends Tool
 
         try {
             return Response::json($this->run($request, $user, $connection));
+        } catch (RuntimeException $exception) {
+            return Response::error($exception->getMessage());
+        }
+    }
+
+    private function handleOwn(Request $request): Response
+    {
+        if (! $this->shouldRegister($request)) {
+            return Response::error('Sua conta não tem essa permissão nas tasks do Metrics (tela Tarefas e a ação liberada em algum quadro).');
+        }
+
+        try {
+            return Response::json($this->runOwn($request, $request->user()));
         } catch (RuntimeException $exception) {
             return Response::error($exception->getMessage());
         }
@@ -82,6 +117,21 @@ abstract class TaskTool extends Tool
     protected function itemIdSchema(JsonSchema $schema): Type
     {
         return $schema->string()->description('Id do card no Monday (só números, como aparece no link do card).');
+    }
+
+    /**
+     * Argumentos que identificam o card: o id no Monday ou, nas tasks próprias, o código no Metrics ou o id no Monday.
+     *
+     * @return array<string, Type>
+     */
+    protected function identifierSchema(JsonSchema $schema, bool $required = true): array
+    {
+        if (OwnTasks::enabled()) {
+            return OwnTasks::identifierSchema($schema);
+        }
+        $itemId = $this->itemIdSchema($schema);
+
+        return ['item_id' => $required ? $itemId->required() : $itemId];
     }
 
     protected function fieldsSchema(JsonSchema $schema): Type

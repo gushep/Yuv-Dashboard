@@ -33,7 +33,7 @@
           <button type="button" class="tower-chip" data-origin="unplanned" aria-pressed="false">Não planejado</button>
           <button type="button" class="tower-chip" data-origin="support" aria-pressed="false">Suporte</button>
         </div>
-        <p class="tower-note">Escopo e cards concluídos no fim de cada dia útil, reconstituídos pelo histórico do Monday. As linhas tracejadas mostram a projeção até o fim da sprint.</p>
+        <p class="tower-note">Escopo e cards concluídos no fim de cada dia útil, reconstituídos pelo histórico do {{ config('metrics.tasks_source') === 'metrics' ? 'Metrics' : 'Monday' }}. As linhas tracejadas mostram a projeção até o fim da sprint.</p>
         <div class="tower-chart"><canvas id="tower-burnup-chart" aria-label="Burnup da sprint"></canvas></div>
         <p class="tower-note" id="tower-forecast"></p>
       </section>
@@ -55,7 +55,11 @@
     </div>
     <section class="tower-card tower-commitment">
       <h2>Compromisso da sprint</h2>
+      @if (config('metrics.tasks_source') === 'metrics')
+      <p class="tower-note">Somente visualização: o compromisso da sprint são as tasks marcadas como "Planejada" no Metrics. Para mudar o compromisso, ajuste o campo Planejada na task.</p>
+      @else
       <p class="tower-note">Somente visualização: o compromisso da sprint são os cards marcados como "Planejada" no Monday. Para mudar o compromisso, ajuste a coluna Planejada no Monday e atualize os dados.</p>
+      @endif
       <div class="tower-filters" role="search" aria-label="Filtrar cards da sprint">
         <label class="tower-search">Buscar<input type="search" id="tower-filter-q" placeholder="Nome do card"></label>
         <fieldset class="tower-situations"><legend>Situação <button type="button" id="tower-filter-open" class="tower-link-button">Em aberto</button></legend>

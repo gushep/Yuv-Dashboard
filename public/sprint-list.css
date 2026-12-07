@@ -1,0 +1,29 @@
+/* Lista da tela Sprints (public/sprint-list.js) e botão de voltar dos indicadores. */
+.sprint-list .sl-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.sl-muted { color: var(--muted); font-size: 12px; }
+.sl-error { color: #dc2626; font-size: 13px; margin: 0 0 10px; }
+.sl-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sl-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.sl-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.sl-row-current td { background: rgba(29, 110, 245, .06); }
+.sl-actions { text-align: right; white-space: nowrap; }
+.sl-btn { border: 1px solid var(--border); background: transparent; color: inherit; border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; margin-left: 4px; }
+.sl-btn:hover { border-color: #1d6ef5; }
+.sl-primary { background: #1d6ef5; border-color: #1d6ef5; color: #fff; }
+.sl-eye { font-size: 14px; padding: 3px 8px; }
+.sl-badge { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 600; }
+.sl-current { background: rgba(29, 110, 245, .14); color: #1d6ef5; }
+.sl-done { background: rgba(5, 150, 105, .14); color: #059669; }
+.sl-future { background: rgba(124, 58, 237, .14); color: #7c3aed; }
+.sl-open { background: rgba(217, 119, 6, .14); color: #d97706; }
+.sl-progress { display: inline-block; width: 80px; height: 6px; border-radius: 3px; background: rgba(148, 163, 184, .3); vertical-align: middle; overflow: hidden; }
+.sl-progress span { display: block; height: 100%; background: #059669; }
+.sl-form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; padding: 8px 0; font-size: 12px; }
+.sl-form label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
+.sl-form input[type=text], .sl-form input[type=number], .sl-form input[type=date] { border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 13px; background: transparent; color: inherit; }
+.sl-form .sl-check { flex-direction: row; align-items: center; }
+.sl-detail-bar { margin-bottom: 4px; }
+.sl-back { border: none; background: none; color: #1d6ef5; cursor: pointer; font-size: 13px; padding: 0; }
+@media (max-width: 720px) { .sl-table th:nth-child(2), .sl-table td:nth-child(2) { display: none; } }
+
+.sprint-list .tcard { overflow-x: auto; }

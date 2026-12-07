@@ -1,5 +1,7 @@
 /* Painel de consulta do Monday. A credencial permanece no servidor local. */
 window.Bombeiro = (() => {
+  /** "Metrics" com as tasks próprias como fonte, senão "Monday" (dataSourceName, em monday-client.js). */
+  const sourceName = () => typeof dataSourceName === 'function' ? dataSourceName() : 'Monday';
   const CYCLE_MS = 60_000;
   const ALARM_SECONDS = 8.13;
   const ALARM_URL = new URL('den-den-mushi-short.m4a', document.currentScript.src).href;
@@ -154,7 +156,7 @@ window.Bombeiro = (() => {
       if (!laneRows.length) {
         const empty = document.createElement('div');
         empty.className = 'fire-empty';
-        empty.textContent = state.lastSuccess ? 'Nenhuma demanda nesta coluna.' : 'Aguardando dados do Monday...';
+        empty.textContent = state.lastSuccess ? 'Nenhuma demanda nesta coluna.' : `Aguardando dados do ${sourceName()}...`;
         list.append(empty);
       } else {
         list.append(...laneRows.map(row => card(row, bucket)));
@@ -337,7 +339,7 @@ window.Bombeiro = (() => {
       showAlert(shown);
     } catch (error) {
       state.stale = true;
-      el('fire-error').textContent = `${state.lastSuccess ? 'Dados desatualizados. ' : 'Não foi possível carregar os dados. '}Falha na consulta ao Monday: ${error.message}. Nova tentativa no próximo ciclo de 60 segundos.`;
+      el('fire-error').textContent = `${state.lastSuccess ? 'Dados desatualizados. ' : 'Não foi possível carregar os dados. '}Falha na consulta ao ${sourceName()}: ${error.message}. Nova tentativa no próximo ciclo de 60 segundos.`;
       el('fire-error').hidden = false;
       render();
     } finally {

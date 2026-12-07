@@ -26,7 +26,7 @@ window.AccountMenu = (() => {
     const text = !change && notice.text ? `<div class="tb-notif-text">${escape(notice.text)}</div>` : '';
     const toggleLabel = notice.read ? 'Marcar como não lida' : 'Marcar como lida';
     return `<div class="tb-notif${notice.read ? '' : ' unread'}">
-      <a class="tb-notif-main" href="${escape(notice.openUrl)}" data-notice-open="${escape(notice.id)}" data-item-id="${escape(notice.itemId || '')}" data-read-url="${escape(notice.readUrl)}">
+      <a class="tb-notif-main" href="${escape(notice.openUrl)}" data-notice-open="${escape(notice.id)}" data-item-id="${escape(notice.itemId || '')}" data-task-id="${escape(notice.taskId || '')}" data-read-url="${escape(notice.readUrl)}">
         <span class="dot" aria-hidden="true"></span>
         <span class="tb-notif-body"><strong>${escape(notice.title)}</strong>${notice.subject ? `: <span class="tb-notif-subject">${escape(notice.subject)}</span>` : ''}
           ${change}${text}
@@ -43,13 +43,17 @@ window.AccountMenu = (() => {
 
   const post = url => fetch(url, {method: 'POST', headers: {Accept: 'application/json', 'X-CSRF-TOKEN': csrf()}});
 
-  /** Clique no aviso: marca como lido e abre o card no modal de tarefas do Metrics (cerimônias vão para a tela delas). */
+  /**
+   * Clique no aviso: marca como lido e abre no modal de tarefas do Metrics a task própria (taskId) ou o card do Monday
+   * (itemId). Cerimônias vão para a tela delas.
+   */
   async function openNotice(link, event) {
-    const itemId = link.dataset.itemId;
-    if (!itemId || !window.ItemDetail?.canOpen()) return;
+    const {itemId, taskId} = link.dataset;
+    if ((!itemId && !taskId) || !window.ItemDetail?.canOpen() || !document.getElementById('item-modal')) return;
     event.preventDefault();
     close();
-    window.ItemDetail.open(itemId);
+    if (taskId) window.ItemDetail.openTask(taskId);
+    else window.ItemDetail.open(itemId);
     await post(link.dataset.readUrl).catch(() => null);
     load();
   }

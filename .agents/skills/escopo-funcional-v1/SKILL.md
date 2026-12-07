@@ -1,6 +1,6 @@
 ---
 name: escopo-funcional-v1
-description: Gera o Escopo Funcional V1 (padrão de Consultoria Funcional YUV) de um card do Monday, com macroestimativa de horas e responsável sugerido pelo histórico do time, publica como atualização no próprio card e muda o status para "Ag. Validação". Use quando pedirem "escopo", "escopo funcional", "Escopo V1" ou "consultoria funcional" de um card/tarefa do Monday (normalmente do quadro Backlog).
+description: Gera o Escopo Funcional V1 (padrão de Consultoria Funcional YUV) de uma task do Metrics ou card do Monday, com macroestimativa de horas e responsável sugerido pelo histórico do time, publica como atualização no próprio card e muda o status para "Ag. Validação". Use quando pedirem "escopo", "escopo funcional", "Escopo V1" ou "consultoria funcional" de uma task do Metrics ou card do Monday (normalmente do quadro Backlog).
 ---
 
 # 🧩 YUV | Consultoria Funcional — Escopo V1
@@ -12,6 +12,14 @@ Arquivos desta skill:
 - `referencia-plataforma.md` — resumo do YUV Engineering Handbook (domínios, termos, telas, fluxos). Use para nomear telas, módulos e dependências com a linguagem da plataforma; **não** para inventar requisitos.
 - `metodo-consultoria.md` — o método de raciocínio funcional da consultoria YUV: etapas, regras, formas de escrita, precedência e **checklist final de qualidade**. Leia antes de escrever e passe o checklist antes de publicar.
 - `mcp.md` — estas instruções na versão usada pelo MCP do Yuv Sprint Metrics (prompt `escopo-funcional`), com as ferramentas do MCP e sem acesso ao código. Os outros três arquivos são os mesmos nos dois casos. Ao mudar uma regra aqui, ajuste também o `mcp.md`.
+
+## Fonte ativa durante a transição
+
+Confira `metrics.tasks_source` antes do levantamento. Com `metrics`, a tarefa, seus comentários, anexos, checklist, demanda de origem e histórico estão no banco do Metrics. Use o código local como `task_id`; `item_id` continua identificando o card legado do Monday. As ferramentas `monday-card`, `card-details`, `task-history` e `publish-scope` do MCP já respeitam essa fonte. Não use a API do Monday como alternativa quando os dados locais estiverem vazios.
+
+No modo Metrics, publique o escopo por `publish-scope` com `task_id`, usando as permissões por quadro da TaskPolicy. Essa operação grava o comentário próprio, move para o status de validação e preenche estimativa e responsável somente quando vazios. Não crie updates nem altere colunas no Monday nesse modo; qualquer espelho configurado é responsabilidade do sistema. Preserve os critérios de escrita, a revisão e as decisões do PO desta skill.
+
+As instruções de consulta à API, ids de quadros e execução no Monday abaixo aplicam-se somente quando `metrics.tasks_source` é `monday`. Na fonte Metrics, os dados equivalentes vêm das tasks e usuários próprios.
 
 ## 🔎 Levantamento das informações
 

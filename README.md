@@ -2,7 +2,7 @@
 
 # Yuv Sprint Metrics
 
-Plataforma interna de acompanhamento de métricas do time responsável pela evolução e sustentação da plataforma YUV. O dashboard transforma os dados dos cards da Monday em uma visão compartilhada de planejamento, execução, suporte e entregas por sprint.
+Plataforma interna de acompanhamento de métricas do time responsável pela evolução e sustentação da plataforma YUV. O dashboard transforma os dados das tasks em uma visão compartilhada de planejamento, execução, suporte e entregas por sprint. As tasks vêm da Monday ou, com `METRICS_TASKS_SOURCE=metrics`, ficam guardadas no próprio Metrics, que passa a ser a ferramenta única do time (veja [Metrics como ferramenta única](#metrics-como-ferramenta-única)).
 
 Seu propósito é ajudar o time a entender onde o esforço está sendo consumido, acompanhar demandas de suporte, comparar o planejamento com a execução e comunicar as mudanças implementadas. As telas também funcionam como painéis de acompanhamento e apresentação.
 
@@ -80,6 +80,47 @@ No canto superior direito ficam o **sininho** e o **menu da conta** (foto ou ini
 - **E-mail:** os e-mails saem na hora, sem fila, como `no-reply@yuv.com.br`, pela mesma conta do Microsoft 365 que a plataforma usa (recurso `smtp-office365` do catálogo). Em produção, `MAIL_*` vêm do `config.env` do Metrics no `yuv-apps`, e o usuário e a senha vêm dos segredos do `yuv-be` no Vault (`main-yuv-be-mail-user` e `main-yuv-be-mail-password`). Localmente, com `MAIL_MAILER=log`, eles vão para `storage/logs/laravel.log`.
 - **Envolvidos:** todo mundo que já interagiu com a task (`TaskInvolvement`). No Monday: os inscritos do card, quem criou, quem mudou qualquer coisa nele (log copiado), quem comentou e quem foi marcado num comentário. No Metrics: quem comentou por ele e quem é responsável, abriu ou fechou uma ação da Daily ou da Retro ligada ao card.
 - **Limitação:** o que é feito pelo Metrics no Monday (status, campos e comentários) fica registrado no Monday em nome do dono do token. Nos comentários, o autor real vem do rodapé "Enviado por… pelo Yuv Sprint Metrics". Nas mudanças de campo, o aviso mostra o dono do token como autor.
+
+## Metrics como ferramenta única
+
+O time de produto e desenvolvimento pode deixar a Monday: o Metrics guarda as próprias tasks dos três quadros, **Funil** (demandas), **Backlog** e **Tarefas** (`App\TaskBoard`), com sprints, épicos, comentários, anexos, checklist e o histórico de todos os campos. A chave `METRICS_TASKS_SOURCE` escolhe de onde as telas leem: `monday` (padrão, tudo como descrito em [Integração com a Monday](#integração-com-a-monday)) ou `metrics`. Com `metrics`, nenhuma tela, API ou ferramenta do MCP chama a Monday, e os indicadores, as cerimônias e os avisos passam a usar as tasks próprias, preservando o histórico importado.
+
+O que muda para quem usa (com a fonte `metrics`):
+
+- **Tarefas vira o quadro completo**, no estilo do quadro Tarefas da Monday: abas de **visualizações** (Tabela agrupada, Kanban e as antigas abas Roadmap, Backlog, Sprint atual e Suporte, agora visualizações compartilhadas), **filtros avançados**, agrupar por qualquer campo, ocultar e reordenar **colunas** (fixas e personalizadas, criadas e renomeadas na própria tabela), **etiquetas** com cores editáveis, **células editáveis** direto na tabela, coluna de **rastreamento de tempo** (iniciar/parar e lançamentos manuais), **automações** por quadro com construtor de regras ("quando X, faça Y", inclusive "quando a data chegar") e **mover entre quadros**, comparando as colunas de origem e destino, com mapeamentos salvos e movimento em massa. A antiga tela Quadros (`/quadros`) saiu do menu e os links antigos continuam abrindo em Tarefas. As visualizações salvas ficam em `task_saved_views`.
+- **Sprints abre numa lista** das sprints; o **👁** abre os indicadores da sprint, e quem tem permissão cria, edita, encerra (levando os cards não concluídos) e reabre sprints ali mesmo.
+- **Modal padrão** (`ItemDetail.openTask`, link direto `/tarefas?task=ID`; `/tarefas?item=ID` com o id antigo da Monday continua funcionando): todos os campos editáveis, **comentários** com menções, **anexos**, **checklist** e histórico de alterações.
+- **Fluxo Funil → Backlog → Sprint:** **Nova Demanda** entra no Funil; aprovar leva ao Backlog, recusar marca a demanda, e planejar põe na sprint. **Novo Ticket** grava no Metrics (Tarefas, sprint atual ou Backlog) com as mesmas regras de antes.
+- **Formulários públicos**, sem login: `/formularios/demanda`, `/formularios/suporte` e `/formularios/roadmap` (`App\PublicForm`, `PublicFormService`).
+- **Avisos:** sininho, e-mail, resumo diário e o canal do Bombeiro saem do histórico das tasks próprias (`OwnTaskNotifier`, `OwnTaskInvolvement`), com as mesmas preferências de notificação.
+- **Permissões por quadro e ação** (ver, criar, editar, mover, arquivar, excluir e comentar), no cadastro de usuários (`users.board_permissions`, `TaskPolicy`); a API devolve o que a pessoa pode fazer em cada task (`can`).
+- **MCP:** as ferramentas de cards leem e gravam nas tasks próprias, sem exigir a Monday.
+
+### Chaves de configuração
+
+| Chave | Padrão | Efeito |
+| --- | --- | --- |
+| `METRICS_TASKS_SOURCE` | `monday` | `monday` lê tudo da Monday; `metrics` usa as tasks próprias em todas as telas, APIs e no MCP. |
+| `METRICS_MIRROR_TO_MONDAY` | `false` | Espelha na Monday o que muda no Metrics (job `MirrorTaskToMonday` na fila, pendências em `task_mirror_changes`), para as outras áreas continuarem vendo os cards lá. |
+| `METRICS_PULL_FROM_MONDAY` | `false` | Convivência: a cada 15 minutos traz para o Metrics o que mudou na Monday (`metrics:pull-monday`), sem espelhar de volta. |
+
+Em produção, as chaves vão no `config.env` do Metrics no repositório `yuv-apps`, aplicado por um dev. Com o espelho ligado, recomenda-se um worker de fila (`php artisan queue:work`) além do web e do agendador; sem ele, o `metrics:mirror-retry` reenvia as pendências a cada 15 minutos.
+
+### Comandos
+
+| Comando | Para que serve |
+| --- | --- |
+| `php artisan metrics:import-monday [--board=funil\|backlog\|tarefas\|all] [--only=...] [--since=AAAA-MM-DD] [--dry-run]` | Importa da Monday (só leitura) as tasks dos três quadros com sprints, épicos, colunas, arquivados, comentários, anexos e histórico. Pode ser rodado de novo: atualiza o que já existe. |
+| `php artisan metrics:import-columns [--board=...] [--dry-run]` | Traz todas as colunas dos quadros da Monday e preenche os valores das colunas personalizadas nas tasks já importadas. |
+| `php artisan monday:sync-field-options` | Copia as opções dos campos (status, tipo, prioridade e demais etiquetas) dos quadros da Monday para `task_field_options`. |
+| `php artisan metrics:link-assignees [--dry-run]` | Leva aos responsáveis das tasks importadas as contas do Metrics vinculadas à Monday depois da importação, sem avisos nem espelho. |
+| `php artisan metrics:cutover-check [--tolerance=2] [--skip-comments]` | Confere a prontidão para o corte (chaves, migrations, opções dos campos, sprint atual, responsáveis, trabalho em segundo plano e contagens Metrics × Monday). Só lê; sai com código 1 se algum item falhar. |
+| `php artisan metrics:final-sync` | **Sincronização final** antes do corte: traz da Monday o que mudou desde a importação. Também roda pelo botão em **Configurações**. |
+| `php artisan metrics:mirror-retry [--failed]` | Reenvia à Monday as alterações pendentes do espelho (agendado a cada 15 minutos; só com `METRICS_MIRROR_TO_MONDAY` ligado). |
+| `php artisan metrics:pull-monday [--since=...]` | Convivência: traz o que mudou na Monday desde a última rodada (agendado a cada 15 minutos; só com `METRICS_PULL_FROM_MONDAY` ligado). |
+| `php artisan metrics:board-automations-daily` | Roda as automações com o gatilho "a data chegar" (agendado todo dia às 07h, horário de São Paulo). |
+
+O passo a passo do corte é: backup do banco, deploy com a fonte `monday`, `migrate`, sincronização final (botão ou comando), `metrics:link-assignees`, `metrics:cutover-check` sem falhas e, por fim, `METRICS_TASKS_SOURCE=metrics`. Para voltar, basta retornar a chave para `monday`: as tabelas próprias ficam guardadas.
 
 ## Integração com a Monday
 
@@ -207,11 +248,11 @@ A imagem é construída a partir do `Dockerfile`, sobre `serversideup/php` com n
 
 Para rodar em produção, a aplicação precisa de:
 
-- **Processos:** a mesma imagem em três papéis. O web, com o comando padrão da imagem. O agendador, com `php artisan schedule:work`, sempre um só, porque ele dispara o `monday:refresh` a cada 15 minutos. E as migrations, com `php artisan migrate --force`, antes de o web subir em cada versão nova.
+- **Processos:** a mesma imagem em três papéis. O web, com o comando padrão da imagem. O agendador, com `php artisan schedule:work`, sempre um só, porque ele dispara o `monday:refresh` a cada 15 minutos. E as migrations, com `php artisan migrate --force`, antes de o web subir em cada versão nova. Com `METRICS_MIRROR_TO_MONDAY` ligado, recomenda-se também um worker de fila (`php artisan queue:work`).
 - **Réplicas:** uma. A aplicação é de uso interno e o agendador não pode rodar duplicado.
-- **Estado:** todo no MySQL 8.4: usuários, sessões, cache, configuração da Monday e o histórico de atividades copiado. O histórico não se recupera da Monday depois de alguns meses, então o banco precisa de volume persistente e backup. O disco do container não guarda nada que precise sobreviver a um restart.
+- **Estado:** todo no MySQL 8.4: usuários, sessões, cache, configuração da Monday, o histórico de atividades copiado e, com a fonte `metrics`, as próprias tasks com comentários, anexos e histórico. O histórico não se recupera da Monday depois de alguns meses, então o banco precisa de volume persistente e backup. O disco do container não guarda nada que precise sobreviver a um restart.
 - **Segredos:** `APP_KEY` e `DB_PASSWORD`. A `APP_KEY` precisa ser a mesma do banco que se restaura: é com ela que o token da Monday foi cifrado.
-- **Configuração:** `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` com o endereço público em `https`, `LOG_CHANNEL=stderr`, `SESSION_SECURE_COOKIE=true` e as variáveis `DB_*`.
+- **Configuração:** `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` com o endereço público em `https`, `LOG_CHANNEL=stderr`, `SESSION_SECURE_COOKIE=true`, as variáveis `DB_*` e as chaves `METRICS_TASKS_SOURCE`, `METRICS_MIRROR_TO_MONDAY` e `METRICS_PULL_FROM_MONDAY`.
 - **Rede:** o TLS termina no proxy de entrada. A aplicação confia no `X-Forwarded-Proto` de qualquer origem, por isso o container não pode ser alcançado sem passar pelo proxy. A saída precisa alcançar `api.monday.com`.
 - **Saúde:** `GET /up` responde 200 quando a aplicação sobe.
 

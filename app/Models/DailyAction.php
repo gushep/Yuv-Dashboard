@@ -19,7 +19,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon $opened_at
  * @property Carbon|null $closed_at
  */
-#[Fillable(['daily_scrum_id', 'sprint', 'description', 'responsible_id', 'item_id', 'item_name', 'item_url', 'notice_status', 'notice_update_id', 'status', 'opened_by', 'opened_at', 'closed_at', 'closed_by', 'resolution', 'publish_status', 'monday_update_id'])]
+#[Fillable(['daily_scrum_id', 'sprint', 'description', 'responsible_id', 'task_id', 'item_id', 'item_name', 'item_url', 'notice_status', 'notice_update_id', 'status', 'opened_by', 'opened_at', 'closed_at', 'closed_by', 'resolution', 'publish_status', 'monday_update_id'])]
 #[ObservedBy(DailyActionObserver::class)]
 class DailyAction extends Model
 {
@@ -42,7 +42,7 @@ class DailyAction extends Model
      */
     protected function casts(): array
     {
-        return ['sprint' => 'integer', 'opened_at' => 'datetime', 'closed_at' => 'datetime'];
+        return ['sprint' => 'integer', 'task_id' => 'integer', 'opened_at' => 'datetime', 'closed_at' => 'datetime'];
     }
 
     /**

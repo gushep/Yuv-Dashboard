@@ -5,6 +5,8 @@
  * Só leitura: nada é gravado no app nem no Monday.
  */
 window.CeremonyMinutes = (() => {
+  /** "Metrics" com as tasks próprias como fonte, senão "Monday" (dataSourceName, em monday-client.js). */
+  const sourceName = () => typeof dataSourceName === 'function' ? dataSourceName() : 'Monday';
   const TIMEZONE = 'America/Sao_Paulo';
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const day = value => value ? new Date(String(value).length === 10 ? `${value}T12:00:00` : value).toLocaleDateString('pt-BR', {timeZone: TIMEZONE}) : '—';
@@ -35,7 +37,7 @@ window.CeremonyMinutes = (() => {
 
   /** Indicadores da sprint (os mesmos da Review e da etapa Dados da Retro), em tópicos. */
   function metricsHtml(metrics) {
-    if (!metrics) return '<p class="empty">Sem indicadores da sprint (dados do Monday não sincronizados).</p>';
+    if (!metrics) return `<p class="empty">Sem indicadores da sprint (dados do ${sourceName()} não sincronizados).</p>`;
     const items = [
       `<b>Entregas:</b> ${metrics.delivered} card(s) Implementado`,
       `<b>Do planejado:</b> ${metrics.plannedPct === null || metrics.plannedPct === undefined ? '—' : `${metrics.plannedPct}%`} (${metrics.plannedDone} de ${metrics.planned} planejados entregues)`,
@@ -454,7 +456,7 @@ window.CeremonyMinutes = (() => {
       <header><small>YUV Sprint Metrics · Ata de reunião · ${escape(minutes.ceremony)}</small><h1>${escape(minutes.title)}</h1></header>
       <dl class="meta">${minutes.meta.map(([label, value]) => `<div class="${label === 'Presentes' ? 'wide' : ''}"><dt>${escape(label)}</dt> <dd>${value}</dd></div>`).join('')}</dl>
       ${minutes.sections.map(section => `<section class="${section.person ? 'person' : ''}"><h2>${escape(section.title)}</h2>${section.html}</section>`).join('')}
-      <footer>Ata gerada em ${dateTime(new Date().toISOString())} pelo YUV Sprint Metrics, com os dados registrados na cerimônia e a base sincronizada do Monday.</footer>
+      <footer>Ata gerada em ${dateTime(new Date().toISOString())} pelo YUV Sprint Metrics, com os dados registrados na cerimônia e a base sincronizada do ${sourceName()}.</footer>
     </body></html>`;
   }
 

@@ -450,7 +450,9 @@ window.Daily = (() => {
     }).join('')}</div>`;
   }
 
-  const PUBLISH = {published: 'Publicado no Monday', failed: 'Falha ao publicar no Monday', pending: 'Publicação pendente', sending: 'Publicando...'};
+  /** Destino da publicação: o comentário vai para a task do Metrics ou para o card do Monday, conforme a fonte. */
+  const publishTarget = () => typeof dataSourceName === 'function' && dataSourceName() === 'Metrics' ? 'na task' : 'no Monday';
+  const PUBLISH = {get published() { return `Publicado ${publishTarget()}`; }, get failed() { return `Falha ao publicar ${publishTarget()}`; }, pending: 'Publicação pendente', sending: 'Publicando...'};
   const NOTICE = {published: '💬 Avisada no card', failed: 'Falha ao avisar no card', sending: 'Avisando no card...'};
   /** Responsabilidades que saíram da Daily, agrupadas por responsável. */
   function renderTodo(data, cards) {
@@ -502,7 +504,7 @@ window.Daily = (() => {
       </div>
       <div class="daily-action-buttons">
         ${action.status === 'pending' ? `<button type="button" class="pp-primary" data-daily-done="${action.id}" ${state.busy ? 'disabled' : ''}>Feito</button>` : `<button type="button" class="pp-ghost" data-daily-reopen="${action.id}" ${state.busy ? 'disabled' : ''}>Reabrir</button>`}
-        ${canRetry ? `<button type="button" class="pp-ghost" data-daily-publish="${action.id}" ${state.busy ? 'disabled' : ''}>Publicar no Monday</button>` : ''}
+        ${canRetry ? `<button type="button" class="pp-ghost" data-daily-publish="${action.id}" ${state.busy ? 'disabled' : ''}>Publicar ${publishTarget()}</button>` : ''}
         ${canNotice ? `<button type="button" class="pp-ghost" data-daily-notice="${action.id}" ${state.busy ? 'disabled' : ''} title="Comenta no card que esta responsabilidade está pendente">Avisar no card</button>` : ''}
       </div>
     </li>`;
@@ -522,7 +524,7 @@ window.Daily = (() => {
     el('daily-publish-box').hidden = !action.item;
     el('daily-publish').checked = Boolean(action.item && state.data.canPublish);
     el('daily-publish').disabled = !state.data.canPublish;
-    el('daily-preview').innerHTML = state.data.canPublish ? '' : '<p class="pp-muted">Publicar no Monday exige a permissão "Atualizar cards". A responsabilidade é concluída e registrada só no Sprint Metrics.</p>';
+    el('daily-preview').innerHTML = state.data.canPublish ? '' : (publishTarget() === 'na task' ? '<p class="pp-muted">Publicar na task exige a permissão de comentar no quadro Tarefas. A responsabilidade é concluída e registrada só no Sprint Metrics.</p>' : '<p class="pp-muted">Publicar no Monday exige a permissão "Atualizar cards". A responsabilidade é concluída e registrada só no Sprint Metrics.</p>');
     el('daily-done-dialog').showModal();
     el('daily-resolution').focus();
     schedulePreview();
@@ -550,7 +552,7 @@ window.Daily = (() => {
     if (!await act(`/actions/${state.doneAction.id}/complete`, {resolution, publish})) { el('daily-done-message').textContent = state.error; return; }
     el('daily-done-dialog').close();
     const saved = state.data.actions.find(item => item.id === state.doneAction.id);
-    if (publish && saved?.publishStatus === 'failed') alert('A responsabilidade foi concluída, mas o Monday recusou o comentário. Use "Publicar no Monday" para tentar de novo.');
+    if (publish && saved?.publishStatus === 'failed') alert(`A responsabilidade foi concluída, mas o comentário não foi publicado. Use "Publicar ${publishTarget()}" para tentar de novo.`);
   }
 
   /** Abre a criação de responsabilidade já ligada ao card e à pessoa (quando ela tem login no app). */
@@ -610,9 +612,10 @@ window.Daily = (() => {
   function renderNewHint() {
     const hint = el('daily-new-hint');
     if (!hint || !state.data) return;
+    const onTask = publishTarget() === 'na task';
     hint.textContent = !el('daily-new-item').value ? ''
-      : state.data.canPublish ? '💬 Ao adicionar, a responsabilidade é comentada no card do Monday como pendente; ao concluir, a resolução também vai para o card.'
-      : 'Sem a permissão "Atualizar cards", a responsabilidade fica registrada só no Sprint Metrics, sem comentário no card.';
+      : state.data.canPublish ? `💬 Ao adicionar, a responsabilidade é comentada ${onTask ? 'na task' : 'no card do Monday'} como pendente; ao concluir, a resolução também vai para ${onTask ? 'a task' : 'o card'}.`
+      : `Sem a permissão "Atualizar cards", a responsabilidade fica registrada só no Sprint Metrics, sem comentário ${onTask ? 'na task' : 'no card'}.`;
   }
 
   /** ← e → passam de pessoa durante a Daily (fora de campos de texto e de modais). */

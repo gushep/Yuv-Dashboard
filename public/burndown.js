@@ -1,5 +1,7 @@
 /* Burndown da sprint: painéis geral, suporte e demais cards contra a linha ideal, e SLA do suporte, calculados no back-end. */
 window.Burndown = (() => {
+  /** "Metrics" com as tasks próprias como fonte, senão "Monday" (dataSourceName, em monday-client.js). */
+  const sourceName = () => typeof dataSourceName === 'function' ? dataSourceName() : 'Monday';
   const el = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const COLORS = {remaining:'#1d6ef5', done:'#e1306c', scope:'#94a3b8', ideal:'#16a34a'};
@@ -40,7 +42,7 @@ window.Burndown = (() => {
     if (!state.active) return;
     const data = state.data;
     el('burndown-refresh').disabled = state.loading;
-    el('burndown-updated').textContent = state.loading ? 'Atualizando…' : data?.syncedAt ? `Dados do Monday de ${new Date(data.syncedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}` : '';
+    el('burndown-updated').textContent = state.loading ? 'Atualizando…' : data?.syncedAt ? `Dados do ${sourceName()} de ${new Date(data.syncedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}` : '';
     el('burndown-error').textContent = state.error; el('burndown-error').hidden = !state.error;
     el('burndown-sprint').replaceChildren(...(data?.sprints || []).map(value => new Option(`Sprint ${value}`, String(value))));
     if (data?.sprint) { el('burndown-sprint').value = String(data.sprint); window.rememberScreenSprint?.('burndown', data.sprint); }
@@ -56,7 +58,7 @@ window.Burndown = (() => {
     renderSla(data.sla);
     el('burndown-history').textContent = data.partialHistory
       ? `Atenção: o log de atividades copiado começa em ${data.historyStart ? new Date(data.historyStart).toLocaleDateString('pt-BR') : '—'}, depois do início desta sprint. Os dias anteriores usam o status atual dos cards e podem não refletir o que aconteceu.`
-      : `Log de atividades do Monday disponível desde ${new Date(data.historyStart).toLocaleDateString('pt-BR')}.`;
+      : `Histórico do ${sourceName()} disponível desde ${new Date(data.historyStart).toLocaleDateString('pt-BR')}.`;
   }
 
   /** Um painel por recorte (geral, suporte, demais): resumo do último dia, gráfico e distância da linha ideal. */

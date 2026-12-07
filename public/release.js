@@ -1,5 +1,7 @@
 /* O backend prepara o documento; a interface apenas apresenta os dados da release. */
 window.SprintRelease = (() => {
+  /** "Metrics" com as tasks próprias como fonte, senão "Monday" (dataSourceName, em monday-client.js). */
+  const sourceName = () => typeof dataSourceName === 'function' ? dataSourceName() : 'Monday';
   const el = id => document.getElementById(id);
   const state = {active:false, sprint:null, data:null, loading:false, error:'', request:0, expanded:new Set(), printing:false, printGroups:[], excluded:new Set()};
   /* Seleção para exportação: guardada só neste navegador, por sprint. Na tela todos os itens continuam visíveis. */
@@ -119,7 +121,7 @@ window.SprintRelease = (() => {
     el('release-warning').hidden = !visible || !data.commentsUnavailable;
     el('release-warning').textContent = visible ? `Comentários indisponíveis em ${data.commentsUnavailable} item(ns). Os títulos das entregas foram preservados.` : '';
     el('release-empty').hidden = state.loading || !visible || data.total!==0;
-    el('release-empty').textContent = state.sprint ? 'Esta sprint não possui itens com Status = Implementado.' : 'Nenhuma sprint disponível nos dados do Monday.';
+    el('release-empty').textContent = state.sprint ? 'Esta sprint não possui itens com Status = Implementado.' : `Nenhuma sprint disponível nos dados do ${sourceName()}.`;
     el('release-document').hidden = state.loading || !visible || !data.total;
     const groupOrder = type => { const index = ['melhoria','suporte','homologacao'].indexOf(normalize(type));return index < 0 ? 3 : index; };
     const groups = visible ? [...data.groups].sort((first,second) => groupOrder(first.type)-groupOrder(second.type)) : [];

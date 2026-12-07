@@ -2,14 +2,22 @@
 
 namespace App\Mcp\Tools;
 
+use App\Mcp\Support\OwnTasks;
 use App\Models\MondayConnection;
+use App\Models\Sprint;
+use App\Models\Task;
+use App\Models\TaskFieldOption;
 use App\Models\User;
 use App\Services\MondaySnapshotService;
 use App\Services\SupportTicketService;
+use App\Services\TaskService;
 use App\Support\SprintRules;
+use App\TaskAction;
+use App\TaskBoard;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\JsonSchema\Types\Type;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
@@ -20,6 +28,7 @@ use RuntimeException;
 /**
  * Cria um card no quadro de Tarefas com os campos informados; sem eles, entra na sprint ativa, em Backlog e como não
  * planejado. Como o Monday registra o dono do token como criador, um comentário no card identifica quem criou pelo MCP.
+ * Nas tasks próprias, cria a task no quadro pedido com a pessoa do token como autora (histórico "created").
  */
 #[Name('create-task')]
 #[Description('Cria um card no quadro de Tarefas do Monday com o nome e os campos informados (Status, Tipo, Prioridade, Sprint, Responsável, estimativa etc.). Sem informar, o card entra na sprint ativa, com Status Backlog e Planejada "Não Planejado"; campos enviados prevalecem. Antes, chame task-options para usar campos e opções válidos, mostre à pessoa o card que será criado e só crie depois que ela confirmar. Devolve o id e o link do card. Exige a permissão de atualizar cards.')]
@@ -27,6 +36,18 @@ use RuntimeException;
 #[IsDestructive(false)]
 class CreateTaskTool extends TaskTool
 {
+    public function description(): string
+    {
+        return OwnTasks::enabled()
+            ? 'Cria uma task no Metrics, no quadro informado (funil, backlog ou tarefas; padrão tarefas), com o nome e os campos (Status, Tipo, Prioridade, Sprints, Responsáveis, Tempo estimado, colunas personalizadas com a chave "custom:<chave>" etc.). Em Tarefas, sem informar, entra na sprint atual, com Status Backlog e Planejada "Não Planejado" (quando essas opções existem); campos enviados prevalecem. Antes, chame task-options com o quadro, mostre à pessoa a task que será criada e só crie depois que ela confirmar. Devolve o taskId e o link. Exige a permissão de criar tasks no quadro.'
+            : parent::description();
+    }
+
+    protected function ownAction(): TaskAction
+    {
+        return TaskAction::Create;
+    }
+
     protected function run(Request $request, User $user, MondayConnection $connection): array
     {
         $data = $request->validate([
@@ -49,6 +70,30 @@ class CreateTaskTool extends TaskTool
         return ['created' => true, 'quadro' => 'Tarefas', ...$created];
     }
 
+    protected function runOwn(Request $request, User $user): array
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:500'],
+            'board' => ['nullable', Rule::enum(TaskBoard::class)],
+            'fields' => ['nullable', 'array', 'max:40'],
+        ], [
+            'name.required' => 'Informe o nome da task.',
+            'name.max' => 'O nome deve ter no máximo 500 caracteres.',
+            'board.enum' => 'Informe o quadro: funil, backlog ou tarefas.',
+            'fields.array' => 'Informe os campos como um objeto {campo: valor}.',
+        ]);
+        $board = TaskBoard::from($data['board'] ?? TaskBoard::Tasks->value);
+        OwnTasks::authorize($user, 'create', [Task::class, $board]);
+        $fields = OwnTasks::fields($data['fields'] ?? []);
+        $defaults = array_diff_key($this->ownDefaults($board), $fields);
+        $service = app(TaskService::class);
+        $validated = $service->validate([...$defaults, ...$fields, 'name' => $data['name'], 'board' => $board->value]);
+        $task = $service->create($validated, $user);
+        Log::info('Task criada pelo MCP.', ['task' => $task->id, 'user' => $user->email]);
+
+        return ['created' => true, ...OwnTasks::summary($task), 'defaults' => array_map(fn (string $key): string => OwnTasks::FIELDS[$key][0], array_keys($defaults))];
+    }
+
     /**
      * Padrões do card quando os campos não vierem: a sprint ativa, Status Backlog e Planejada "Não Planejado" (as
      * colunas mapeadas nas Configurações), como o Novo Ticket.
@@ -68,10 +113,40 @@ class CreateTaskTool extends TaskTool
     }
 
     /**
+     * Padrões da task própria em Tarefas, como no Monday: a sprint atual, Status Backlog e Planejada "Não Planejado",
+     * cada um só quando existe (sprint aberta hoje, opção cadastrada no quadro ou campo sem opções).
+     *
+     * @return array<string, mixed>
+     */
+    private function ownDefaults(TaskBoard $board): array
+    {
+        if ($board !== TaskBoard::Tasks) {
+            return [];
+        }
+        $unplanned = collect(TaskFieldOption::labels('planned', $board))->pluck('label')
+            ->first(fn (string $label): bool => str_starts_with(SprintRules::normalize($label), 'nao planejad')) ?? SupportTicketService::UNPLANNED;
+        $sprint = Sprint::current();
+
+        return array_filter([
+            'status' => TaskFieldOption::allows('status', $board, SupportTicketService::STATUS) ? SupportTicketService::STATUS : null,
+            'sprints' => $sprint ? [$sprint->id] : null,
+            'planned' => TaskFieldOption::allows('planned', $board, $unplanned) ? $unplanned : null,
+        ], fn (mixed $value): bool => $value !== null);
+    }
+
+    /**
      * @return array<string, Type>
      */
     public function schema(JsonSchema $schema): array
     {
+        if (OwnTasks::enabled()) {
+            return [
+                'name' => $schema->string()->description('Nome da task.')->required(),
+                'board' => $schema->string()->enum(TaskBoard::values())->description('Quadro: funil, backlog ou tarefas (padrão tarefas).'),
+                'fields' => $this->fieldsSchema($schema),
+            ];
+        }
+
         return [
             'name' => $schema->string()->description('Nome do card.')->required(),
             'fields' => $this->fieldsSchema($schema),

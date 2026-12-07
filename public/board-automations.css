@@ -1,0 +1,60 @@
+/* Painel de automações dos quadros (public/board-automations.js): gaveta à direita com a lista das regras e o
+   construtor em frases. Reaproveita os botões da tela Quadros (.kb-btn) e as cores do tema. */
+body.ba-open{overflow:hidden}
+.ba-overlay{position:fixed;inset:0;z-index:1200;background:rgba(15,23,42,.45);display:flex;justify-content:flex-end}
+.ba-overlay[hidden]{display:none}
+.ba-panel{width:min(760px,100%);height:100%;background:var(--card);border-left:1px solid var(--border);display:flex;flex-direction:column;box-shadow:-8px 0 24px rgba(15,23,42,.18)}
+.ba-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid var(--border)}
+.ba-head h2{margin:0;font-size:16px;color:var(--text)}
+.ba-sub{margin:4px 0 0;font-size:12px;color:var(--muted)}
+.ba-close{border:0;background:none;font-size:22px;line-height:1;color:var(--muted);cursor:pointer;padding:2px 6px}
+.ba-close:hover{color:var(--text)}
+.ba-body{flex:1;overflow:auto;padding:14px 18px 24px}
+.ba-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.ba-count{font-size:12px;font-weight:600;color:var(--text2)}
+.ba-muted{font-size:11.5px;color:var(--muted)}
+.ba-empty{padding:24px;text-align:center;font-size:13px;color:var(--muted)}
+.ba-error{margin:8px 0;padding:9px 12px;border:1px solid var(--red-bd);border-radius:8px;background:var(--red-bg);color:var(--red);font-size:12px}
+.ba-error[hidden]{display:none}
+.ba-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ba-item{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg)}
+.ba-off .ba-info{opacity:.6}
+.ba-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.ba-name{font-size:13px;color:var(--text)}
+.ba-sentence{margin:0;font-size:12.5px;color:var(--text2);line-height:1.45}
+.ba-meta{font-size:11px;color:var(--muted)}
+.ba-last-error{font-size:11.5px;color:var(--red)}
+.ba-item-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.ba-switch{position:relative;display:inline-block;width:34px;height:20px;flex:none;margin-top:2px}
+.ba-switch input{opacity:0;width:0;height:0}
+.ba-slider{position:absolute;inset:0;border-radius:20px;background:var(--border);transition:background .15s;cursor:pointer}
+.ba-slider::before{content:"";position:absolute;width:14px;height:14px;left:3px;top:3px;border-radius:50%;background:#fff;transition:transform .15s}
+.ba-switch input:checked+.ba-slider{background:var(--blue)}
+.ba-switch input:checked+.ba-slider::before{transform:translateX(14px)}
+.ba-switch input:disabled+.ba-slider{cursor:default;opacity:.6}
+.ba-switch input:focus-visible+.ba-slider{outline:2px solid var(--blue);outline-offset:2px}
+.ba-builder{display:flex;flex-direction:column;gap:8px}
+.ba-builder-title{margin:0 0 4px;font-size:14px;color:var(--text)}
+.ba-label,.ba-section{font-size:11.5px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.03em;margin-top:6px}
+.ba-rows{display:flex;flex-direction:column;gap:8px}
+.ba-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px;border:1px solid var(--blue-bg2);border-radius:10px;background:var(--blue-bg)}
+.ba-word{font-size:12.5px;font-weight:700;color:var(--blue)}
+.ba-select,.ba-input{font:inherit;font-size:12.5px;background:var(--card);border:1px solid var(--border);border-radius:7px;padding:5px 8px;color:var(--text);outline:none;max-width:100%}
+.ba-select:focus,.ba-input:focus{border-color:var(--blue)}
+.ba-name-input{width:100%}
+.ba-textarea{flex:1 1 100%;min-height:70px;resize:vertical}
+.ba-date{display:inline-flex;gap:6px}
+.ba-date input[hidden]{display:none}
+.ba-chips{display:flex;flex-wrap:wrap;gap:4px;flex:1 1 100%}
+.ba-chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:3px 8px;border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--text2);cursor:pointer}
+.ba-chip:has(input:checked){border-color:var(--blue);color:var(--blue);font-weight:600}
+.ba-check{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text2)}
+.ba-remove{margin-left:auto;border:0;background:none;color:var(--muted);font-size:18px;cursor:pointer;padding:0 4px}
+.ba-remove:hover{color:var(--red)}
+.ba-add{align-self:flex-start}
+.ba-form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+@media(max-width:640px){
+  .ba-item{flex-wrap:wrap}
+  .ba-item-actions{width:100%;justify-content:flex-start}
+  .ba-body{padding:12px 12px 20px}
+}

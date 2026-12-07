@@ -9,7 +9,8 @@ use RuntimeException;
 
 /**
  * Snapshot dos cards do Monday (e dos quadros das abas Roadmap e Backlog) compartilhado pelo dashboard, pela Torre de
- * controle e pelo comando agendado. As telas leem o último snapshot salvo sem esperar o Monday; quando ele está vencido,
+ * controle e pelo comando agendado. Com fonte Metrics, as leituras vêm diretamente das tasks próprias.
+ * Com fonte Monday, as telas leem o último snapshot salvo sem esperar o serviço; quando ele está vencido,
  * a atualização roda depois da resposta. Uma trava garante uma busca por vez no Monday, por mais telas abertas que haja.
  */
 class MondaySnapshotService
@@ -44,6 +45,12 @@ class MondaySnapshotService
      */
     public function current(MondayConnection $connection, int $ttlSeconds, bool $force = false): array
     {
+        if (TaskSnapshotService::enabled()) {
+            $this->fetchedFresh = $this->stale = false;
+
+            return app(TaskSnapshotService::class)->snapshot();
+        }
+
         $this->ensureConfigured($connection);
         $this->fetchedFresh = false;
         $this->stale = false;
@@ -64,6 +71,12 @@ class MondaySnapshotService
      */
     public function latest(MondayConnection $connection, int $ttlSeconds): array
     {
+        if (TaskSnapshotService::enabled()) {
+            $this->fetchedFresh = $this->stale = false;
+
+            return app(TaskSnapshotService::class)->snapshot();
+        }
+
         $this->ensureConfigured($connection);
         $this->fetchedFresh = false;
         [$cached, $this->stale] = $this->cached(self::CACHE_KEY, $ttlSeconds);
@@ -83,6 +96,12 @@ class MondaySnapshotService
      */
     public function refreshInBackground(MondayConnection $connection, int $ttlSeconds): ?array
     {
+        if (TaskSnapshotService::enabled()) {
+            $this->fetchedFresh = $this->stale = false;
+
+            return null;
+        }
+
         $this->fetchedFresh = false;
 
         return $this->fetchIfStale(self::CACHE_KEY, $ttlSeconds, $this->snapshotLoader($connection));
@@ -96,6 +115,12 @@ class MondaySnapshotService
      */
     public function boardTab(MondayConnection $connection, string $tab, int $ttlSeconds, bool $force = false): array
     {
+        if (TaskSnapshotService::enabled()) {
+            $this->fetchedFresh = $this->stale = false;
+
+            return app(TaskSnapshotService::class)->boardTab($tab);
+        }
+
         $this->stale = false;
         $boardId = (string) $connection->{self::BOARD_TABS[$tab]};
         if ($boardId === '') {
@@ -116,6 +141,10 @@ class MondaySnapshotService
      */
     public function refreshBoardTabInBackground(MondayConnection $connection, string $tab, int $ttlSeconds): void
     {
+        if (TaskSnapshotService::enabled()) {
+            return;
+        }
+
         $boardId = (string) $connection->{self::BOARD_TABS[$tab]};
         if ($boardId !== '') {
             $this->fetchIfStale(self::BOARD_TAB_CACHE.$tab, $ttlSeconds, $this->boardTabLoader($connection, $boardId), $boardId);
@@ -141,6 +170,10 @@ class MondaySnapshotService
      */
     public function withFrozenSprints(array $snapshot, MondayConnection $connection): array
     {
+        if (($snapshot['source'] ?? '') === 'metrics') {
+            return [...$snapshot, 'rows' => SprintTimeline::fromDatabase($snapshot, $connection)->frozenRows()];
+        }
+
         return Cache::remember('monday-sync-frozen-'.sha1((string) $snapshot['syncedAt']), 3600,
             fn (): array => [...$snapshot, 'rows' => SprintTimeline::fromDatabase($snapshot, $connection)->frozenRows()]);
     }

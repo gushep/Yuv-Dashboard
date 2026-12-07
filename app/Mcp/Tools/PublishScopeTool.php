@@ -3,10 +3,17 @@
 namespace App\Mcp\Tools;
 
 use App\Mcp\Support\ConsultingBoards;
+use App\Mcp\Support\OwnTasks;
 use App\Mcp\Support\ScopeMarkdown;
 use App\Models\MondayConnection;
+use App\Models\Task;
+use App\Models\TaskComment;
+use App\Models\TaskFieldOption;
 use App\Models\User;
+use App\Screen;
 use App\Services\MondayService;
+use App\Services\TaskCommentService;
+use App\Services\TaskService;
 use App\Support\SprintRules;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\JsonSchema\Types\Type;
@@ -38,8 +45,18 @@ class PublishScopeTool extends Tool
 
     public function __construct(private MondayService $monday) {}
 
+    public function description(): string
+    {
+        return OwnTasks::enabled()
+            ? 'Publica na task do Metrics (Funil, Backlog ou Tarefas) o Escopo Funcional V1 revisado pelo usuário. Use SOMENTE quando o usuário pedir explicitamente a publicação. Identifique a task por task_id (ou item_id do Monday). Cria o comentário (ou substitui o Escopo V1 que você já publicou na task), muda o status para o de validação do quadro e preenche tempo estimado e responsável apenas se estiverem vazios; tudo fica no histórico da task. Exige permissão de comentar e editar no quadro.'
+            : parent::description();
+    }
+
     public function handle(Request $request): Response
     {
+        if (OwnTasks::enabled()) {
+            return $this->handleOwn($request);
+        }
         /** @var User $user */
         $user = $request->user();
         if (! $user instanceof User || ! $user->canUpdateItems()) {
@@ -118,10 +135,131 @@ class PublishScopeTool extends Tool
     }
 
     /**
+     * Publicação na task própria: comentário do escopo pela pessoa do token, status de validação do quadro e tempo
+     * estimado/responsável só onde estiverem vazios, numa única edição (histórico assinado pela pessoa).
+     */
+    private function handleOwn(Request $request): Response
+    {
+        $user = $request->user();
+        if (! $user instanceof User || ! $user->canAccessScreen(Screen::RawData)) {
+            return Response::error('Publicar escopos exige a tela Tarefas no Yuv Sprint Metrics.');
+        }
+        $data = $request->validate([
+            ...OwnTasks::identifierRules(),
+            'board' => ['nullable', 'in:'.implode(',', ConsultingBoards::KEYS)],
+            'scope' => ['required', 'string', 'max:60000'],
+            'hours' => ['nullable', 'numeric', 'between:0,1000'],
+            'responsible' => ['nullable', 'string', 'max:150'],
+            'replace_existing' => ['sometimes', 'boolean'],
+        ], [...OwnTasks::identifierMessages(), 'scope.required' => 'Informe o escopo em Markdown.']);
+
+        try {
+            $task = OwnTasks::find($data, $user, 'comment');
+            OwnTasks::authorize($user, 'update', $task);
+        } catch (RuntimeException $exception) {
+            return Response::error($exception->getMessage());
+        }
+        $lock = Cache::lock('mcp:publish-scope:task:'.$task->id, 120);
+        if (! $lock->get()) {
+            return Response::error('Esta task já está sendo publicada. Aguarde a conclusão antes de tentar novamente.');
+        }
+        try {
+            return $this->publishOwn($user, $task, $data);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function publishOwn(User $user, Task $task, array $data): Response
+    {
+        $comments = app(TaskCommentService::class);
+        $existing = $task->comments()->get()->first(fn (TaskComment $comment): bool => (bool) preg_match(self::SCOPE_PATTERN, (string) $comment->body));
+        if ($existing !== null && ! ($data['replace_existing'] ?? false)) {
+            return Response::error('A task já tem um Escopo Funcional V1. Para corrigir, revise com o usuário e informe replace_existing=true.');
+        }
+        if ($existing !== null && ! $comments->canEdit($existing, $user)) {
+            return Response::error("O Escopo Funcional V1 da task foi publicado por {$existing->authorName()}; só quem publicou pode substituí-lo.");
+        }
+        $validation = (new ConsultingBoards(MondayConnection::current()))->config($task->board->value)['validationLabel'];
+        $body = "Escopo Funcional V1\n\n".trim($data['scope']);
+        $comment = $existing !== null ? $comments->update($existing, $user, $body) : $comments->create($task, $user, $body);
+        $result = [
+            ...OwnTasks::summary($task),
+            'quadro' => $task->board->label(),
+            'comentario' => ['acao' => $existing !== null ? 'substituido' : 'criado', 'commentId' => $comment->id],
+        ];
+
+        $changes = [];
+        if (TaskFieldOption::allows('status', $task->board, $validation)) {
+            $changes['status'] = $validation;
+            $result['status'] = "alterado para {$validation}";
+        } else {
+            $result['status'] = "não alterado: o status {$validation} não existe no quadro {$task->board->label()}";
+        }
+        $result['estimativa'] = match (true) {
+            $task->estimate_hours !== null => 'mantida ('.(float) $task->estimate_hours.'h, já preenchida)',
+            ! isset($data['hours']) => 'não informada',
+            default => 'preenchida ('.(float) $data['hours'].'h)',
+        };
+        if ($task->estimate_hours === null && isset($data['hours'])) {
+            $changes['estimate_hours'] = (float) $data['hours'];
+        }
+        $result['responsavel'] = $this->ownResponsible($task, $data['responsible'] ?? null, $changes);
+        if ($changes !== []) {
+            $service = app(TaskService::class);
+            $service->update($task, $service->validate($changes, $task), $user);
+        }
+        $result['completo'] = ! array_any([$result['status'], $result['estimativa'], $result['responsavel']], fn (string $step): bool => str_starts_with($step, 'não alterado:') || str_starts_with($step, 'não preenchido:'));
+        if (! $result['completo']) {
+            $result['aviso'] = 'O comentário foi publicado, mas há etapas pendentes. Confira o resultado de cada etapa.';
+        }
+        Log::info('Escopo publicado pelo MCP', ['user_id' => $user->id, 'task_id' => $task->id, 'result' => $result]);
+
+        return Response::json($result);
+    }
+
+    /**
+     * Responsável sugerido: só quando a task não tem nenhum, pela pessoa do Metrics com o mesmo nome.
+     *
+     * @param  array<string, mixed>  $changes
+     */
+    private function ownResponsible(Task $task, ?string $name, array &$changes): string
+    {
+        $current = $task->assignees()->pluck('name')->implode(', ');
+        if ($current !== '') {
+            return "mantido ({$current}, já preenchido)";
+        }
+        if ($name === null || trim($name) === '') {
+            return 'não informado';
+        }
+        $target = SprintRules::normalize($name);
+        $person = User::query()->get(['id', 'name'])->first(fn (User $user): bool => SprintRules::normalize($user->name) === $target);
+        if ($person === null) {
+            return "não preenchido: {$name} não foi encontrado entre as pessoas do Metrics";
+        }
+        $changes['assignees'] = [$person->id];
+
+        return "preenchido ({$person->name})";
+    }
+
+    /**
      * @return array<string, Type>
      */
     public function schema(JsonSchema $schema): array
     {
+        if (OwnTasks::enabled()) {
+            return [
+                ...OwnTasks::identifierSchema($schema),
+                'scope' => $schema->string()->description('O Escopo Funcional V1 completo, em Markdown, já revisado pelo usuário.')->required(),
+                'hours' => $schema->number()->description('Tempo estimado em horas (preenchido só se estiver vazio).'),
+                'responsible' => $schema->string()->description('Nome do responsável sugerido (preenchido só se a task não tiver responsável).'),
+                'replace_existing' => $schema->boolean()->description('Use true apenas para corrigir um Escopo V1 existente, depois da revisão do usuário. Sem ele, uma segunda publicação é recusada.'),
+            ];
+        }
+
         return [
             'item_id' => $schema->string()->description('Id do card no Monday.')->required(),
             'board' => $schema->string()->enum(ConsultingBoards::KEYS)->description('Quadro do card: backlog, tarefas ou funil.')->required(),

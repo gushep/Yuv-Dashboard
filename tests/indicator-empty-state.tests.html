@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><title>Indicadores vazios · testes</title>
+<pre id="test-result">RUNNING</pre>
+<div id="fixture"></div>
+<script>
+(async () => {
+  const checks=[];
+  const check=(name,condition)=>{checks.push(`${condition?'PASS':'FAIL'} ${name}`);if(!condition)throw new Error(name);};
+  try {
+    const source=await (await fetch('../resources/views/dashboard.blade.php')).text();
+    const markup=new DOMParser().parseFromString(source,'text/html');
+    const fixture=document.getElementById('fixture');
+    ['page-dashboard','page-sprint'].forEach(id=>fixture.append(markup.getElementById(id).cloneNode(true)));
+    ['tb-title','tb-sub','tb-right'].forEach(id=>{const node=document.createElement('div');node.id=id;fixture.append(node);});
+    const functionSource=name=>{
+      const start=source.indexOf(`function ${name}(`);
+      if(start<0)throw new Error(`Função ausente: ${name}`);
+      const end=source.indexOf('\n}',start);
+      if(end<0)throw new Error(`Função incompleta: ${name}`);
+      return source.slice(start,end+2);
+    };
+    const app=new Function(`
+      const DATA=[],SPRINTS=[],charts={};let currentPage='dashboard',currentSprint=null;
+      const ALLOWED_SCREENS=['dashboard','sprint'],PAL=[],FONT={};
+      const SprintRules={isRemoved:()=>false,isExcludedPerson:()=>false,isDone:()=>false};
+      const canAccessScreen=()=>true,setActiveNav=()=>{},dismissSidebar=()=>{};
+      const defaultSprint=()=>SPRINTS.at(-1)??null,sprintRangeLabel=()=>SPRINTS.join('–');
+      const filtSp=sp=>DATA.filter(row=>row.Sprint===sp);
+      const metricsOf=rows=>({tot:rows.length}),spMetrics=sp=>metricsOf(filtSp(sp));
+      const sprintKpis=()=>[{}];
+      const renderKpiGrid=(node,kpis,metrics)=>{node.textContent='Total de Itens: '+metrics.tot;};
+      const renderVolumeHours=()=>{};
+      const renderSprintTable=rows=>{document.getElementById('sprint-table-wrap').textContent='Tasks: '+rows.length;};
+      const devPeople=row=>[row.Responsavel],bOpts=()=>({scales:{x:{},y:{}}}),donutOpts=()=>({}),hbarOpts=()=>({});
+      class Chart {
+        constructor(context,config){this.config=config;this.destroyed=false;}
+        destroy(){this.destroyed=true;}
+      }
+      ${['mk','indicatorsEmptyState','renderDashboard','renderSprint','navigate'].map(functionSource).join('\n')}
+      return {charts,renderDashboard,renderSprint,navigate,setRows(rows){
+        DATA.splice(0,DATA.length,...rows);SPRINTS.splice(0,SPRINTS.length,...new Set(rows.map(row=>row.Sprint)));
+      }};
+    `)();
+    const task={Id:'1',Nome:'Tarefa atual',Sprint:42,Status:'Em andamento',Tipo:'Melhoria',Prioridade:'Alta',Planejada:'Planejada',Epico:'Checkout',Responsavel:'Ana'};
+    app.setRows([task]);
+    app.renderDashboard();
+    const dashboardChart=app.charts.cConclusion;
+    app.charts.unrelated={destroyed:false,destroy(){this.destroyed=true;}};
+    check('Dashboard desenha dados antes do esvaziamento',document.getElementById('dash-kpis').textContent.includes('1') && !!dashboardChart);
+
+    app.setRows([]);app.renderDashboard();
+    const dashboard=document.getElementById('page-dashboard');
+    check('Dashboard vazio esconde toda a área de números e gráficos',dashboard.querySelector('[data-indicators-content]').hidden && !dashboard.querySelector('[data-indicators-empty]').hidden);
+    check('Dashboard vazio destrói gráficos e apaga KPIs anteriores',dashboardChart.destroyed && !app.charts.cConclusion && !document.getElementById('dash-kpis').childNodes.length);
+    check('Limpar Dashboard preserva gráficos das outras telas',!app.charts.unrelated.destroyed);
+
+    app.setRows([task]);app.renderDashboard();
+    check('Dashboard volta a desenhar quando chegam novas tasks',!dashboard.querySelector('[data-indicators-content]').hidden && dashboard.querySelector('[data-indicators-empty]').hidden && app.charts.cConclusion!==dashboardChart && document.getElementById('dash-kpis').textContent.includes('1'));
+
+    app.navigate('sprint',42,{history:'none'});
+    const sprint=document.getElementById('page-sprint'),sprintChart=app.charts.sStatus;
+    check('Sprint desenha tarefas antes do esvaziamento',document.getElementById('sprint-table-wrap').textContent==='Tasks: 1' && !!sprintChart);
+    app.setRows([]);app.navigate('sprint',42,{history:'none'});
+    check('Navegar na sprint esvaziada mostra estado vazio em vez dos dados anteriores',sprint.querySelector('[data-indicators-content]').hidden && !sprint.querySelector('[data-indicators-empty]').hidden);
+    check('Sprint vazia destrói gráficos e limpa KPIs e tabela anteriores',sprintChart.destroyed && !app.charts.sStatus && !document.getElementById('sprint-kpis').childNodes.length && !document.getElementById('sprint-table-wrap').childNodes.length);
+    check('Limpar Sprint preserva gráficos do Dashboard',!app.charts.cConclusion.destroyed);
+    app.setRows([{...task,Sprint:43}]);app.navigate('sprint',42,{history:'none'});
+    check('Sprint se recupera e abre uma seleção válida quando os dados voltam',!sprint.querySelector('[data-indicators-content]').hidden && sprint.querySelector('[data-indicators-empty]').hidden && document.getElementById('sprint-kpis').textContent.includes('1') && app.charts.sStatus!==sprintChart);
+    document.getElementById('test-result').textContent=checks.join('\n')+'\nALL PASSED';
+  } catch(error) {
+    document.getElementById('test-result').textContent=checks.join('\n')+'\nFAIL '+error.message;
+  }
+})();
+</script>
+</html>

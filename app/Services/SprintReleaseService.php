@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\ReleaseSummary;
+use App\Models\TaskComment;
 use Illuminate\Support\Facades\Cache;
 
 class SprintReleaseService
@@ -18,7 +19,8 @@ class SprintReleaseService
     public function build(array $snapshot, ?int $sprint, string $token, string $boardId): array
     {
         ['sprint' => $sprint, 'sprints' => $sprints, 'items' => $items, 'comments' => $comments] = $this->load($snapshot, $sprint, $token, $boardId);
-        $stored = ReleaseSummary::query()->whereIn('item_id', array_map('strval', array_keys($items)))->get()->keyBy('item_id');
+        $metrics = ($snapshot['source'] ?? '') === 'metrics';
+        $stored = $metrics ? collect() : ReleaseSummary::query()->whereIn('item_id', array_map('strval', array_keys($items)))->get()->keyBy('item_id');
         $groups = [];
         $unavailable = $withoutDescription = $stale = 0;
         foreach ($items as $id => $row) {
@@ -26,7 +28,7 @@ class SprintReleaseService
             $unavailable += (int) (! $source['available'] && ! $this->hasMondayDescription($row));
             $type = trim((string) ($row['Tipo'] ?? ''));
             $type = $type !== '' ? $type : 'Sem tipo';
-            [$description, $origin, $isStale] = $this->describe($row, $source, $stored->get((string) $id));
+            [$description, $origin, $isStale] = $this->describe($row, $source, $stored->get((string) $id), $metrics);
             $withoutDescription += (int) ($description === null);
             $stale += (int) $isStale;
             $groups[$type] ??= ['type' => $type, 'items' => []];
@@ -34,7 +36,7 @@ class SprintReleaseService
                 'id' => (string) $id, 'title' => $row['Nome'], 'description' => $description,
                 'descriptionSource' => $origin, 'descriptionStale' => $isStale,
                 'module' => filled($row['Modulo'] ?? null) ? trim($row['Modulo']) : null,
-                'url' => $this->safeUrl((string) ($row['Url'] ?? '')),
+                'url' => $metrics ? $this->taskUrl($row) : $this->safeUrl((string) ($row['Url'] ?? '')),
             ];
         }
         foreach ($groups as &$group) {
@@ -48,7 +50,7 @@ class SprintReleaseService
             'sprint' => $sprint, 'sprints' => $sprints, 'dates' => collect($snapshot['sprints'] ?? [])->firstWhere('number', $sprint),
             'total' => count($items), 'groups' => array_values($groups), 'syncedAt' => $snapshot['syncedAt'],
             'commentsUnavailable' => $unavailable, 'withoutDescription' => $withoutDescription, 'staleSummaries' => $stale,
-            'summaryMethod' => 'monday-ficha-resumo-extracao',
+            'summaryMethod' => $metrics ? 'metrics-descricao-ficha-extracao' : 'monday-ficha-resumo-extracao',
         ];
     }
 
@@ -61,7 +63,8 @@ class SprintReleaseService
     public function pendingSummaries(array $snapshot, int $sprint, string $token, string $boardId, bool $all = false): array
     {
         ['items' => $items, 'comments' => $comments] = $this->load($snapshot, $sprint, $token, $boardId);
-        $stored = ReleaseSummary::query()->whereIn('item_id', array_map('strval', array_keys($items)))->get()->keyBy('item_id');
+        $metrics = ($snapshot['source'] ?? '') === 'metrics';
+        $stored = $metrics ? collect() : ReleaseSummary::query()->whereIn('item_id', array_map('strval', array_keys($items)))->get()->keyBy('item_id');
         $pending = [];
         foreach ($items as $id => $row) {
             $source = $comments[$id] ?? ['available' => false, 'comments' => []];
@@ -85,12 +88,15 @@ class SprintReleaseService
 
     /**
      * @param  array<string, mixed>  $row
-     * @return array{0: ?string, 1: ?string, 2: bool} descrição, origem (monday|ficha|resumo|comentario) e se o resumo está desatualizado
+     * @return array{0: ?string, 1: ?string, 2: bool} descrição, origem (metrics|monday|ficha|resumo|comentario) e se o resumo está desatualizado
      */
-    private function describe(array $row, array $source, ?ReleaseSummary $stored): array
+    private function describe(array $row, array $source, ?ReleaseSummary $stored, bool $metrics = false): array
     {
         if ($this->hasMondayDescription($row)) {
-            return [trim((string) $row['Descricao']), 'monday', false];
+            $description = $metrics ? $this->descriptionText((string) $row['Descricao']) : trim((string) $row['Descricao']);
+            if ($description !== '') {
+                return [$description, $metrics ? 'metrics' : 'monday', false];
+            }
         }
         $id = (string) $row['Id'];
         $title = (string) $row['Nome'];
@@ -138,6 +144,9 @@ class SprintReleaseService
                 $items[$id] ??= $row;
             }
         }
+        if (($snapshot['source'] ?? '') === 'metrics') {
+            return ['sprint' => $sprint, 'sprints' => $sprints, 'items' => $items, 'comments' => $this->taskComments($items)];
+        }
         $scope = hash('sha256', $boardId.'|'.$token.'|'.$snapshot['syncedAt']);
         $comments = [];
         $missing = [];
@@ -173,6 +182,49 @@ class SprintReleaseService
     private function hasMondayDescription(array $row): bool
     {
         return trim((string) ($row['Descricao'] ?? '')) !== '';
+    }
+
+    /**
+     * Comentários próprios, sem cache do Monday e sem uma consulta por task. A autoria evita expor nomes na extração.
+     *
+     * @param  array<string, array<string, mixed>>  $items
+     * @return array<string, array{available: bool, comments: list<array<string, mixed>>}>
+     */
+    private function taskComments(array $items): array
+    {
+        $ids = array_keys(array_filter($items, fn (array $row): bool => $this->descriptionText((string) ($row['Descricao'] ?? '')) === ''));
+        if ($ids === []) {
+            return [];
+        }
+        $comments = array_fill_keys($ids, ['available' => true, 'comments' => []]);
+        $stored = TaskComment::query()->whereIn('task_id', $ids)->with('user:id,name')->orderBy('created_at')->orderBy('id')
+            ->get(['id', 'task_id', 'user_id', 'author_name', 'body', 'created_at']);
+        foreach ($stored as $comment) {
+            $comments[(string) $comment->task_id]['comments'][] = [
+                'id' => (string) $comment->id,
+                'text_body' => (string) preg_replace(TaskComment::MENTION_PATTERN, '@$1', (string) $comment->body),
+                'created_at' => $comment->created_at?->toIso8601String(),
+                'creator' => ['name' => $comment->authorName()], 'replies' => [],
+            ];
+        }
+
+        return $comments;
+    }
+
+    /** Texto da descrição rica, para a Release preservar parágrafos sem exibir marcação HTML. */
+    private function descriptionText(string $description): string
+    {
+        $description = (string) preg_replace('/<(?:br\s*\/?|\/p|\/div|\/li)>/i', "\n", $description);
+
+        return trim(html_entity_decode(strip_tags($description), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    }
+
+    /** @param array<string, mixed> $row */
+    private function taskUrl(array $row): ?string
+    {
+        $id = (int) ($row['TaskId'] ?? $row['Id'] ?? 0);
+
+        return $id > 0 ? route('screen', ['screen' => 'tarefas', 'task' => $id], false) : null;
     }
 
     private function safeUrl(string $value): ?string

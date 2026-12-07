@@ -43,8 +43,8 @@ class ControlTowerService
         $sprint ??= $dates->first(fn (array $item): bool => $item['start'] <= $today && $item['end'] >= $today)['number'] ?? $numbers->first();
         $base = ['sprint' => $sprint, 'sprints' => $numbers->all(), 'today' => $today, 'syncedAt' => $snapshot['syncedAt'] ?? null, 'historyStart' => $timeline->historyStart()?->toIso8601String()];
         $range = $sprint === null ? null : $dates->get($sprint);
-        if ($range === null) {
-            return $base + ['available' => false, 'reason' => 'Datas da sprint indisponíveis no Monday: cadastre o cronograma da sprint para acompanhar a trajetória.'];
+        if ($range === null || empty($range['start']) || empty($range['end'])) {
+            return $base + ['available' => false, 'reason' => 'Datas da sprint indisponíveis: cadastre o cronograma da sprint para acompanhar a trajetória.'];
         }
 
         $workingDays = SprintRules::workingDays($range['start'], $range['end']);
@@ -296,7 +296,7 @@ class ControlTowerService
         $days = SprintRules::workingDays($range['start'], $range['end']);
         // Dias úteis restantes contando hoje (como os do sinal de entrega e a tendência da Daily, que acontece de manhã).
         $future = count(array_filter($days, fn (string $day): bool => $day >= $today));
-        $overrides = $connection->capacity_overrides ?? [];
+        $overrides = $connection->resolvedCapacityOverrides();
         $totals = [TeamRules::FULLSTACK => 0.0, TeamRules::PROJECTS => 0.0];
         foreach ($people as $person => $group) {
             $totals[$group] += $teams->capacityMinutes($overrides, $sprint, $person) / 60;

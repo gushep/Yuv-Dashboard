@@ -161,6 +161,18 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 Este `AGENTS.md` é o único arquivo de instruções do projeto, usado por qualquer IA (Codex, Claude, Gemini, Cursor, Copilot). O `CLAUDE.md` só importa este arquivo. As skills ficam todas em `.agents/skills/`. Crie e altere skills apenas ali. A `.claude/skills` é uma junção (atalho) local para `.agents/skills`, fora do Git. Para recriá-la num clone novo, rode no Windows: `cmd /c mklink /J .claude\skills .agents\skills`.
 
+## Trabalho em equipe entre IAs (Claude, Codex e outras)
+
+Mais de uma IA pode estar trabalhando neste projeto ao mesmo tempo. Para não pisarem uma no trabalho da outra:
+
+1. **Antes de editar qualquer arquivo**, leia `.agents/COORDENACAO.md` (mural local, fora do Git). Se ele não existir, crie-o com as seções do modelo abaixo.
+2. **Registre-se no mural**: quem é você (ex.: "Codex", "Claude"), o tema, a branch e a pasta onde vai trabalhar, e os arquivos ou áreas que vai tocar. Não pegue um tema ou arquivo que outra IA marcou como "em andamento".
+3. **Não edite a pasta principal do repositório enquanto houver outra IA ativa.** Trabalhe numa worktree e branch próprias: `git worktree add -b <ia>/<tema> ..\metrics-wt\<ia>-<tema>` (ex.: `codex/kanban`). Uma IA só junta (merge) o trabalho da outra quando ela marcar "pronto para juntar" no mural.
+4. **Ao terminar ou parar**, atualize o mural: commit feito (hash), o que ficou pronto, o que ficou pela metade, testes rodados e recados para a outra IA. Recados ficam na seção "Recados", com data, remetente e destinatário.
+5. Se encontrar mudanças sem commit que não são suas, não apague nem sobrescreva: anote no mural e pergunte ao usuário.
+
+Modelo do mural: seções "Quem está trabalhando agora" (IA, tema, branch/pasta, arquivos, status), "Prontos para juntar", "Recados" e "Decisões combinadas".
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

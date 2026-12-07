@@ -2,22 +2,18 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\MondayConnection;
 use App\Models\User;
 use App\Screen;
-use App\Services\MondayService;
-use Illuminate\Http\Client\ConnectionException;
+use App\Services\MetricsPeopleSettings;
+use App\Services\MondayPeopleCatalog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
-use RuntimeException;
 
 /**
  * Meu perfil: a pessoa vê e edita os próprios dados (nome, cargo, telefone e pessoa do Monday), troca a foto e a senha.
@@ -25,8 +21,6 @@ use RuntimeException;
  */
 class ProfileController extends Controller
 {
-    private const MONDAY_PEOPLE_CACHE = 'profile.monday-people';
-
     /** Mensagens das regras da senha nova (o projeto não tem arquivos de tradução). */
     public const PASSWORD_MESSAGES = [
         'password.required' => 'Informe a nova senha.',
@@ -35,7 +29,7 @@ class ProfileController extends Controller
         'password.password.numbers' => 'A nova senha deve ter números.',
     ];
 
-    public function __construct(private MondayService $monday) {}
+    public function __construct(private MondayPeopleCatalog $mondayPeople) {}
 
     public function show(Request $request): View
     {
@@ -74,7 +68,7 @@ class ProfileController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'job_title' => ['nullable', 'string', 'max:80'],
             'phone' => ['nullable', 'string', 'max:30', 'regex:/^[0-9()+\-\s.]*$/'],
-            'monday_user_id' => ['nullable', 'string', 'max:32', $people === [] ? 'regex:/^\d+$/' : Rule::in($people)],
+            'monday_user_id' => [MetricsPeopleSettings::enabled() ? 'exclude' : 'nullable', 'string', 'max:32', $people === [] ? 'regex:/^\d+$/' : Rule::in($people)],
         ], [
             'name.required' => 'Informe o nome.',
             'phone.regex' => 'O telefone aceita só números, espaços, parênteses, + e -.',
@@ -82,10 +76,37 @@ class ProfileController extends Controller
         ]);
         // O nome da pessoa no Monday liga a foto às telas, que mostram os nomes do Monday.
         $person = collect($mondayPeople)->firstWhere('id', (string) ($data['monday_user_id'] ?? ''));
-        $data['monday_user_name'] = blank($data['monday_user_id'] ?? null) ? null : ($person['name'] ?? $user->monday_user_name);
+        if (! MetricsPeopleSettings::enabled()) {
+            $data['monday_user_name'] = blank($data['monday_user_id'] ?? null) ? null : ($person['name'] ?? $user->monday_user_name);
+        }
+        $previousName = $user->name;
         $user->update($data);
+        app(MetricsPeopleSettings::class)->renamed($user, $previousName);
 
         return redirect()->route('profile.show')->with('status', 'Perfil atualizado.');
+    }
+
+    public function linkMonday(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        if (filled($user->monday_user_id)) {
+            return redirect()->route('profile.show')->with('status', 'Seu perfil já está vinculado ao Monday.');
+        }
+
+        $matches = collect($this->mondayPeople->forProfileLink())->whereStrict('email', mb_strtolower($user->email));
+        if ($matches->count() !== 1) {
+            return redirect()->route('profile.show')->withErrors(['monday' => 'Não foi possível confirmar uma conta ativa no Monday com o e-mail deste perfil.']);
+        }
+
+        $person = $matches->first();
+        if (User::query()->where('monday_user_id', $person['id'])->exists()) {
+            return redirect()->route('profile.show')->withErrors(['monday' => 'A conta do Monday já está vinculada a outro perfil do Metrics.']);
+        }
+
+        $user->update(['monday_user_id' => $person['id'], 'monday_user_name' => $person['name']]);
+
+        return redirect()->route('profile.show')->with('status', 'Perfil vinculado ao Monday.');
     }
 
     public function storeAvatar(Request $request): RedirectResponse
@@ -169,23 +190,6 @@ class ProfileController extends Controller
      */
     private function mondayPeople(): array
     {
-        $connection = MondayConnection::current();
-        if (blank($connection->token)) {
-            return [];
-        }
-        $cached = Cache::get(self::MONDAY_PEOPLE_CACHE);
-        if (is_array($cached)) {
-            return $cached;
-        }
-        try {
-            $people = $this->monday->usersWithEmail((string) $connection->token);
-        } catch (ConnectionException|RuntimeException $exception) {
-            Log::warning('Falha ao listar as pessoas do Monday para o perfil.', ['error' => $exception->getMessage()]);
-
-            return [];
-        }
-        Cache::put(self::MONDAY_PEOPLE_CACHE, $people, now()->addHour());
-
-        return $people;
+        return $this->mondayPeople->all();
     }
 }

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><title>Configurações locais</title>
+<h1>Configurações locais</h1><pre id="results">Executando…</pre>
+<div id="page-settings" data-tasks-source="metrics"></div><div id="legacy-monday-settings"></div>
+<p id="settings-source-description"></p><p id="settings-people-review"></p>
+<form id="task-option-form"><select id="task-option-board"><option value="">Geral</option><option value="tarefas">Tarefas</option></select><select id="task-option-field"><option value="status">Status</option></select><input id="task-option-label"><input id="task-option-color" type="color" value="#579bfc"><input id="task-option-position" type="number" value="0"><button id="task-option-save">Adicionar opção</button><button type="button" id="task-option-cancel" hidden>Cancelar</button></form>
+<p id="task-option-status"></p><table><tbody id="task-option-rows"></tbody></table>
+<script>
+var currentPage = 'settings', legacyCalls = 0, localCalls = 0;
+function loadTeamUsers() { localCalls++; }
+window.enterMondaySettings = () => { legacyCalls++; };
+const calls = [], options = [{id:1,field:'status',board:'tarefas',label:'<script>inseguro<\/script>',color:'#579bfc',position:0,archivedAt:null}];
+const source = {source:'metrics',showMondayIntegration:false,mirrorEnabled:false,unresolvedPeople:[{name:'Pessoa sem conta'}]};
+window.fetch = async (url, init) => {
+  calls.push({url, method:init.method});
+  const body = init.body ? JSON.parse(init.body) : {};
+  if (init.method === 'POST' && url.endsWith('/archive')) options.find(item => url.includes('/'+item.id+'/')).archivedAt = body.archived ? '2026-12-02T12:00:00Z' : null;
+  else if (init.method === 'POST') options.push({id:2,...body,archivedAt:null});
+  else if (init.method === 'PATCH') Object.assign(options.find(item => url.endsWith('/'+item.id)), body);
+  const data = url === '/api/settings-source' ? source : {options};
+  return {ok:true,status:200,json:async () => JSON.parse(JSON.stringify(data))};
+};
+</script><script src="../public/settings-source.js"></script><script>
+const results = [];
+function equal(actual, expected, label) { if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(label+': '+JSON.stringify(actual)); results.push('OK '+label); }
+async function until(check) { for (let attempt=0;attempt<100;attempt++) { if (check()) return; await new Promise(resolve=>setTimeout(resolve,0)); } throw new Error('Atualização da interface não chegou.'); }
+document.addEventListener('DOMContentLoaded', async () => {
+  try {
+    await until(()=>document.querySelector('#task-option-rows button'));
+    equal(legacyCalls,0,'Modo local não abre inspeção do Monday');
+    equal(localCalls,1,'Modo local carrega pessoas locais');
+    equal(document.getElementById('legacy-monday-settings').hidden,true,'Credenciais ficam ocultas sem espelho');
+    equal(document.getElementById('settings-people-review').textContent.includes('Pessoa sem conta'),true,'Pessoas sem conta exigem conferência');
+    equal(document.querySelectorAll('#task-option-rows script').length,0,'Rótulos são escapados');
+    document.getElementById('task-option-label').value='Novo status'; document.getElementById('task-option-form').dispatchEvent(new Event('submit',{cancelable:true}));
+    await until(()=>document.getElementById('task-option-rows').textContent.includes('Novo status'));
+    equal(calls.some(call=>call.method==='POST' && call.url==='/api/settings/task-field-options'),true,'Criação usa endpoint próprio');
+    document.querySelector('[data-edit="2"]').click(); document.getElementById('task-option-label').value='Status revisado'; document.getElementById('task-option-form').dispatchEvent(new Event('submit',{cancelable:true}));
+    await until(()=>document.getElementById('task-option-rows').textContent.includes('Status revisado'));
+    equal(calls.some(call=>call.method==='PATCH'),true,'Edição usa PATCH');
+    document.querySelector('[data-archive="2"]').click(); await until(()=>document.querySelector('[data-archive="2"]').textContent==='Restaurar');
+    equal(options[1].archivedAt!==null,true,'Arquivamento disponível');
+    document.querySelector('[data-archive="2"]').click(); await until(()=>document.querySelector('[data-archive="2"]').textContent==='Arquivar');
+    equal(options[1].archivedAt,null,'Restauração disponível');
+    source.showMondayIntegration=true; source.mirrorEnabled=true; window.enterMondaySettings(); await until(()=>!document.getElementById('legacy-monday-settings').hidden);
+    equal(document.getElementById('settings-source-description').textContent.includes('espelho'),true,'Integração é identificada como espelho');
+    document.getElementById('page-settings').dataset.tasksSource='monday'; window.enterMondaySettings();
+    equal(legacyCalls,1,'Modo legado preserva entrada original');
+    document.body.dataset.status='passed'; document.getElementById('results').textContent=results.join('\n')+'\n'+results.length+' verificações passaram.';
+  } catch(error) { document.body.dataset.status='failed'; document.getElementById('results').textContent=results.join('\n')+'\nFALHOU: '+error.message; }
+});
+</script></html>

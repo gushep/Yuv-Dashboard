@@ -2,6 +2,9 @@
 
 namespace App\Mcp\Tools;
 
+use App\Mcp\Support\OwnTasks;
+use App\Models\DailyAction;
+use App\Models\MondayConnection;
 use App\Models\User;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\JsonSchema\Types\Type;
@@ -31,10 +34,43 @@ class ResolveImpedimentTool extends ImpedimentTool
             'resolution.required' => 'Descreva a resolução para concluir.',
             'resolution.max' => 'A resolução deve ter no máximo 4.000 caracteres.',
         ]);
+        if (OwnTasks::enabled()) {
+            return $this->resolveOwn($action, $user, $data['resolution'], $data['publish'] ?? true);
+        }
         $publish = $data['publish'] ?? ($action->item_id !== null && $user->canPublishDailyResolutions());
         $action = $this->daily->complete($this->connection(), $user, $action, $data['resolution'], (bool) $publish);
 
         return ['resolved' => true, 'impediment' => $this->present($action)];
+    }
+
+    public function description(): string
+    {
+        return OwnTasks::enabled()
+            ? 'Conclui uma pendência ou impedimento da Daily (id de daily-actions) com a resolução. Se o impedimento está ligado a uma task do Metrics e a pessoa pode comentar no quadro dela, a resolução é comentada na task (publish=false para não comentar). Não muda o status da task. Mostre a resolução à pessoa e só conclua depois que ela confirmar. Exige acesso à tela Daily Scrum.'
+            : parent::description();
+    }
+
+    /**
+     * Conclui sem passar pelo Monday e, se pedido, comenta a resolução na task própria ligada.
+     *
+     * @return array<string, mixed>
+     */
+    private function resolveOwn(DailyAction $action, User $user, string $resolution, bool $publish): array
+    {
+        $action = $this->daily->complete(MondayConnection::current(), $user, $action, $resolution, false);
+        $task = $publish ? $this->linkedTask($action) : null;
+        $commentId = null;
+        if ($task !== null) {
+            $action->loadMissing('daily');
+            $commentId = $this->commentOnTask($action, $user, $task, implode("\n", [
+                '✅ DAILY SCRUM — RESOLUÇÃO DE PENDÊNCIA',
+                '🔴 Questão: '.$action->description,
+                '🟢 Resolução: '.$action->resolution,
+                '🙋 Concluída por: '.$user->name.' · Sprint '.$action->sprint,
+            ]), 'publish_status');
+        }
+
+        return ['resolved' => true, ...($task ? ['taskId' => $task->id, 'commentId' => $commentId] : []), 'impediment' => $this->present($action)];
     }
 
     /**

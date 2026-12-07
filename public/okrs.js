@@ -7,6 +7,8 @@
  * Num intervalo, tudo do período é somado, como no Dashboard: sprints maiores pesam mais.
  */
 window.Okrs = (() => {
+  /** "Metrics" com as tasks próprias como fonte, senão "Monday" (dataSourceName, em monday-client.js). */
+  const sourceName = () => typeof dataSourceName === 'function' ? dataSourceName() : 'Monday';
   const el = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const day = value => value ? value.slice(0, 10).split('-').reverse().join('/') : '—';
@@ -200,7 +202,7 @@ window.Okrs = (() => {
     if (!state.active) return;
     const list = startedSprints();
     if (!list.length) {
-      el('okr-period').textContent = 'Aguardando os dados do Monday...';
+      el('okr-period').textContent = `Aguardando os dados do ${sourceName()}...`;
       ['okr-objective', 'okr-sprints', 'okr-months', 'okr-growth-summary', 'okr-growth-table', 'okr-faces', 'okr-person', 'okr-info'].forEach(id => { el(id).innerHTML = ''; });
       return;
     }
@@ -579,7 +581,7 @@ window.Okrs = (() => {
       </div>
       <section class="okr-info-block"><h4>🏆 Destaques do período</h4>${highlights(sprints)}</section>
       ${trendLine(sprints, metrics)}
-      <footer class="okr-info-foot">YUV Sprint Metrics · dados do Monday · gerado em ${new Date().toLocaleDateString('pt-BR')}</footer>`;
+      <footer class="okr-info-foot">YUV Sprint Metrics · dados do ${sourceName()} · gerado em ${new Date().toLocaleDateString('pt-BR')}</footer>`;
     infoChart?.destroy(); infoChart = null;
     const canvas = el('okr-info-hours');
     if (typeof Chart === 'undefined' || !canvas || !registered) return;

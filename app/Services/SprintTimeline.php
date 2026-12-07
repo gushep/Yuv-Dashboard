@@ -4,11 +4,13 @@ namespace App\Services;
 
 use App\Models\MondayActivityEvent;
 use App\Models\MondayConnection;
+use App\Models\TaskEvent;
 use App\Support\SprintRules;
+use App\TaskBoard;
 use Carbon\CarbonImmutable;
 
 /**
- * Reconstitui o estado dos cards em qualquer momento a partir do log de atividades copiado do Monday.
+ * Reconstitui o estado dos cards pelo histórico da fonte do snapshot: eventos próprios ou log copiado do Monday.
  * Sem eventos para um campo, vale o valor atual do card. O histórico só existe a partir do primeiro evento copiado.
  */
 class SprintTimeline
@@ -42,23 +44,35 @@ class SprintTimeline
     /** @var array<string, list<int>> */
     private array $currentSprints = [];
 
+    /** @var array<string, array{Board: string, Archived: bool, Deleted: bool}> */
+    private array $visibility = [];
+
     private ?CarbonImmutable $historyStart = null;
 
     /**
-     * @param  array{rows: list<array<string, mixed>>, sprints?: list<array<string, mixed>>, sprintItems?: array<string, int>, labels?: array<string, array<string, string>>}  $snapshot
+     * @param  array{source?: string, rows: list<array<string, mixed>>, historyRows?: list<array<string, mixed>>, sprints?: list<array<string, mixed>>, sprintItems?: array<string, int>, labels?: array<string, array<string, string>>, syncedAt?: string}  $snapshot
      * @param  array<string, string>  $columnMap
-     * @param  iterable<MondayActivityEvent>  $events  eventos ordenados por occurred_at
+     * @param  iterable<MondayActivityEvent|TaskEvent>  $events  eventos ordenados por occurred_at
      */
     public function __construct(private array $snapshot, array $columnMap, iterable $events)
     {
         $this->syncedAt = isset($snapshot['syncedAt']) ? CarbonImmutable::parse($snapshot['syncedAt'])->utc() : null;
-        foreach ($snapshot['rows'] as $row) {
+        $currentIds = array_fill_keys(array_column($snapshot['rows'], 'Id'), true);
+        foreach ([...$snapshot['rows'], ...($snapshot['historyRows'] ?? [])] as $row) {
             $id = (string) ($row['Id'] ?? '');
             if ($id === '') {
                 continue;
             }
             $this->rows[$id] ??= $row;
-            $this->currentSprints[$id][] = (int) $row['Sprint'];
+            if (! isset($row['CurrentBoard']) || ! isset($currentIds[$id])) {
+                $this->currentSprints[$id][] = (int) $row['Sprint'];
+            }
+            if (($snapshot['source'] ?? '') === 'metrics' && isset($row['CurrentBoard'])) {
+                $this->visibility[$id] = ['Board' => $row['CurrentBoard'], 'Archived' => (bool) $row['Archived'], 'Deleted' => (bool) $row['Deleted']];
+                if (! empty($row['CriadoEm'])) {
+                    $this->createdAt[$id] = CarbonImmutable::parse($row['CriadoEm'])->utc();
+                }
+            }
         }
         $fieldByColumn = [];
         foreach ([...self::LABEL_FIELDS, ...self::NUMBER_FIELDS, 'Sprint'] as $field) {
@@ -67,12 +81,25 @@ class SprintTimeline
             }
         }
         foreach ($events as $event) {
-            $this->record($event, $fieldByColumn);
+            if ($event instanceof TaskEvent) {
+                $this->recordTask($event);
+            } else {
+                $this->record($event, $fieldByColumn);
+            }
         }
     }
 
     public static function fromDatabase(array $snapshot, MondayConnection $connection): self
     {
+        if (($snapshot['source'] ?? '') === 'metrics') {
+            $snapshot['historyRows'] = app(TaskSnapshotService::class)->historyRows();
+            $events = TaskEvent::query()->whereIn('task_id', array_unique(array_column($snapshot['historyRows'], 'TaskId')))
+                ->whereIn('field', ['created', 'status', 'planned', 'type', 'priority', 'estimate_hours', 'real_hours', 'sprints', 'board', 'archived_at', 'deleted', 'restored'])
+                ->orderBy('occurred_at')->orderBy('id')->get();
+
+            return new self($snapshot, [], $events);
+        }
+
         $events = MondayActivityEvent::query()
             ->where('board_id', (string) $connection->board_id)
             ->where('item_id', '!=', '')
@@ -407,6 +434,15 @@ class SprintTimeline
     /** O card já tinha sido criado e ainda não tinha sido excluído no momento informado. */
     private function existsAt(string $itemId, CarbonImmutable $at): bool
     {
+        if (isset($this->visibility[$itemId])) {
+            foreach ($this->visibility[$itemId] as $field => $current) {
+                $value = $this->valueAt($itemId, $field, $at, $current);
+                if (($field === 'Board' && $value !== TaskBoard::Tasks->value) || ($field !== 'Board' && $value)) {
+                    return false;
+                }
+            }
+        }
+
         return ! (isset($this->createdAt[$itemId]) && $this->createdAt[$itemId]->gt($at))
             && ! (isset($this->deletedAt[$itemId]) && $this->deletedAt[$itemId]->lte($at));
     }
@@ -487,6 +523,46 @@ class SprintTimeline
         $created = $this->createdAt[$itemId] ?? null;
 
         return $created?->gt($after) ? $created : null;
+    }
+
+    /** Eventos próprios já têm valores normalizados; sprints guardam os IDs locais dos vínculos. */
+    private function recordTask(TaskEvent $event): void
+    {
+        $id = (string) $event->task_id;
+        $at = CarbonImmutable::parse($event->occurred_at)->utc();
+        $this->historyStart ??= $at;
+        if ($event->field === 'created') {
+            $this->createdAt[$id] ??= $at;
+
+            return;
+        }
+        $field = [
+            'status' => 'Status', 'planned' => 'Planejada', 'type' => 'Tipo', 'priority' => 'Prioridade',
+            'estimate_hours' => 'EstH', 'real_hours' => 'RealH', 'sprints' => 'Sprint',
+            'board' => 'Board', 'archived_at' => 'Archived', 'deleted' => 'Deleted', 'restored' => 'Deleted',
+        ][$event->field] ?? null;
+        if ($field === null) {
+            return;
+        }
+        $decode = function (mixed $value) use ($field): mixed {
+            if ($field === 'Sprint') {
+                return array_values(array_filter(array_map(fn (mixed $sprint): ?int => $this->snapshot['sprintItems'][(string) $sprint] ?? null, (array) $value), fn (?int $number): bool => $number !== null));
+            }
+            if ($field === 'Archived') {
+                return filled($value);
+            }
+            if (in_array($field, self::NUMBER_FIELDS, true)) {
+                return is_numeric($value) ? (float) $value : null;
+            }
+
+            return $value;
+        };
+        $this->changes[$id][$field][] = [
+            'at' => $at,
+            'before' => $field === 'Deleted' ? $event->field === 'restored' : $decode($event->from_value),
+            'after' => $field === 'Deleted' ? $event->field === 'deleted' : $decode($event->to_value),
+            'hasBefore' => true,
+        ];
     }
 
     /** @param array<string, string> $fieldByColumn */

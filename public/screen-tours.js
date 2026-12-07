@@ -11,6 +11,21 @@ window.ScreenTours = (() => {
     {element: '#tb-tour', title: 'Tour desta tela', description: 'Este botão abre o tour da tela em que você está. As novidades da versão ficam no menu lateral, em <strong>Tour das novidades</strong>.'}
   ];
 
+  const usesMetrics = () => document.getElementById('page-settings')?.dataset.tasksSource === 'metrics';
+
+  const boardSteps = () => [
+    {title: 'Tarefas', description: 'Acompanhe o Funil de Demandas, o Backlog e as tarefas das sprints em tabela ou Kanban.'},
+    {element: '#kb-board', title: 'Escolha o quadro', description: 'O seletor mostra os quadros que você pode ver. No Kanban, cada coluna representa um status do quadro.'},
+    {element: '#kb-view-tabs', title: 'Visualizações', description: 'Visão 360° (todos os quadros juntos), Roadmap, Backlog, Sprint atual, Suporte, Bug prod., Melhorias e Retrabalho estão nas visualizações compartilhadas; arraste as abas para mudar a ordem. Cada aba guarda filtros, colunas, agrupamento e ordem. Salve a aba depois de alterar a visualização.'},
+    {element: '#kb-tasks [data-kb-mode="list"]', title: 'Tabela ou Kanban', description: 'Alterne o formato sem sair da visualização. Na Tabela, clique no cabeçalho para classificar, arraste as colunas para mudar a ordem e use o menu do cabeçalho para ajustar cada coluna.'},
+    {element: '#kb-tool-filter', title: 'Filtros do quadro', description: 'Combine filtros por campo, pessoa e sprint. Na tabela, você também pode arrastar, ocultar e agrupar colunas.'},
+    {element: '#kb-new', title: 'Nova tarefa', description: 'Crie uma tarefa no quadro aberto quando sua conta tiver essa permissão.'},
+    {element: '#kb-body', title: 'Abra uma tarefa', description: 'Clique no nome para ver os campos, comentários, anexos, checklist e histórico. Os campos e ações de edição dependem das suas permissões.'},
+    {element: '#kb-body', title: 'Seleção em massa na Tabela', description: 'Marque as caixas à esquerda das tarefas; a caixa no cabeçalho seleciona as tarefas carregadas daquele grupo. A seleção mostra uma barra com <strong>Alterar campo</strong> e <strong>Mover para outro quadro</strong>. As ações disponíveis dependem das suas permissões.'},
+    {element: '#kb-bulk', title: 'Ações da seleção', description: 'Use <strong>Alterar campo</strong> para escolher o campo e aplicar o valor às tarefas selecionadas. Para <strong>Mover para outro quadro</strong>, selecione tarefas de um único quadro de origem e confira a prévia e a correspondência das colunas antes de confirmar. <strong>Limpar seleção</strong> desmarca as tarefas.'},
+    {title: 'Do Funil à sprint', description: 'No detalhe de uma demanda do Funil, use <strong>Aprovar</strong> para encaminhá-la ao Backlog ou <strong>Recusar</strong> para registrar o motivo. No Backlog, <strong>Planejar na sprint</strong> gera a tarefa que será executada.'}
+  ];
+
   /** Título e passos de cada tela (valor usado em navigate()). */
   const TOURS = {
     'control-tower': {title: 'Torre de controle', steps: () => [
@@ -43,7 +58,8 @@ window.ScreenTours = (() => {
       {element: '#cQuality', title: 'Qualidade', description: 'Itens limpos, com retrabalho, com bug ou com os dois.'}
     ]},
     sprint: {title: 'Sprints', steps: () => [
-      {title: 'Sprints', description: 'Análise detalhada de uma sprint, comparada com a anterior.'},
+      {title: 'Sprints', description: 'Em Sprints, consulte o andamento de cada ciclo e abra a análise detalhada pelo ícone de olho.'},
+      {element: '#sprint-list', title: 'Lista de sprints', description: 'Confira as datas, a situação e o percentual concluído de cada sprint. Clique no ícone de olho para ver os indicadores daquela sprint.'},
       {element: '#sprintSel', title: 'Sprint', description: 'Escolha a sprint analisada.'},
       {element: '#sprint-kpis', title: 'Indicadores da sprint', description: 'Conclusão, desenvolvimento concluído, feitos não entregues, em teste, não planejados, suporte e outros, com a tendência contra a sprint anterior.'},
       {element: '#sStatus', title: 'Itens por status', description: 'Como os itens da sprint estão distribuídos entre os status.'},
@@ -66,7 +82,7 @@ window.ScreenTours = (() => {
       {element: '#dev-kpis', title: 'Indicadores da pessoa', description: 'Ocupação (horas reais ÷ capacidade, verde entre 70% e 110%), gap de horas e os demais indicadores individuais.'},
       {element: '#dev-table-wrap', title: 'Itens da pessoa', description: 'Os itens da pessoa no período escolhido.'}
     ]},
-    raw: {title: 'Tarefas', steps: () => [
+    raw: {title: 'Tarefas', steps: () => usesMetrics() ? boardSteps() : [
       {title: 'Tarefas', description: 'Os cards do quadro Tarefas, com detalhes, status e evidências.'},
       {element: '#raw-tabs', title: 'Abas', description: 'Visão 360°, Roadmap, Backlog, Sprint atual e Suporte, com a quantidade de cada uma.'},
       {element: '#raw-filters', title: 'Filtros rápidos', description: 'Bug prod., Melhorias, Retrabalho e Épico.'},
@@ -76,7 +92,9 @@ window.ScreenTours = (() => {
       {element: '#raw-table-view', title: 'Lista de tarefas', description: 'Clique num card para ver o detalhe, mudar o status, comentar ou anexar evidências (para quem tem a permissão).'}
     ]},
     planning: {title: 'Sprint Planning', steps: () => [
-      {title: 'Sprint Planning', description: 'O planning poker da sprint: o time estima em horas os cards do Backlog, e a estimativa escolhida vai para o card no Monday.'},
+      {title: 'Sprint Planning', description: usesMetrics()
+        ? 'O time estima as tarefas do Backlog em horas. A estimativa escolhida fica na tarefa do Metrics.'
+        : 'O time estima os cards do Backlog em horas. A estimativa escolhida fica no card do Monday.'},
       {element: '#pp-hero-actions', title: 'Ações', description: 'Planejar nova sprint (Maestro Scrum), entrar na mesa, voltar às últimas sprints ou encerrar a planning.'},
       {element: '#pp-open-banner', title: 'Planning em andamento', description: 'Quando há uma mesa aberta, este aviso leva direto para ela.'},
       {element: '#pp-history', title: 'Últimas sprints', description: 'Horas planejadas, realizadas e disponíveis de cada time. A sprint em andamento tem <strong>Entrar na mesa</strong>; o <strong>olhinho</strong> abre a mesa de qualquer sprint só para leitura e o <strong>📄 Resumo</strong> gera a ata da planning em PDF.'},
@@ -171,19 +189,21 @@ window.ScreenTours = (() => {
       {element: '#daily-macro', title: 'A sprint em resumo', description: 'O objetivo da sprint, os cards por situação, as horas do time, a <strong>tendência</strong> (a mesma regra da Torre de controle: o que falta nos cards do Full stack contra a capacidade Full stack menos a reserva do Bombeiro nos dias úteis restantes, contando hoje; Projetos à parte. 🟢 abaixo de 90%, 🟡 até 100%, 🔴 acima) e o <strong>XP</strong> das entregas: 10 por entrega, +5 no alvo do estimado e +8 adiantada.'},
       {element: '#daily-faces', title: 'O time', description: 'Um rosto por pessoa, com o time dela; a marcação vermelha mostra quantos cards impedidos ela tem. Clique no rosto ou use ← e → para passar a vez.'},
       {element: '#daily-person', title: 'A pessoa da vez', description: '<strong>Capacidade</strong>, <strong>Planejado</strong> (% da capacidade), <strong>Executado</strong> (tempo real apontado, % do planejado), <strong>Pendente</strong> (planejado − executado, % do planejado) e <strong>Saldo disponível</strong> (capacidade − planejado, % da capacidade: o espaço para encaixar mais algo na sprint), além dos cards que estouraram o estimado, da tendência e do XP. Usa os mesmos cards do Capacity: os compartilhados ficam de fora.'},
-      {element: '#daily-board', title: 'Kanban da pessoa', description: 'Os cards em <strong>Próximos</strong> (o backlog da pessoa), <strong>Impedido</strong>, <strong>Em andamento</strong>, <strong>Em QA</strong> (QA - Testes, Reprovado e Aprovado) e <strong>Finalizado</strong> (só Implementado), com prioridade, status real do Monday e horas reais × estimadas: ⚠️ perto do limite a partir de 80%, 🔥 estourado acima de 100%; nas entregas, ⚡ adiantada, 🎯 no alvo ou 🐢 acima. Nos impedidos aparece há quanto tempo estão parados. Só leitura; <strong>＋ responsabilidade</strong> já abre o registro ligado ao card.'},
+      {element: '#daily-board', title: 'Kanban da pessoa', description: 'Os cards em <strong>Próximos</strong> (o backlog da pessoa), <strong>Impedido</strong>, <strong>Em andamento</strong>, <strong>Em QA</strong> (QA - Testes, Reprovado e Aprovado) e <strong>Finalizado</strong> (só Implementado), com prioridade, status da tarefa e horas reais × estimadas: ⚠️ perto do limite a partir de 80%, 🔥 estourado acima de 100%; nas entregas, ⚡ adiantada, 🎯 no alvo ou 🐢 acima. Nos impedidos aparece há quanto tempo estão parados. Só leitura; <strong>＋ responsabilidade</strong> já abre o registro ligado ao card.'},
       {element: '#daily-todo', title: 'Responsabilidades da Daily', description: 'O que sai da Daily para destravar, agrupado por responsável. O que ficou pendente continua aparecendo nas próximas Dailies, sem duplicar.'},
-      {element: '#daily-actions', title: 'Feito e Reabrir', description: '<strong>Feito</strong> pede a resolução e registra a conclusão e o tempo de resolução. Com card vinculado, a resolução pode ir como comentário no card do Monday (permissão "Atualizar cards"); se o Monday falhar, dá para tentar de novo. <strong>Reabrir</strong> volta às pendências e guarda a conclusão anterior.'},
+      {element: '#daily-actions', title: 'Feito e Reabrir', description: usesMetrics()
+        ? '<strong>Feito</strong> registra a resolução e o tempo gasto. Você pode publicar a resolução na tarefa do Metrics se tiver permissão para comentar. <strong>Reabrir</strong> devolve a ação às pendências e guarda a conclusão anterior.'
+        : '<strong>Feito</strong> registra a resolução e pode publicá-la no card do Monday. <strong>Reabrir</strong> devolve a ação às pendências e guarda a conclusão anterior.'},
       {element: '#daily-retro', title: 'Ações das retrospectivas', description: 'As ações combinadas nas retrospectivas que ainda estão abertas, de qualquer sprint, com prazo e sinal de resultado. Aparecem em todas as Dailies até serem concluídas; só o responsável e o facilitador da retro concluem.'}
     ]},
     'sprint-review': {title: 'Sprint Review', steps: () => [
-      {title: 'Sprint Review', description: 'A revisão do que a sprint entregou, com o time na sala. Começa no último dia da sprint (ou antes, se ela já foi fechada no Monday), e quem inicia, conduz e marca o aceite das entregas é o Maestro Scrum.'},
+      {title: 'Sprint Review', description: 'O Maestro Scrum conduz a revisão e registra o aceite das entregas. A review pode começar no último dia da sprint ou assim que ela for encerrada.'},
       {element: '#rv-kpis', title: 'Resultado das reviews', description: 'Reviews encerradas, % de aceite das entregas apresentadas, entregas com ajustes, feedbacks (e quantos viraram demanda no Funil de Demandas) e em quantas sprints o objetivo foi atingido.'},
       {element: '#rv-history', title: 'Últimas sprints', description: 'Por sprint: quem esteve e quanto durou, o objetivo, as entregas por aceite e os feedbacks. <strong>Iniciar review</strong> abre a sala, <strong>Entrar na review</strong> leva para a que está em andamento e o <strong>olhinho</strong> mostra como foi, só para leitura. <strong>📄 Resumo</strong> gera a ata da review em PDF.'},
       {title: 'Na sala', description: 'Seis etapas com cronômetro (60 min, com alerta por etapa): abertura, resultado da sprint (o Maestro marca se o objetivo foi atingido), demonstração (a entrega da vez fica no palco para todos, com o escopo do card e o aceite), o que não foi entregue (motivo e destino), feedbacks (viram demanda no Funil só quando alguém clicar, com a permissão "Atualizar cards") e próximos passos. Encerrar congela o resultado, que também aparece na retrospectiva.'}
     ]},
     'sprint-retrospective': {title: 'Sprint Retrospective', steps: () => [
-      {title: 'Sprint Retrospective', description: 'A retrospectiva da sprint com o time na sala e as ações acompanhadas até o fim. A retro só começa depois que a sprint é fechada no Monday (caixa "Concluído?" do cronograma de sprints), e quem inicia e conduz é o Maestro Scrum.'},
+      {title: 'Sprint Retrospective', description: 'Depois de encerrar a sprint, o Maestro Scrum pode iniciar a retrospectiva. As ações combinadas permanecem no acompanhamento até a conclusão.'},
       {element: '#rt-kpis', title: 'Ações das retros', description: 'Ações de todas as retros: em andamento, atrasadas (prazo vencido), concluídas (e quantas atingiram o sinal de resultado), taxa de conclusão e o total. Clique num card para filtrar a lista.'},
       {element: '#rt-actions', title: 'Acompanhamento', description: 'Cada ação com a retro de origem, responsável, prazo e situação. Só o responsável e o facilitador da retro concluem, descartam ou reabrem. As abertas também aparecem no fim da Daily, todos os dias.'},
       {element: '#rt-history', title: 'Últimas sprints', description: 'Por sprint: as cartas em Manter, Melhorar e Experimentar, os focos e o andamento das ações. <strong>Iniciar retro</strong> abre a sala (sprint fechada e sem retro), <strong>Entrar na retro</strong> leva para a retro em andamento e o <strong>olhinho</strong> mostra como foi, só para leitura. <strong>📄 Resumo</strong> gera a ata da retro em PDF.'},
@@ -210,5 +230,5 @@ window.ScreenTours = (() => {
   const has = screen => Boolean(TOURS[screen]);
   const title = screen => TOURS[screen]?.title || '';
   const steps = screen => TOURS[screen] ? [...TOURS[screen].steps(), ...common()] : [];
-  return {has, title, steps, maestro, TOURS};
+  return {has, title, steps, maestro, usesMetrics, TOURS};
 })();

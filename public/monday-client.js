@@ -3,6 +3,7 @@ const SNAPSHOT_DATA = DATA.slice();
 let mondayColumns = [];
 let mondaySavedMap = {};
 let mondayReady = false;
+let mondayTasksSource = 'monday';
 let mondayRefreshMinutes = 5;
 let mondayRefreshTimer = null;
 let mondaySyncInFlight = false;
@@ -26,6 +27,11 @@ const mondayFields = [
   ['BugProducao', 'Bug Produção', ['Bug Produção', 'Bug Producao']],
   ['ValorAgregado', 'Melhorias', ['Melhorias', 'Melhoria', 'Novas Funcionalidades', 'Nova Funcionalidade', 'Valor Agregado']]
 ];
+
+/** Nome da fonte dos dados nas mensagens das telas: "Metrics" com as tasks próprias (METRICS_TASKS_SOURCE=metrics), senão "Monday". */
+function dataSourceName() {
+  return document.getElementById('page-settings')?.dataset.tasksSource === 'metrics' ? 'Metrics' : 'Monday';
+}
 
 function mondayMessage(id, message, kind = '') {
   const el = document.getElementById(id);
@@ -200,7 +206,7 @@ async function loadTeamUsers() {
   if (teamState.loading || teamState.users) return;
   teamState.loading = true; teamState.error = ''; renderTeamSettings();
   try { teamState.users = (await mondayRequest('/api/monday-users')).users || []; }
-  catch (error) { teamState.error = `Não foi possível buscar os usuários do Monday: ${error.message}`; }
+  catch (error) { teamState.error = `Não foi possível buscar as pessoas: ${error.message}`; }
   finally { teamState.loading = false; renderTeamSettings(); }
 }
 
@@ -225,13 +231,13 @@ function renderTeamSettings() {
   legacy.textContent = SprintRules.settings.excludedPeople.length
     ? `Ninguém classificado ainda: até salvar os times, todos contam como Full stack, exceto ${SprintRules.settings.excludedPeople.join(', ')}.`
     : 'Ninguém classificado ainda: até salvar os times, todos contam como Full stack.';
-  if (teamState.loading && !teamState.users) { list.innerHTML = '<p class="team-empty">Buscando usuários ativos do Monday…</p>'; return; }
+  if (teamState.loading && !teamState.users) { list.innerHTML = '<p class="team-empty">Buscando pessoas…</p>'; return; }
   const notice = teamState.error ? `<p class="team-empty team-error">${escape(teamState.error)} Exibindo só as pessoas já classificadas.</p>` : '';
-  if (!shown.length) { list.innerHTML = `${notice}<p class="team-empty">${people.length ? 'Ninguém encontrado com esse filtro.' : 'Nenhum usuário ativo encontrado. Confira a conexão com o Monday.'}</p>`; return; }
+  if (!shown.length) { list.innerHTML = `${notice}<p class="team-empty">${people.length ? 'Ninguém encontrado com esse filtro.' : 'Nenhuma pessoa encontrada. Confira os cadastros da fonte de trabalho.'}</p>`; return; }
   list.innerHTML = notice + shown.map(person => {
     const group = groupOf(person.name);
     const option = (value, label) => `<label class="team-choice ${value || 'none'}${group === value ? ' selected' : ''}"><input type="radio" name="team-${escape(person.id)}" value="${value}"${group === value ? ' checked' : ''}>${label}</label>`;
-    return `<div class="team-row" role="listitem" data-id="${escape(person.id)}" data-name="${escape(person.name)}"><span class="team-name">${escape(person.name)}${person.inactive ? '<small>inativo no Monday</small>' : ''}</span><span class="team-choices" role="radiogroup" aria-label="Time de ${escape(person.name)}">${option('fullstack', 'Full stack')}${option('projects', 'Projetos (IA)')}${option('', 'Sem time')}</span></div>`;
+    return `<div class="team-row" role="listitem" data-id="${escape(person.id)}" data-name="${escape(person.name)}"><span class="team-name">${escape(person.name)}${person.inactive ? '<small>fora do cadastro atual</small>' : ''}</span><span class="team-choices" role="radiogroup" aria-label="Time de ${escape(person.name)}">${option('fullstack', 'Full stack')}${option('projects', 'Projetos (IA)')}${option('', 'Sem time')}</span></div>`;
   }).join('');
 }
 
@@ -253,7 +259,7 @@ async function saveMetricSettings() {
     const team = [...teamState.draft.values()].map(({ id, name, group }) => ({ id, name, group }));
     const result = await mondayRequest('/api/metric-settings', { capacityHours, team });
     applyMetricSettings(result.metrics);
-    if (DATA.length) useMondayRows(DATA.slice());
+    if (DATA.length) useMondayRows(DATA.slice(), document.getElementById('page-settings')?.dataset.tasksSource || 'monday');
     mondayMessage('metric-status', 'Regras e times salvos. Os indicadores já usam os novos valores.', 'success');
   } catch (error) {
     mondayMessage('metric-status', error.message, 'error');
@@ -272,6 +278,11 @@ function scheduleMondayRefresh() {
   clearTimeout(mondayRefreshTimer);
   mondayRefreshTimer = null;
   if (currentPage === 'bombeiro' || currentPage === 'sprint-panel' || currentPage === 'carousel') return;
+  // Com as tasks do Metrics como fonte não há atualização automática: os dados já são do próprio banco.
+  if (mondayTasksSource === 'metrics') {
+    mondayMessage('monday-refresh-status', 'Dados do Metrics: sem atualização automática com o Monday.');
+    return;
+  }
   if (!mondayReady) {
     mondayMessage('monday-refresh-status', 'O intervalo será aplicado quando a conexão com o Monday estiver configurada.');
     return;
@@ -301,11 +312,12 @@ async function saveMondayRefresh() {
   }
 }
 
-function useMondayRows(rows) {
+function useMondayRows(rows, source = mondayTasksSource) {
+  mondayTasksSource = source === 'metrics' ? 'metrics' : 'monday';
   const valid = rows.filter(row => Number.isInteger(row.Sprint) && row.Sprint > 0 && typeof row.Nome === 'string');
-  if (!valid.length) throw new Error('Nenhum item com Sprint reconhecida. Confira o mapeamento da coluna Sprint.');
+  if (!valid.length && source !== 'metrics') throw new Error('Nenhum item com Sprint reconhecida. Confira o mapeamento da coluna Sprint.');
   const liveSprints = new Set(valid.map(row => row.Sprint));
-  DATA.splice(0, DATA.length, ...SNAPSHOT_DATA.filter(row => !liveSprints.has(row.Sprint)), ...valid);
+  DATA.splice(0, DATA.length, ...(source === 'metrics' ? [] : SNAPSHOT_DATA.filter(row => !liveSprints.has(row.Sprint))), ...valid);
   SPRINTS.splice(0, SPRINTS.length, ...[...new Set(DATA.map(row => row.Sprint).filter(Number.isInteger))].sort((a, b) => a - b));
   EPICOS_LIST.splice(0, EPICOS_LIST.length, ...[...new Set(DATA.map(row => row.Epico).filter(Boolean))].sort((a, b) => a.localeCompare(b)));
   DEVS.splice(0, DEVS.length, ...[...new Set(DATA.flatMap(row => devPeople(row)).filter(name => !SprintRules.isExcludedPerson(name)))].sort((a, b) => a.localeCompare(b)));
@@ -329,17 +341,18 @@ async function syncMonday(force = true) {
   window.Forecast?.onLoading();
   const button = document.getElementById('monday-sync');
   button.disabled = true;
-  mondayMessage('monday-sync-status', 'Buscando tarefas no Monday...');
+  mondayMessage('monday-sync-status', mondayTasksSource === 'metrics' ? 'Carregando tarefas do Metrics...' : 'Buscando tarefas no Monday...');
   try {
     const result = await mondayRequest('/api/sync', { force });
     // Ordem e cores dos status do quadro: colunas do Kanban da tela Tarefas.
-    if (result.statusOptions?.length) window.MONDAY_STATUS_OPTIONS = result.statusOptions;
+    if (result.source === 'metrics' || result.statusOptions?.length) window.MONDAY_STATUS_OPTIONS = result.statusOptions || [];
     // Rótulos da Prioridade: opções da alteração em massa da tela Tarefas.
-    if (result.priorityOptions?.length) window.MONDAY_PRIORITY_OPTIONS = result.priorityOptions;
+    if (result.source === 'metrics' || result.priorityOptions?.length) window.MONDAY_PRIORITY_OPTIONS = result.priorityOptions || [];
     // Status de hoje de cada card (as sprints encerradas chegam congeladas no último dia): usado pela Visão 360°.
     window.MONDAY_LIVE_STATUS = result.liveStatus || {};
-    if (result.rows.length || !['consumption','release'].includes(currentPage)) useMondayRows(result.rows);
+    if (result.source === 'metrics' || result.rows.length || !['consumption','release'].includes(currentPage)) useMondayRows(result.rows, result.source);
     window.Capacity?.onDataUpdated(result);
+    window.SprintList?.onDataUpdated(result);
     window.HoursStrip?.onDataUpdated();
     // As datas das sprints chegam com o Capacity; com elas a tela Tarefas descobre a sprint ativa.
     if (currentPage === 'raw') renderRaw();
@@ -356,7 +369,8 @@ async function syncMonday(force = true) {
     if (canAccessScreen('control-tower')) window.ControlTower?.refreshAlerts();
     window.Burndown?.refresh();
     const time = new Date(result.syncedAt).toLocaleString('pt-BR');
-    mondayMessage('monday-sync-status', `${result.rows.length} registros carregados de ${result.fetched} tarefas · ${result.skipped} sem Sprint reconhecida · ${time}${result.refreshing ? ' · atualizando com o Monday em segundo plano' : ''}.`, 'success');
+    if (result.source === 'metrics') mondayMessage('monday-sync-status', `Dados do Metrics · ${result.rows.length} registro(s) lidos do banco às ${time}.`, 'success');
+    else mondayMessage('monday-sync-status', `${result.rows.length} registros carregados de ${result.fetched} tarefas · ${result.skipped} sem Sprint reconhecida · ${time}${result.refreshing ? ' · atualizando com o Monday em segundo plano' : ''}.`, 'success');
     // A tela abriu com o último snapshot salvo; o servidor está buscando o novo e ele chega na próxima consulta.
     followUp = Boolean(result.refreshing) && mondayFollowUps < MONDAY_MAX_FOLLOW_UPS;
     mondayFollowUps = followUp ? mondayFollowUps + 1 : 0;
@@ -394,10 +408,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     mondayRefreshMinutes = config.refreshMinutes ?? 5;
     document.getElementById('monday-refresh').value = String(mondayRefreshMinutes);
     mondaySavedMap = config.map || {};
-    mondayReady = Boolean(config.boardId && config.hasToken);
+    mondayTasksSource = config.tasksSource === 'metrics' ? 'metrics' : 'monday';
+    mondayReady = mondayTasksSource === 'metrics' || Boolean(config.boardId && config.hasToken);
     if (mondayReady) {
-      mondayMessage('monday-connection', 'Credencial salva. Carregando colunas e dados do quadro...');
-      if (currentPage === 'settings') enterMondaySettings();
+      mondayMessage('monday-connection', config.tasksSource === 'metrics' ? 'Carregando dados do Metrics...' : 'Credencial salva. Carregando colunas e dados do quadro...');
+      if (currentPage === 'settings' && config.tasksSource !== 'metrics') enterMondaySettings();
       await syncMonday(false);
     } else {
       mondayMessage('monday-connection', 'Informe o quadro e o token; depois clique em Buscar colunas.');

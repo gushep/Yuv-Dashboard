@@ -6,7 +6,7 @@
  * - Tour da tela: o botão "Tour" no canto direito da barra superior explica a tela aberta (passos em screen-tours.js).
  */
 window.Tour = (() => {
-  const CURRENT = 'conta-v1';
+  const CURRENT = window.ScreenTours?.usesMetrics() ? 'metrics-v1' : 'conta-v1';
   const TV_SCREENS = ['bombeiro', 'sprint-panel', 'carousel'];
   const storageKey = id => `sprint-metrics-tour-${id}`;
   const seen = id => { try { return localStorage.getItem(storageKey(id)) === '1'; } catch { return false; } };
@@ -44,6 +44,16 @@ window.Tour = (() => {
       {screen: 'planning', element: '#pp-load', title: 'Planning · carga por time', description: 'A carga da mesa vem em duas partes: <strong>Full stack</strong> (capacidade já sem o Bombeiro, sem os cards de Suporte) e <strong>Projetos</strong>, cada uma com capacidade, planejado e disponível em horas e %, a cor do semáforo e as suas pessoas. Só entram as pessoas com time.'},
       {element: '#tb-hours', title: 'Horas da sprint na barra superior', description: 'Em todas as telas, a barra superior resume as horas da sprint em andamento (na tela Sprints, da sprint escolhida) numa tabela: para Capacidade, Full stack, Bombeiro e Projetos, o uso contra a capacidade e a coluna <strong>Disponível</strong>; nas linhas, <strong>Planejado</strong> (tempo estimado) e <strong>Realizado</strong> (tempo real), com a cor do semáforo. Clique nela para abrir o Capacity.'},
       {element: '#tb-avatar-btn', title: 'Reveja quando quiser', description: 'Este tour fica no menu da conta, no canto superior direito, em <strong>Tour das novidades</strong>.'}
+    ],
+    'metrics-v1': () => [
+      {title: 'Seu trabalho no Metrics', description: 'Acompanhe as tarefas, planeje sprints e registre as cerimônias no mesmo lugar.'},
+      {screen: 'raw', element: '#kb-board', title: 'Tarefas', description: 'Escolha Funil, Backlog ou Tarefas. Use as visualizações para alternar entre tabela e Kanban e guardar os filtros do quadro.'},
+      {screen: 'raw', element: '#kb-body', title: 'Detalhe da tarefa', description: 'Clique no nome para consultar os campos, comentários e histórico. No modal, veja as ações disponíveis para aprovar ou recusar demandas e planejar tarefas na sprint.'},
+      {screen: 'sprint', element: '#sprint-list', title: 'Lista de Sprints', description: 'Veja o período e a situação de cada sprint. Use o ícone de olho na linha para abrir os indicadores.'},
+      {screen: 'planning', element: '#pp-history', title: 'Planning', description: 'Estime as tarefas do Backlog com o time e grave as horas escolhidas na tarefa do Metrics.'},
+      {screen: 'daily-scrum', element: '#daily-board', title: 'Daily', description: 'Passe pelas tarefas de cada pessoa, registre impedimentos e acompanhe as responsabilidades até a conclusão.'},
+      {screen: 'sprint-review', element: '#rv-history', title: 'Review', description: 'Revise o que a sprint entregou, registre o aceite e transforme feedbacks em demandas do Funil.'},
+      {screen: 'sprint-retrospective', element: '#rt-history', title: 'Retrospectiva', description: 'Registre o que manter, melhorar e experimentar. Acompanhe as ações combinadas também na Daily.'}
     ],
     'conta-v1': () => [
       {title: 'Novidade: seu perfil e notificações', description: 'Agora você tem um perfil com foto, troca a própria senha e escolhe como quer saber do que muda nas tasks: no <strong>sininho</strong> do Metrics, por <strong>e-mail</strong> ou nos dois.'},
@@ -105,10 +115,19 @@ window.Tour = (() => {
   /** Rótulo da tela para o botão do tour; vazio quando a tela não tem tour. */
   const screenTitle = (screen = page()) => window.ScreenTours?.title(screen) || '';
 
-  /** Abre sozinho uma vez, depois que a tela inicial carregou, fora das telas de TV. */
+  /**
+   * Abre sozinho uma vez, depois que a tela inicial carregou, fora das telas de TV. Com o modal da task aberto (ex.: link
+   * `/tarefas?task=ID`), espera ele fechar: o tour atrás do modal deixaria uma camada bloqueando os cliques nele.
+   */
   function autoStart() {
     if (seen(CURRENT)) return;
-    setTimeout(() => { if (!TV_SCREENS.includes(page()) && page() !== 'no-access') start(CURRENT); }, 1500);
+    const startWhenFree = () => {
+      if (seen(CURRENT) || driverObj?.isActive() || TV_SCREENS.includes(page()) || page() === 'no-access') return;
+      const modal = document.getElementById('item-modal');
+      if (modal?.open) { modal.addEventListener('close', () => setTimeout(startWhenFree, 300), {once: true}); return; }
+      start(CURRENT);
+    };
+    setTimeout(startWhenFree, 1500);
   }
   document.addEventListener('DOMContentLoaded', () => { if (window.driver?.js?.driver) autoStart(); });
   return {start, startScreen, screenTitle, seen, CURRENT};

@@ -5,6 +5,8 @@
  * O infográfico é um slide 16:9 (1600 × 900), ajustado à largura da tela, à tela cheia e à impressão (uma página).
  */
 window.ScrumIndicators = (() => {
+  /** "Metrics" com as tasks próprias como fonte, senão "Monday" (dataSourceName, em monday-client.js). */
+  const sourceName = () => typeof dataSourceName === 'function' ? dataSourceName() : 'Monday';
   const el = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const rules = () => window.SprintRules;
@@ -125,7 +127,7 @@ window.ScrumIndicators = (() => {
   function render() {
     if (!state.active) return;
     const list = startedSprints();
-    if (!list.length) { el('si-period').textContent = 'Aguardando os dados do Monday...'; el('si-stage').innerHTML = ''; return; }
+    if (!list.length) { el('si-period').textContent = `Aguardando os dados do ${sourceName()}...`; el('si-stage').innerHTML = ''; return; }
     if (![state.beforeFrom, state.beforeTo, state.afterFrom, state.afterTo].every(sprint => list.includes(sprint))) applyDefaults(list);
     renderFilters(list);
     const before = between(list, state.beforeFrom, state.beforeTo), after = between(list, state.afterFrom, state.afterTo);
@@ -186,7 +188,7 @@ window.ScrumIndicators = (() => {
             <div class="si-legend"><span><i class="line" style="background:#0f172a"></i>Produtividade</span><span><i class="line" style="background:#e8890c"></i>Meta 90%</span></div></div>
         </section>
       </div>
-      <footer class="si-foot"><span><b>Fonte:</b> quadro de Tarefas do Monday, pelo YUV Sprint Metrics.</span><span>${note}</span></footer>`;
+      <footer class="si-foot"><span><b>Fonte:</b> quadro de Tarefas do ${sourceName()}, pelo YUV Sprint Metrics.</span><span>${note}</span></footer>`;
   }
 
   function frontHtml(front, before, after) {

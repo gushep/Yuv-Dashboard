@@ -3,6 +3,8 @@
  * pessoa joga a carta com as horas virada para baixo, o Maestro revela e escolhe entre a estimativa da IA e a média do time.
  * As regras ficam no servidor (PlanningService); a tela consulta a mesa a cada poucos segundos enquanto está aberta. */
 window.Planning = (() => {
+  /** "Metrics" com as tasks próprias como fonte, senão "Monday" (dataSourceName, em monday-client.js). */
+  const sourceName = () => typeof dataSourceName === 'function' ? dataSourceName() : 'Monday';
   const POLL_MS = 2500;
   const el = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -205,8 +207,8 @@ window.Planning = (() => {
       const cards = review.cards || [];
       const estimate = cards.reduce((sum, card) => sum + (card.estimate || 0), 0);
       el('pp-center').innerHTML = `<p class="pp-review-banner"><strong>Planning da ${escape(name)} · somente leitura</strong>
-        <span>Planejada fora do app: sem cartas nem decisões registradas · ${cards.length} card(s) na sprint · ${hours(estimate)} estimadas no Monday</span>${goal}</p>`;
-      section.innerHTML = `<h2>Cards da sprint · ${cards.length} card(s) · ${hours(estimate)} <small class="pp-review-hint">Tempo estimado do Monday</small></h2>
+        <span>Planejada fora do app: sem cartas nem decisões registradas · ${cards.length} card(s) na sprint · ${hours(estimate)} estimadas no ${sourceName()}</span>${goal}</p>`;
+      section.innerHTML = `<h2>Cards da sprint · ${cards.length} card(s) · ${hours(estimate)} <small class="pp-review-hint">Tempo estimado do ${sourceName()}</small></h2>
         <div class="pp-estimated-list">${cards.length ? cards.map(card => `<span class="pp-estimated-item">
           ${itemLink(card)}
           <strong>${card.estimate === null ? '—' : hours(card.estimate)}</strong><small>${escape(card.owner || 'sem responsável')}</small></span>`).join('') : '<p class="pp-muted">Nenhum card nesta sprint.</p>'}</div>${dailies}`;
@@ -375,7 +377,7 @@ window.Planning = (() => {
     // Com uma carta na mesa, a mão continua liberada: jogar outra interrompe a estimativa atual (com confirmação).
     const title = data.round ? `Interromper a estimativa de "${data.round.item.name}" e jogar esta carta` : 'Jogar esta carta na mesa';
     el('pp-hand').innerHTML = !hand.available
-      ? '<p class="pp-muted">As cartas do Backlog aparecem depois da próxima atualização dos dados do Monday (a cada 15 minutos).</p>'
+      ? (sourceName() === 'Metrics' ? '<p class="pp-muted">Não há cartas no Backlog: prepare as tasks no quadro Backlog.</p>' : '<p class="pp-muted">As cartas do Backlog aparecem depois da próxima atualização dos dados do Monday (a cada 15 minutos).</p>')
       : cards.length ? cards.map(card => `<button type="button" class="pp-hand-card" data-play="${escape(card.Id)}" data-name="${escape(card.Nome)}" ${state.busy ? 'disabled' : ''} title="${escape(title)}">
           <span class="pp-hand-top"><span>${escape(card.Tipo || 'Card')}</span><span class="pp-prio">${escape(card.Prioridade || '')}</span></span>
           <strong>${escape(card.Nome)}</strong>
@@ -506,7 +508,7 @@ window.Planning = (() => {
   function openSprintDialog() {
     const options = state.data?.sprintOptions || [];
     el('pp-sprint-select').replaceChildren(new Option('Selecione a sprint', ''), ...options.map(sprint => new Option(`${sprint.name} · ${shortDate(sprint.start)} a ${shortDate(sprint.end)}`, String(sprint.number))));
-    el('pp-sprint-message').textContent = options.length ? '' : 'Não há sprint atual ou futura no cronograma de sprints do Monday.';
+    el('pp-sprint-message').textContent = options.length ? '' : `Não há sprint atual ou futura no cronograma de sprints do ${sourceName()}.`;
     el('pp-sprint-dialog').showModal();
   }
 

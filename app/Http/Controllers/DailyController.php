@@ -7,6 +7,7 @@ use App\Models\MondayConnection;
 use App\Models\RetrospectiveAction;
 use App\Services\DailyService;
 use App\Services\RetrospectiveService;
+use App\Services\TaskIntake;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -66,13 +67,14 @@ class DailyController extends Controller
             'description' => ['required', 'string', 'max:2000'],
             'responsible_id' => ['nullable', 'integer', Rule::exists('users', 'id')],
             'item_id' => ['nullable', 'string', 'regex:/^\d{1,20}$/'],
+            'task_id' => ['nullable', 'integer', 'min:1'],
         ], [
             'description.required' => 'Descreva a ação ou a questão.',
             'description.max' => 'A ação deve ter no máximo 2.000 caracteres.',
             'responsible_id.exists' => 'Escolha um responsável cadastrado.',
         ]);
 
-        return $this->respond($request, (int) $data['sprint'], fn () => $this->daily->open($this->connection(), $request->user(), (int) $data['sprint'], $data['description'], $data['responsible_id'] ?? null, $data['item_id'] ?? null));
+        return $this->respond($request, (int) $data['sprint'], fn () => $this->daily->open($this->connection(), $request->user(), (int) $data['sprint'], $data['description'], $data['responsible_id'] ?? null, TaskIntake::usesMetrics() && isset($data['task_id']) ? (string) $data['task_id'] : ($data['item_id'] ?? null)));
     }
 
     public function complete(Request $request, DailyAction $action): JsonResponse
@@ -132,7 +134,7 @@ class DailyController extends Controller
     private function connection(): MondayConnection
     {
         $connection = MondayConnection::current();
-        if (blank($connection->token) || blank($connection->board_id)) {
+        if (! TaskIntake::usesMetrics() && (blank($connection->token) || blank($connection->board_id))) {
             throw new RuntimeException('Integração com o Monday não configurada.');
         }
 

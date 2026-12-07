@@ -4,6 +4,8 @@ namespace App\Http\Requests;
 
 use App\Models\User;
 use App\Screen;
+use App\TaskAction;
+use App\TaskBoard;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -38,6 +40,9 @@ class UserRequest extends FormRequest
             'can_conduct_planning' => ['sometimes', 'boolean'],
             'can_estimate_planning' => ['sometimes', 'boolean'],
             'can_use_mcp' => ['sometimes', 'boolean'],
+            'board_permissions' => ['sometimes', 'nullable', 'array:'.implode(',', TaskBoard::values())],
+            'board_permissions.*' => ['array'],
+            'board_permissions.*.*' => [Rule::enum(TaskAction::class)],
         ];
     }
 
@@ -74,6 +79,9 @@ class UserRequest extends FormRequest
             'screens.present' => 'Selecione as telas que o usuário pode acessar.',
             'screens.*.distinct' => 'Tela repetida na seleção.',
             'screens.*.enum' => 'Tela inválida.',
+            'board_permissions.array' => 'Quadro inválido nas permissões dos quadros.',
+            'board_permissions.*.array' => 'Informe as ações de cada quadro em uma lista.',
+            'board_permissions.*.*.enum' => 'Ação inválida nas permissões dos quadros.',
         ];
     }
 

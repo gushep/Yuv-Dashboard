@@ -4,14 +4,17 @@ use App\Models\McpAuditLog;
 use App\Models\MondayConnection;
 use App\Models\PassportKey;
 use App\Models\ReleaseSummary;
+use App\Models\Task;
 use App\Models\User;
 use App\Notifications\DailyDigestNotification;
 use App\Services\BombeiroNotifier;
 use App\Services\CeremonyActionNotifier;
 use App\Services\DailyDigestBuilder;
 use App\Services\MondayActivityImporter;
+use App\Services\MondayMirror;
 use App\Services\MondaySnapshotService;
 use App\Services\SprintReleaseService;
+use App\Services\TaskFieldOptionSync;
 use App\Services\TaskNotifier;
 use App\Support\DarkThemeStylesheet;
 use App\Support\NotificationPreferences;
@@ -77,9 +80,11 @@ Artisan::command('monday:refresh', function (MondaySnapshotService $snapshots, M
 
         return 0;
     }
+    // Com as tasks próprias do Metrics como fonte, o log de atividades do Monday não é mais copiado.
+    $ownTasks = config('metrics.tasks_source') === 'metrics';
     try {
         $snapshot = $snapshots->current($connection, 0, true);
-        $imported = $importer->import($connection);
+        $imported = $ownTasks ? ['imported' => 0] : $importer->import($connection);
         $snapshots->withFrozenSprints($snapshot, $connection);
     } catch (ConnectionException|RuntimeException $exception) {
         report($exception);
@@ -88,6 +93,13 @@ Artisan::command('monday:refresh', function (MondaySnapshotService $snapshots, M
         return 1;
     }
     $this->info(count($snapshot['rows'])." registro(s) atualizados e {$imported['imported']} evento(s) novo(s) copiado(s).");
+    if ($ownTasks) {
+        // Os avisos das tasks próprias (sininho, e-mail e canal do Bombeiro) saem na hora pelo OwnTaskNotifier; o log e
+        // os comentários do Monday não são mais consultados.
+        $this->warn('Tasks próprias do Metrics ligadas (METRICS_TASKS_SOURCE=metrics): o log de atividades e os comentários do Monday não foram consultados.');
+
+        return 0;
+    }
     // Com o log em dia, as mudanças de status dos cards de Suporte vão para o canal do Bombeiro.
     $notified = $notifier->statusChanges($connection, $snapshot);
     if ($notified > 0) {
@@ -116,7 +128,9 @@ Artisan::command('monday:refresh', function (MondaySnapshotService $snapshots, M
     return 0;
 })->purpose('Atualiza os cards e os quadros das abas do Monday, copia o log de atividades e avisa o canal do Bombeiro, sem depender do dashboard aberto');
 
-Schedule::command('monday:refresh')->everyFifteenMinutes()->withoutOverlapping(30);
+// Só com o Monday como fonte: com as tasks do Metrics, nada é puxado do Monday sozinho (só a sincronização final, pedida nas Configurações).
+Schedule::command('monday:refresh')->everyFifteenMinutes()->withoutOverlapping(30)
+    ->when(fn (): bool => config('metrics.tasks_source') !== 'metrics');
 
 Artisan::command('notifications:digest', function (MondaySnapshotService $snapshots, DailyDigestBuilder $builder) {
     $now = now(NotificationPreferences::TIMEZONE);
@@ -130,13 +144,16 @@ Artisan::command('notifications:digest', function (MondaySnapshotService $snapsh
         return $preferences->wantsDigest() && $now->hour >= $preferences->digestHour
             && ($preferences->lastDigestAt === null || $preferences->lastDigestAt->lessThan($today));
     });
-    $connection = MondayConnection::current();
-    if ($users->isEmpty() || $connection->board_id === '' || ! $connection->token) {
+    if ($users->isEmpty()) {
         return 0;
     }
+    // Sem o Monday configurado (ou com as tasks próprias como fonte), o resumo sai só com as tasks próprias do Metrics e
+    // as ações da Daily e da Retro, sem consultar o Monday.
+    $connection = MondayConnection::current();
+    $connected = config('metrics.tasks_source') !== 'metrics' && $connection->board_id !== '' && filled($connection->token);
     [$start, $end] = DailyDigestBuilder::period($today);
     try {
-        $digests = $builder->build($connection, $users, $start, $end, $snapshots->current($connection, 900));
+        $digests = $builder->build($connected ? $connection : null, $users, $start, $end, $connected ? $snapshots->current($connection, 900) : []);
     } catch (ConnectionException|RuntimeException $exception) {
         report($exception);
         $this->error('Falha ao montar o resumo diário: '.$exception->getMessage());
@@ -230,3 +247,67 @@ Artisan::command('release:summaries-import {file : Arquivo JSON com {"items": [{
 
     return 0;
 })->purpose('Grava os resumos de release escritos para os cards exportados');
+
+Artisan::command('monday:sync-field-options', function (TaskFieldOptionSync $sync) {
+    $connection = MondayConnection::current();
+    if (! $connection->token) {
+        $this->warn('Monday não configurado: nada a copiar.');
+
+        return 0;
+    }
+    try {
+        $result = $sync->sync($connection);
+    } catch (ConnectionException|RuntimeException $exception) {
+        report($exception);
+        $this->error('Falha ao ler as opções do Monday: '.$exception->getMessage());
+
+        return 1;
+    }
+    foreach ($sync->skipped as $board) {
+        $this->warn("{$board}: quadro excluído no Monday; as opções já copiadas continuam no Metrics.");
+    }
+    foreach ($result as $board => $fields) {
+        $this->info("{$board}: ".collect($fields)->map(fn (int $total, string $field): string => "{$field} {$total}")->implode(', ').' opção(ões).');
+    }
+
+    return 0;
+})->purpose('Copia do Monday as opções de status, tipo e prioridade dos quadros Funil, Backlog e Tarefas para as tasks do Metrics (só leitura no Monday)');
+
+Artisan::command('metrics:mirror-retry {--failed : Só as pendências que já falharam}', function (MondayMirror $mirror) {
+    if (! $mirror->enabled()) {
+        $this->warn('Espelho no Monday desligado (METRICS_MIRROR_TO_MONDAY): nada a reenviar.');
+
+        return 0;
+    }
+    $sent = $failed = 0;
+    foreach ($mirror->pendingTaskIds((bool) $this->option('failed')) as $taskId) {
+        $task = Task::withTrashed()->find($taskId);
+        if ($task === null) {
+            continue;
+        }
+        try {
+            $mirror->push($task);
+            $sent++;
+        } catch (Throwable $exception) {
+            $failed++;
+            $this->error("Task {$taskId}: {$exception->getMessage()}");
+        }
+    }
+    $this->info("{$sent} task(s) espelhada(s) no Monday e {$failed} com falha.");
+
+    return $failed > 0 ? 1 : 0;
+})->purpose('Reenvia ao Monday as pendências do espelho das tasks (as que falharam ou ficaram na fila)');
+
+// O reenvio roda sem worker da fila; desligado, o comando só avisa e sai.
+Schedule::command('metrics:mirror-retry')->everyFifteenMinutes()->withoutOverlapping(30);
+
+// Convivência: traz do Monday o que mudou nas tasks. Só roda com METRICS_PULL_FROM_MONDAY ligado e o Monday como fonte.
+Schedule::command('metrics:pull-monday')->everyFifteenMinutes()->withoutOverlapping(30)
+    ->when(fn (): bool => (bool) config('metrics.pull_from_monday') && config('metrics.tasks_source') !== 'metrics');
+
+// Sincronização final com o Monday: o botão das Configurações só registra o pedido; produção não tem worker da fila, então o
+// agendador confere a cada minuto e roda o pedido pendente (o próprio comando trava para não rodar duas vezes).
+Schedule::command('metrics:final-sync --pending')->everyMinute()->withoutOverlapping(240);
+
+// Automações dos quadros com o gatilho "a data chegar": uma vez por dia, de manhã em São Paulo.
+Schedule::command('metrics:board-automations-daily')->dailyAt('07:00')->timezone(NotificationPreferences::TIMEZONE)->withoutOverlapping(30);

@@ -17,7 +17,7 @@
     <div class="burndown-panels" id="burndown-panels"></div>
     <section class="burndown-card burndown-sla">
       <h2>SLA do suporte</h2>
-      <p class="burndown-note">Tempo de atendimento dos cards de Tipo Suporte desta sprint: da abertura do card no Monday até o status Implementado, em tempo corrido (inclui noites e fins de semana).</p>
+      <p class="burndown-note">Tempo de atendimento dos cards de Tipo Suporte desta sprint: da abertura do card no {{ config('metrics.tasks_source') === 'metrics' ? 'Metrics' : 'Monday' }} até o status Implementado, em tempo corrido (inclui noites e fins de semana).</p>
       <div class="burndown-facts" id="burndown-sla-facts"></div>
       <div id="burndown-sla-table"></div>
     </section>
@@ -31,9 +31,9 @@
       </dl>
       <ul>
         <li><b>Geral:</b> todos os cards da sprint. <b>Suporte:</b> cards com Tipo Suporte, independente do campo Planejada. <b>Planejado e não planejado:</b> todos os demais. Suporte + Planejado e não planejado = Geral.</li>
-        <li>Só dias úteis (segunda a sexta), sem feriados configurados. Cada ponto é o estado no fim do dia, reconstituído pelo log de atividades do Monday.</li>
+        <li>Só dias úteis (segunda a sexta), sem feriados configurados. Cada ponto é o estado no fim do dia, reconstituído pelo histórico do {{ config('metrics.tasks_source') === 'metrics' ? 'Metrics' : 'Monday' }}.</li>
         <li>Cancelado, Descontinuado e Despriorizado ficam fora de todas as linhas, inclusive do escopo.</li>
-        <li>O dia de hoje é parcial: vale o estado da última sincronização com o Monday.</li>
+        <li>O dia de hoje é parcial: vale o estado da última sincronização com o {{ config('metrics.tasks_source') === 'metrics' ? 'Metrics' : 'Monday' }}.</li>
         <li>Ritmo médio = concluídos ÷ dias úteis decorridos. Ritmo necessário = restante ÷ dias úteis que faltam, contando hoje.</li>
         <li>SLA: a abertura é a criação do card no log de atividades copiado; cards criados antes do início do log ficam com tempo desconhecido e fora da média. Cards em aberto mostram há quanto tempo estão abertos e também ficam fora da média.</li>
       </ul>

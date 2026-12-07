@@ -1,6 +1,6 @@
 /* Cadastro de usuários: dados e telas liberadas para cada pessoa. */
 window.Users = (() => {
-  const state = {active:false, users:[], screens:[], editing:null, saving:false};
+  const state = {active:false, users:[], screens:[], boards:[], taskActions:[], boardPermissions:{}, editing:null, saving:false};
   const el = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const baseUrl = () => el('page-users').dataset.url;
@@ -40,13 +40,39 @@ window.Users = (() => {
     setSelected(keep);
   }
 
+  /* Quadros de tasks: sem permissões próprias, a grade mostra (travada) o padrão, que segue "Atualizar cards". */
+  function defaultBoardPermissions() {
+    const actions = el('users-update-items').checked ? state.taskActions.map(action => action.value) : ['view', 'comment'];
+    return Object.fromEntries(state.boards.map(board => [board.value, [...actions]]));
+  }
+  function renderBoardGrid() {
+    const custom = el('users-boards-custom').checked;
+    const permissions = custom ? state.boardPermissions : defaultBoardPermissions();
+    const head = `<thead><tr><th>Quadro</th>${state.taskActions.map(action => `<th>${escape(action.label)}</th>`).join('')}</tr></thead>`;
+    const rows = state.boards.map(board => `<tr><td>${escape(board.label)}</td>${state.taskActions.map(action => `<td><input type="checkbox" data-board="${escape(board.value)}" data-action="${escape(action.value)}" aria-label="${escape(`${action.label} em ${board.label}`)}" ${(permissions[board.value] || []).includes(action.value) ? 'checked' : ''} ${custom ? '' : 'disabled'}></td>`).join('')}</tr>`).join('');
+    el('users-boards-table').innerHTML = `${head}<tbody>${rows}</tbody>`;
+  }
+  function setBoardPermissions(custom, permissions) {
+    el('users-boards-custom').checked = custom;
+    state.boardPermissions = JSON.parse(JSON.stringify(permissions || defaultBoardPermissions()));
+    renderBoardGrid();
+  }
+  function toggleBoardAction(input) {
+    const actions = new Set(state.boardPermissions[input.dataset.board] || []);
+    if (input.checked) { actions.add(input.dataset.action); if (input.dataset.action !== 'view') actions.add('view'); }
+    else { actions.delete(input.dataset.action); if (input.dataset.action === 'view') actions.clear(); }
+    state.boardPermissions[input.dataset.board] = state.taskActions.map(action => action.value).filter(value => actions.has(value));
+    renderBoardGrid();
+  }
+  function boardPermissionsPayload() { return el('users-boards-custom').checked ? state.boardPermissions : null; }
+
   function renderTable() {
     if (!state.users.length) { el('users-body').innerHTML = '<tr><td colspan="4" class="users-none">Nenhum usuário cadastrado.</td></tr>'; return; }
     el('users-body').innerHTML = state.users.map(user => {
       const screens = user.screens.length
         ? `<div class="users-screen-list">${user.screens.map(value => `<span class="b">${escape(screenLabel(value))}</span>`).join('')}</div>`
         : '<span class="users-none">Sem acesso a nenhuma tela</span>';
-      const permissions = [user.canUpdateItems && 'Atualiza cards', user.canCreateTickets && 'Abre tickets', user.canConductPlanning && 'Maestro Scrum', user.canEstimatePlanning && 'Estima na planning', user.canUseMcp && 'Acesso ao MCP'].filter(Boolean);
+      const permissions = [user.canUpdateItems && 'Atualiza cards', user.canCreateTickets && 'Abre tickets', user.canConductPlanning && 'Maestro Scrum', user.canEstimatePlanning && 'Estima na planning', user.canUseMcp && 'Acesso ao MCP', user.customBoardPermissions && 'Quadros: permissões próprias'].filter(Boolean);
       const statusPermission = permissions.length ? `<div class="users-screen-list users-perm-list">${permissions.map(label => `<span class="b users-perm">${label}</span>`).join('')}</div>` : '';
       const isMe = user.id === currentUserId();
       return `<tr>
@@ -66,6 +92,7 @@ window.Users = (() => {
     state.editing = null;
     el('users-form').reset();
     setSelected([]);
+    setBoardPermissions(false);
     el('users-form-title').textContent = 'Novo usuário';
     el('users-password-label').textContent = 'Senha (mínimo 8 caracteres)';
     el('users-password').placeholder = '';
@@ -88,6 +115,7 @@ window.Users = (() => {
     el('users-conduct-planning').checked = user.canConductPlanning;
     el('users-estimate-planning').checked = user.canEstimatePlanning;
     el('users-use-mcp').checked = user.canUseMcp;
+    setBoardPermissions(user.customBoardPermissions, user.boardPermissions);
     el('users-form-title').textContent = `Editar ${user.name}`;
     el('users-save').textContent = 'Salvar alterações';
     el('users-cancel').hidden = false;
@@ -101,7 +129,10 @@ window.Users = (() => {
       const result = await request(baseUrl());
       state.users = result.users;
       state.screens = result.screens;
+      state.boards = result.boards || [];
+      state.taskActions = result.taskActions || [];
       renderScreenOptions();
+      if (!el('users-boards-custom').checked) setBoardPermissions(false);
       renderTable();
     } catch (error) {
       message(error.message, 'error');
@@ -114,7 +145,7 @@ window.Users = (() => {
     state.saving = true;
     el('users-save').disabled = true;
     const editing = state.editing;
-    const body = {name:el('users-name').value.trim(), email:el('users-email').value.trim(), password:el('users-password').value, screens:selectedScreens(), can_update_items:el('users-update-items').checked, can_create_tickets:el('users-create-tickets').checked, can_conduct_planning:el('users-conduct-planning').checked, can_estimate_planning:el('users-estimate-planning').checked, can_use_mcp:el('users-use-mcp').checked};
+    const body = {name:el('users-name').value.trim(), email:el('users-email').value.trim(), password:el('users-password').value, screens:selectedScreens(), can_update_items:el('users-update-items').checked, can_create_tickets:el('users-create-tickets').checked, can_conduct_planning:el('users-conduct-planning').checked, can_estimate_planning:el('users-estimate-planning').checked, can_use_mcp:el('users-use-mcp').checked, board_permissions:boardPermissionsPayload()};
     try {
       await request(editing ? `${baseUrl()}/${editing}` : baseUrl(), editing ? 'PUT' : 'POST', body);
       resetForm();
@@ -163,6 +194,9 @@ window.Users = (() => {
     el('users-screens').addEventListener('change', updateCount);
     el('users-screens-all').onclick = () => setSelected(state.screens.map(screen => screen.value));
     el('users-screens-none').onclick = () => setSelected([]);
+    el('users-update-items').addEventListener('change', () => { if (!el('users-boards-custom').checked) setBoardPermissions(false); });
+    el('users-boards-custom').addEventListener('change', () => setBoardPermissions(el('users-boards-custom').checked, el('users-boards-custom').checked ? defaultBoardPermissions() : null));
+    el('users-boards-table').addEventListener('change', event => { if (event.target.matches('input[data-board]')) toggleBoardAction(event.target); });
     el('users-body').addEventListener('click', event => {
       const button = event.target.closest('button');
       if (button?.dataset.edit) startEdit(Number(button.dataset.edit));

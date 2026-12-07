@@ -117,7 +117,7 @@ window.NewTicket = (() => {
     const feature = created.kind === 'feature';
     const summary = feature
       ? `<strong>#${escape(created.id)}</strong> foi aberta no <strong>${escape(created.boardName || 'Funil de Demandas')}</strong> com status ${escape(state.featureOptions?.status || 'Novo')}${sent ? ` e ${sent} evidência(s)` : ''}. O time de produto avalia e prioriza junto às demais demandas.`
-      : `<strong>#${escape(created.id)}</strong> foi aberto no Monday na <strong>Sprint ${escape(created.sprint.number)}</strong>, com tipo Suporte e status Backlog${sent ? ` e ${sent} imagem(ns)/anexo(s) na descrição` : ''}.`;
+      : `<strong>#${escape(created.id)}</strong> foi aberto ${created.source === 'metrics' ? 'no Metrics' : 'no Monday'}${created.sprint ? ` na <strong>Sprint ${escape(created.sprint.number)}</strong>` : ' sem sprint'}, com tipo Suporte e status ${escape(created.status || 'Backlog')}${sent ? ` e ${sent} imagem(ns)/anexo(s) na descrição` : ''}.${created.warning ? ` ${escape(created.warning)}` : ''}`;
     const canRetry = state.failed.length && (feature || created.commentId);
     return `<div class="nt-success">
         <div class="nt-success-icon" aria-hidden="true">✓</div>
@@ -125,7 +125,7 @@ window.NewTicket = (() => {
         ${state.failed.length ? `<p class="nt-warning">Não foi possível anexar: ${state.failed.map(entry => `${escape(entry.file.name)} (${escape(entry.error)})`).join('; ')}.</p>` : ''}
         <div class="nt-actions">
           ${canRetry ? `<button type="button" class="nt-secondary" data-retry ${state.saving ? 'disabled' : ''}>${state.saving ? 'Enviando...' : 'Tentar anexar de novo'}</button>` : ''}
-          ${window.ItemDetail && canAccessScreen('raw') ? '<button type="button" class="nt-secondary" data-details>Ver detalhes</button>' : ''}
+          ${window.ItemDetail && canAccessScreen('raw') && created.source !== 'metrics' ? '<button type="button" class="nt-secondary" data-details>Ver detalhes</button>' : ''}
           <button type="button" class="nt-primary" data-another>${feature ? 'Abrir outra demanda' : 'Abrir outro ticket'}</button>
         </div>
       </div>`;
@@ -159,7 +159,7 @@ window.NewTicket = (() => {
 
   /** Opções em botões (prioridade e severidade), com a orientação de cada uma abaixo. */
   function renderLevels(name, levels, guide, loading) {
-    if (!levels) return `<div class="nt-priority-list"><span class="nt-muted">${loading ? 'Carregando opções do Monday...' : 'Opções indisponíveis.'}</span></div>`;
+    if (!levels) return `<div class="nt-priority-list"><span class="nt-muted">${loading ? 'Carregando opções...' : 'Opções indisponíveis.'}</span></div>`;
     const rank = level => Object.keys(guide).includes(level) ? Object.keys(guide).indexOf(level) : Infinity;
     levels = [...levels].sort((a, b) => rank(a) - rank(b));
     return `<div class="nt-priority-list">${levels.map(level => `<label class="nt-priority ${PRIORITY_CLASS[level] || 'neutral'}">
@@ -178,10 +178,11 @@ window.NewTicket = (() => {
 
   function renderSupportForm() {
     const options = state.options;
-    const sprint = options ? `Sprint ${options.sprint.number}` : state.loading ? 'Sprint atual…' : 'Sprint atual';
+    // Com as tasks no Metrics, sem sprint aberta hoje o ticket fica sem sprint.
+    const sprint = options?.sprint ? `Sprint ${options.sprint.number}` : options ? 'Sem sprint atual' : state.loading ? 'Sprint atual…' : 'Sprint atual';
     return `<form class="nt-form" novalidate>
         <div class="nt-fixed" aria-label="Valores definidos automaticamente">
-          <span class="nt-chip">Tipo: <b>Suporte</b></span><span class="nt-chip">Status: <b>Backlog</b></span><span class="nt-chip">${escape(sprint)}${options ? ' <b>(atual)</b>' : ''}</span>
+          <span class="nt-chip">Tipo: <b>Suporte</b></span><span class="nt-chip">Status: <b>${escape(options?.status || 'Backlog')}</b></span><span class="nt-chip">${escape(sprint)}${options?.sprint ? ' <b>(atual)</b>' : ''}</span>
           <button type="button" class="nt-link nt-change-kind" data-change-kind>← Trocar tipo</button>
         </div>
         <label class="nt-field"><span>Título <span class="nt-req">*</span></span>
@@ -241,7 +242,7 @@ window.NewTicket = (() => {
         ${text('description')}
         <fieldset class="nt-field"><legend>Quem é afetado? ${required}</legend><span class="nt-hint">Quem a ideia ou o problema afeta? Marque todos que se aplicam.</span>
           <div class="nt-checks">${options ? options.affected.map(option => `<label class="nt-check"><input type="checkbox" name="affected" value="${escape(option)}"><span>${escape(option)}</span></label>`).join('')
-            : `<span class="nt-muted">${state.featureLoading ? 'Carregando opções do Monday...' : 'Opções indisponíveis.'}</span>`}</div>
+            : `<span class="nt-muted">${state.featureLoading ? 'Carregando opções...' : 'Opções indisponíveis.'}</span>`}</div>
         </fieldset>
         ${text('solution')}
         <div class="nt-field"><span>Evidências ${mark(true)}</span><span class="nt-hint">Prints, vídeos, documentos ou e-mails que sustentam a solicitação.</span>
@@ -391,7 +392,7 @@ window.NewTicket = (() => {
     state.saving = true;
     current.querySelector('.nt-primary').disabled = true;
     current.querySelector('.nt-primary').textContent = 'Criando...';
-    message(feature ? 'Criando a demanda no Funil de Demandas...' : 'Criando o ticket no Monday...', 'info');
+    message(feature ? 'Criando a demanda no Funil de Demandas...' : 'Criando o ticket...', 'info');
     try {
       const created = await mondayRequest(url, payload);
       state.created = {...created, kind:state.kind, attached:0};

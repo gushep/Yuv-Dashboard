@@ -109,6 +109,24 @@ class MondayActivityImportTest extends TestCase
         $this->assertSame(1, MondayActivityEvent::query()->count());
     }
 
+    public function test_monday_refresh_with_own_tasks_does_not_call_monday_and_warns(): void
+    {
+        config(['metrics.tasks_source' => 'metrics']);
+        $this->configureMonday(['Sprint' => 'sprint', 'Status' => 'status']);
+        Http::preventStrayRequests();
+        Http::fake(['api.monday.com/v2' => fn (Request $request) => Http::response(str_contains($request['query'], 'activity_logs')
+            ? $this->page([$this->log('e1', 'create_pulse', '17593344000000000', ['pulse_id' => 101])])
+            : $this->board())]);
+
+        $this->artisan('monday:refresh')
+            ->expectsOutputToContain('0 evento(s) novo(s)')
+            ->expectsOutputToContain('o log de atividades e os comentários do Monday não foram consultados')
+            ->assertSuccessful();
+
+        $this->assertSame(0, MondayActivityEvent::query()->count());
+        Http::assertNothingSent();
+    }
+
     public function test_monday_refresh_is_scheduled_every_fifteen_minutes(): void
     {
         $this->artisan('schedule:list')->expectsOutputToContain('monday:refresh')->assertSuccessful();

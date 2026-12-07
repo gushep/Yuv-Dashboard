@@ -7,8 +7,13 @@ use App\Models\MondayActivityEvent;
 use App\Models\MondayConnection;
 use App\Models\MondayItemComment;
 use App\Models\RetrospectiveAction;
+use App\Models\Task;
+use App\Models\TaskComment;
+use App\Models\TaskEvent;
 use App\Models\User;
 use App\Notifications\DailyDigestNotification;
+use App\Notifications\TaskActivityNotification;
+use App\Observers\TaskObserver;
 use App\Support\NotificationPreferences;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -16,14 +21,25 @@ use Illuminate\Support\Collection;
 /**
  * Monta o resumo diário de cada pessoa: mudanças de status (anterior → novo), outras alterações, comentários e as ações
  * da Daily e da Retro do período (o dia útil anterior; na segunda, de sexta a domingo). Ignora o que a própria pessoa fez.
+ * As mudanças vêm do log do Monday (quadro Tarefas, quando a integração está configurada) e do histórico próprio das
+ * tasks do Metrics; uma task própria coberta pelo Monday entra só uma vez, pelo Monday (ver ownActivity).
  *
  * @phpstan-import-type Digest from DailyDigestNotification
+ *
+ * @phpstan-type OwnActivity array{events: Collection<int, TaskEvent>, comments: Collection<int, TaskComment>, involved: array<int, list<int>>, names: array<int, string>}
  */
 class DailyDigestBuilder
 {
     private const MAX_CHANGES = 30;
 
-    public function __construct(private MondayService $monday, private TaskChangeReader $reader, private TaskNotifier $notifier, private TaskInvolvement $involvement) {}
+    public function __construct(
+        private MondayService $monday,
+        private TaskChangeReader $reader,
+        private TaskNotifier $notifier,
+        private TaskInvolvement $involvement,
+        private OwnTaskChangeReader $ownReader,
+        private OwnTaskInvolvement $ownInvolvement,
+    ) {}
 
     /**
      * Período coberto pelo resumo enviado no dia informado.
@@ -45,25 +61,61 @@ class DailyDigestBuilder
      * @param  array{rows?: list<array<string, mixed>>, unassignedSupport?: list<array<string, mixed>>}  $snapshot
      * @return array<int, Digest|null> por id da pessoa
      */
-    public function build(MondayConnection $connection, Collection $users, Carbon $start, Carbon $end, array $snapshot): array
+    public function build(?MondayConnection $connection, Collection $users, Carbon $start, Carbon $end, array $snapshot): array
     {
-        $token = (string) $connection->token;
-        $columns = $this->reader->columns($connection);
-        $events = $this->reader->events($connection)->where('occurred_at', '>=', $start->copy()->utc())->where('occurred_at', '<', $end->copy()->utc())
-            ->orderBy('occurred_at')->orderBy('id')->get();
-        $comments = MondayItemComment::query()->where('board_id', (string) $connection->board_id)
-            ->where('posted_at', '>=', $start->copy()->utc())->where('posted_at', '<', $end->copy()->utc())->orderBy('posted_at')->get();
-        $itemIds = array_values(array_unique(array_map('strval', [...$events->pluck('item_id')->all(), ...$comments->pluck('item_id')->all()])));
-        $involvement = $this->involvement->resolve($token, $itemIds);
-        $names = $this->names($token, $events);
+        $columns = [];
+        $events = new Collection;
+        $comments = new Collection;
+        $involvement = [];
+        $names = [];
+        if ($connection !== null && $connection->board_id !== '' && filled($connection->token)) {
+            $token = (string) $connection->token;
+            $columns = $this->reader->columns($connection);
+            $events = $this->reader->events($connection)->where('occurred_at', '>=', $start->copy()->utc())->where('occurred_at', '<', $end->copy()->utc())
+                ->orderBy('occurred_at')->orderBy('id')->get();
+            $comments = MondayItemComment::query()->where('board_id', (string) $connection->board_id)
+                ->where('posted_at', '>=', $start->copy()->utc())->where('posted_at', '<', $end->copy()->utc())->orderBy('posted_at')->get();
+            $itemIds = array_values(array_unique(array_map('strval', [...$events->pluck('item_id')->all(), ...$comments->pluck('item_id')->all()])));
+            $involvement = $this->involvement->resolve($token, $itemIds);
+            $names = $this->names($token, $events);
+        }
         $items = $this->notifier->items($snapshot);
+        $own = $this->ownActivity($start, $end);
 
         $digests = [];
         foreach ($users as $user) {
-            $digests[$user->getKey()] = $this->forUser($user, $columns, $events, $comments, $involvement, $names, $items, $start, $end);
+            $digests[$user->getKey()] = $this->forUser($user, $columns, $events, $comments, $involvement, $names, $items, $start, $end, $own);
         }
 
         return $digests;
+    }
+
+    /**
+     * Mudanças e comentários das tasks próprias do Metrics no período, pelo histórico (task_events, origens metrics,
+     * form e automation). Ficam de fora as tasks cobertas pelo log do Monday (card do quadro Tarefas com o espelho
+     * ligado, OwnTaskChangeReader::coveredByMonday), que já entram acima pelas mudanças do Monday: assim nada sai em dobro.
+     *
+     * @return OwnActivity
+     */
+    private function ownActivity(Carbon $start, Carbon $end): array
+    {
+        $from = $start->copy()->utc();
+        $until = $end->copy()->utc();
+        // Os campos preenchidos pela automação acompanham a mudança de uma pessoa e ficam de fora do resumo.
+        $events = TaskEvent::query()->with('task')->whereIn('source', array_diff(OwnTaskChangeReader::SOURCES, [TaskObserver::AUTOMATION_SOURCE]))
+            ->where('occurred_at', '>=', $from)->where('occurred_at', '<', $until)->orderBy('occurred_at')->orderBy('id')->get()
+            ->filter(fn (TaskEvent $event): bool => $event->task !== null && $this->ownReader->notifiable($event) && ! OwnTaskChangeReader::coveredByMonday($event->task))->values();
+        $comments = TaskComment::query()->with(['task' => fn ($query) => $query->withTrashed(), 'user:id,name'])
+            ->where('created_at', '>=', $from)->where('created_at', '<', $until)->orderBy('created_at')->orderBy('id')->get()
+            ->filter(fn (TaskComment $comment): bool => $comment->task !== null && ! OwnTaskChangeReader::coveredByMonday($comment->task))->values();
+
+        $involved = [];
+        foreach ([...$events->pluck('task')->all(), ...$comments->pluck('task')->all()] as $task) {
+            $involved[$task->getKey()] ??= $this->ownInvolvement->userIds($task);
+        }
+        $names = User::query()->whereKey($this->ownReader->peopleIds($events))->pluck('name', 'id')->map(fn (mixed $name): string => (string) $name)->all();
+
+        return ['events' => $events, 'comments' => $comments, 'involved' => $involved, 'names' => $names];
     }
 
     /**
@@ -73,9 +125,10 @@ class DailyDigestBuilder
      * @param  array<string, array{monday: list<string>, users: list<int>}>  $involvement
      * @param  array<string, string>  $names
      * @param  array<string, array{name: string, url: string, details: string}>  $items
+     * @param  OwnActivity  $own
      * @return Digest|null
      */
-    private function forUser(User $user, array $columns, Collection $events, Collection $comments, array $involvement, array $names, array $items, Carbon $start, Carbon $end): ?array
+    private function forUser(User $user, array $columns, Collection $events, Collection $comments, array $involvement, array $names, array $items, Carbon $start, Carbon $end, array $own): ?array
     {
         $preferences = $user->notificationPreferences();
         $mondayId = (string) $user->monday_user_id;
@@ -102,6 +155,28 @@ class DailyDigestBuilder
             }
         }
 
+        $userId = (int) $user->getKey();
+        $ownInScope = fn (Task $task): bool => ($preferences->emailsAllTasks() || in_array($userId, $own['involved'][$task->getKey()] ?? [], true)) && $user->can('view', $task);
+        foreach ($own['events'] as $event) {
+            if ((int) $event->user_id === $userId || ! $preferences->covers($event->occurred_at) || ! $ownInScope($event->task)) {
+                continue;
+            }
+            $change = $this->ownReader->change($event, $event->task, $own['names']);
+            $at = $event->occurred_at->copy()->timezone(NotificationPreferences::TIMEZONE)->format('d/m H:i');
+            $key = 'task:'.$event->task_id;
+            if ($change['kind'] === 'status' && $preferences->wantsEvent('status')) {
+                $previous = $status[$key] ?? null;
+                $status[$key] = [
+                    'item_name' => $change['item_name'], 'item_url' => $change['item_url'],
+                    'from' => $previous['from'] ?? $change['from'], 'to' => $change['to'],
+                    'actor' => $change['actor'], 'at' => $at, 'count' => ($previous['count'] ?? 0) + 1,
+                ];
+            } elseif ($change['kind'] !== 'status' && $preferences->wantsEvent('changes') && count($changes) < self::MAX_CHANGES) {
+                $field = in_array($change['kind'], ['moved', 'change'], true) ? $change['field'] : TaskActivityNotification::title($change);
+                $changes[] = ['item_name' => $change['item_name'], 'item_url' => $change['item_url'], 'field' => $field, 'from' => $change['from'], 'to' => $change['to'], 'actor' => $change['actor']];
+            }
+        }
+
         $commentRows = [];
         if ($preferences->wantsEvent('comments')) {
             foreach ($comments as $comment) {
@@ -118,6 +193,16 @@ class DailyDigestBuilder
                     $row['authors'][$comment->author_name] = true;
                 }
                 $commentRows[$comment->item_id] = $row;
+            }
+            foreach ($own['comments'] as $comment) {
+                if ((int) $comment->user_id === $userId || ! $preferences->covers($comment->created_at) || ! $ownInScope($comment->task)) {
+                    continue;
+                }
+                $key = 'task:'.$comment->task_id;
+                $row = $commentRows[$key] ?? ['item_name' => filled($comment->task->name) ? (string) $comment->task->name : 'Task '.$comment->task_id, 'item_url' => OwnTaskChangeReader::taskLink((int) $comment->task_id), 'count' => 0, 'authors' => []];
+                $row['count']++;
+                $row['authors'][$comment->authorName()] = true;
+                $commentRows[$key] = $row;
             }
         }
         $commentRows = array_values(array_map(fn (array $row): array => [...$row, 'authors' => implode(', ', array_keys($row['authors']))], $commentRows));

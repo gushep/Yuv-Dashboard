@@ -7,11 +7,14 @@ use App\Models\SprintReview;
 use App\Models\SprintReviewFeedback;
 use App\Models\SprintReviewItem;
 use App\Models\SprintReviewParticipant;
+use App\Models\Task;
 use App\Models\User;
 use App\Support\SprintRules;
+use App\TaskBoard;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
@@ -105,7 +108,7 @@ class SprintReviewService
     public function review(MondayConnection $connection, User $user, int $sprint): array
     {
         $info = $this->sprints($connection)->firstWhere('number', $sprint)
-            ?? throw new RuntimeException("Sprint {$sprint} não encontrada no cronograma de sprints do Monday.");
+            ?? throw new RuntimeException("Sprint {$sprint} não encontrada no cronograma de sprints do ".(TaskIntake::usesMetrics() ? 'Metrics' : 'Monday').'.');
         $review = SprintReview::query()->where('sprint', $sprint)->first();
 
         return [
@@ -122,9 +125,9 @@ class SprintReviewService
             throw new RuntimeException('Só o Maestro Scrum pode iniciar a Sprint Review.');
         }
         $info = $this->sprints($connection)->firstWhere('number', $sprint)
-            ?? throw new RuntimeException("Sprint {$sprint} não encontrada no cronograma de sprints do Monday.");
+            ?? throw new RuntimeException("Sprint {$sprint} não encontrada no cronograma de sprints do ".(TaskIntake::usesMetrics() ? 'Metrics' : 'Monday').'.');
         if (! $this->startable($info, SprintRules::today())) {
-            throw new RuntimeException('A review da '.$info['name'].' abre no último dia da sprint ('.Carbon::parse($info['end'])->format('d/m').') ou quando ela for fechada no Monday.');
+            throw new RuntimeException('A review da '.$info['name'].' abre no último dia da sprint ('.Carbon::parse($info['end'])->format('d/m').') ou quando ela for fechada no '.(TaskIntake::usesMetrics() ? 'Metrics' : 'Monday').'.');
         }
 
         return DB::transaction(function () use ($user, $info): SprintReview {
@@ -215,7 +218,9 @@ class SprintReviewService
      */
     public function createDemand(MondayConnection $connection, User $user, SprintReviewFeedback $feedback): void
     {
-        if (! $user->can_update_items) {
+        if (TaskIntake::usesMetrics()) {
+            Gate::forUser($user)->authorize('create', [Task::class, TaskBoard::Funnel]);
+        } elseif (! $user->can_update_items) {
             throw new RuntimeException('Criar demanda no Monday exige a permissão "Atualizar cards".');
         }
         $claimed = SprintReviewFeedback::query()->whereKey($feedback->id)
@@ -231,7 +236,14 @@ class SprintReviewService
             ."\nDe: {$requester}".($feedback->item_name ? "\nEntrega: {$feedback->item_name}" : '')
             ."\nRegistrado no YUV Sprint Metrics por {$user->name}.\n\n".$feedback->text;
         try {
-            $created = $this->requests->createFromFeedback($connection, mb_substr($feedback->text, 0, 120), $requester, $description);
+            if (TaskIntake::usesMetrics()) {
+                $tasks = app(TaskService::class);
+                $task = $tasks->create($tasks->validate(['board' => TaskBoard::Funnel->value,
+                    'name' => mb_substr($feedback->text, 0, 120), 'description' => $description, 'status' => 'Novo']), $user);
+                $created = ['id' => (string) $task->id, 'url' => app(CeremonyTasks::class)->link($task)];
+            } else {
+                $created = $this->requests->createFromFeedback($connection, mb_substr($feedback->text, 0, 120), $requester, $description);
+            }
         } catch (Throwable $exception) {
             report($exception);
             $feedback->update(['demand_status' => 'failed', 'demand_error' => $exception->getMessage()]);

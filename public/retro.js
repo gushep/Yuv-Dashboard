@@ -6,6 +6,8 @@
  * foi feita fora do app). Regras no servidor (RetrospectiveService); a sala é consultada a cada poucos segundos.
  */
 window.Retro = (() => {
+  /** "Metrics" com as tasks próprias como fonte, senão "Monday" (dataSourceName, em monday-client.js). */
+  const sourceName = () => typeof dataSourceName === 'function' ? dataSourceName() : 'Monday';
   const POLL_MS = 2500;
   const LOBBY_POLL_MS = 15000;
   const TOTAL_MINUTES = 45;
@@ -58,7 +60,7 @@ window.Retro = (() => {
   }
 
   function metricsHtml(metrics, frozen) {
-    if (!metrics) return '<p class="pp-muted">Sem dados sincronizados desta sprint. Atualize os dados do Monday para ver os indicadores.</p>';
+    if (!metrics) return `<p class="pp-muted">Sem dados sincronizados desta sprint. Atualize os dados do ${sourceName()} para ver os indicadores.</p>`;
     const big = (value, label, detail) => `<div class="rt-big"><strong>${value}</strong><b>${label}</b><small>${detail}</small></div>`;
     const mini = (label, value, detail) => `<div class="rt-mini"><span>${label}</span><strong>${value}</strong><small>${detail}</small></div>`;
     const record = metrics.deliveredRecord === null ? 'primeira sprint da série'
@@ -261,13 +263,13 @@ window.Retro = (() => {
     let action = '';
     if (retro?.status === 'open') action = '<button type="button" class="pp-primary" data-view="room">Entrar na retro</button>';
     else if (!retro) {
-      const why = !sprint.completed ? `Disponível quando a ${sprint.name} for fechada no Monday` : !data.canFacilitate ? 'Só o Maestro Scrum inicia a retro'
+      const why = !sprint.completed ? `Disponível quando a ${sprint.name} for fechada no ${sourceName()}` : !data.canFacilitate ? 'Só o Maestro Scrum inicia a retro'
         : data.open ? `Encerre a retro da ${data.open.sprintName} antes` : '';
       action = `<button type="button" class="pp-primary" data-start="${sprint.number}" ${why || state.busy ? `disabled title="${escape(why)}"` : ''}>Iniciar retro</button>`;
     }
     const counts = retro ? `<span class="rt-chip green">Manter ${retro.cards.keep}</span><span class="rt-chip yellow">Melhorar ${retro.cards.improve}</span><span class="rt-chip blue">Experimentar ${retro.cards.try}</span><span class="rt-chip">${retro.focus} foco(s)</span>`
-      : sprint.current ? '<span class="rt-chip blue">Sprint em andamento</span><span class="pp-muted">A retro abre quando a sprint for fechada no Monday</span>'
-      : sprint.completed ? '<span class="rt-chip">Retro ainda não feita</span>' : '<span class="rt-chip yellow">Sprint ainda não fechada no Monday</span>';
+      : sprint.current ? `<span class="rt-chip blue">Sprint em andamento</span><span class="pp-muted">A retro abre quando a sprint for fechada no ${sourceName()}</span>`
+      : sprint.completed ? '<span class="rt-chip">Retro ainda não feita</span>' : `<span class="rt-chip yellow">Sprint ainda não fechada no ${sourceName()}</span>`;
     const a = retro?.actions;
     const progress = retro?.status === 'open' ? `<span class="rt-chip blue">● Em andamento</span><small> · etapa ${retro.step + 1} de 7 (${escape(retro.stepName)})</small>`
       : a?.total ? `<small><b>${a.total} ação(ões)</b> · ${a.done} concluída(s) · ${a.open} em andamento${a.late ? ` · ${a.late} atrasada(s)` : ''}${a.dropped ? ` · ${a.dropped} descartada(s)` : ''}</small><span class="rt-bar" aria-hidden="true"><b style="width:${a.rate ?? 0}%"></b></span>`

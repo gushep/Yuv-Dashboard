@@ -1,5 +1,7 @@
 /* Kanban da sprint: usa a mesma consulta autenticada do dashboard. */
 window.SprintPanel = (() => {
+  /** "Metrics" com as tasks próprias como fonte, senão "Monday" (dataSourceName, em monday-client.js). */
+  const sourceName = () => typeof dataSourceName === 'function' ? dataSourceName() : 'Monday';
   const CYCLE_MS = 60_000;
   const state = { active:false, timer:null, inFlight:false, rows:[], sprint:null, pendingSprint:null,
     boardName:'', lastSuccess:null, stale:false, error:'' };
@@ -122,7 +124,7 @@ window.SprintPanel = (() => {
     window.rememberScreenSprint?.('sprint-panel', state.sprint);
     el('sp-context').textContent = state.lastSuccess
       ? `${state.boardName || 'Quadro de tarefas'} · atualização ${state.lastSuccess.toLocaleString('pt-BR')}`
-      : 'Aguardando dados do Monday...';
+      : `Aguardando dados do ${sourceName()}...`;
     el('sp-last-sync').textContent = state.lastSuccess
       ? `Última atualização: ${state.lastSuccess.toLocaleString('pt-BR')}${state.stale ? ' · dados desatualizados' : ''}`
       : 'Aguardando primeira consulta';
@@ -136,7 +138,7 @@ window.SprintPanel = (() => {
       else {
         const empty = document.createElement('div');
         empty.className = 'fire-empty';
-        empty.textContent = state.lastSuccess ? 'Nenhuma demanda nesta coluna.' : 'Aguardando dados do Monday...';
+        empty.textContent = state.lastSuccess ? 'Nenhuma demanda nesta coluna.' : `Aguardando dados do ${sourceName()}...`;
         list.append(empty);
       }
     }
@@ -164,7 +166,7 @@ window.SprintPanel = (() => {
       render();
     } catch (error) {
       state.stale = true;
-      state.error = `${state.lastSuccess ? 'Dados desatualizados. ' : 'Não foi possível carregar os dados. '}Falha na consulta ao Monday: ${error.message}. Nova tentativa no próximo ciclo de 60 segundos.`;
+      state.error = `${state.lastSuccess ? 'Dados desatualizados. ' : 'Não foi possível carregar os dados. '}Falha na consulta ao ${sourceName()}: ${error.message}. Nova tentativa no próximo ciclo de 60 segundos.`;
       render();
     } finally {
       state.inFlight = false;

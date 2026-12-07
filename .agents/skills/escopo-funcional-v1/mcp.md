@@ -7,6 +7,12 @@ Material que acompanha estas instruções:
 - **Método de consultoria** — etapas, regras, formas de escrita, precedência e **checklist final de qualidade**. Leia antes de escrever e passe o checklist antes de apresentar.
 - **Referência da plataforma** — resumo do YUV Engineering Handbook. Use para nomear telas, módulos e dependências com a linguagem da plataforma; **não** para inventar requisitos.
 
+## Fonte ativa durante a transição
+
+As ferramentas respeitam a fonte configurada no Metrics. Quando os resultados indicarem `source: metrics`, consulte a task própria usando `task_id` e use esse mesmo código em `publish-scope`. `item_id` é o id legado do Monday e só deve ser usado quando a referência fornecida for desse card. A ausência de dados locais não autoriza consultar o Monday como alternativa.
+
+Na fonte Metrics, `monday-card`/`card-details` devolvem os campos, comentários, anexos, checklist e demanda de origem do banco; `task-history` consulta o histórico próprio; `publish-scope` grava comentário, status de validação, estimativa e responsável na task própria, respeitando as permissões por quadro. Os trechos abaixo sobre colunas e updates descrevem o modo Monday. Nos dois modos, mantenha a revisão e publique somente quando o usuário pedir explicitamente.
+
 ## 🔎 Levantamento das informações
 
 Use a ferramenta **`monday-card`** com o id do card. Ela devolve:

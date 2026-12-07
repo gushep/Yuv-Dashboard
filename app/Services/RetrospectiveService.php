@@ -138,7 +138,7 @@ class RetrospectiveService
     public function review(MondayConnection $connection, User $user, int $sprint): array
     {
         $info = $this->sprints($connection)->firstWhere('number', $sprint)
-            ?? throw new RuntimeException("Sprint {$sprint} não encontrada no cronograma de sprints do Monday.");
+            ?? throw new RuntimeException("Sprint {$sprint} não encontrada no cronograma de sprints do ".(TaskIntake::usesMetrics() ? 'Metrics' : 'Monday').'.');
         $retro = Retrospective::query()->where('sprint', $sprint)->first();
 
         return ['sprint' => $info, 'sprintGoal' => $this->planning->goal($sprint), 'dailyStats' => $this->dailyStats($sprint), 'review' => $this->reviews->summaryFor($sprint), 'retro' => $retro ? $this->present($retro, $user) : null];
@@ -154,8 +154,11 @@ class RetrospectiveService
             throw new RuntimeException('Só o Maestro Scrum pode iniciar a retrospectiva.');
         }
         $info = $this->sprints($connection)->firstWhere('number', $sprint)
-            ?? throw new RuntimeException("Sprint {$sprint} não encontrada no cronograma de sprints do Monday.");
+            ?? throw new RuntimeException("Sprint {$sprint} não encontrada no cronograma de sprints do ".(TaskIntake::usesMetrics() ? 'Metrics' : 'Monday').'.');
         if (! ($info['completed'] ?? false)) {
+            if (TaskIntake::usesMetrics()) {
+                throw new RuntimeException("A {$info['name']} ainda não foi encerrada no Metrics. Encerre a sprint antes de iniciar a retrospectiva.");
+            }
             throw new RuntimeException("A {$info['name']} ainda não foi fechada no Monday (caixa \"Concluído?\" do cronograma de sprints). Se ela já foi fechada, atualize os dados.");
         }
 
@@ -314,6 +317,9 @@ class RetrospectiveService
     {
         $item = [];
         if (! empty($data['item_id'])) {
+            if (TaskIntake::usesMetrics()) {
+                app(CeremonyTasks::class)->find($data['item_id'], $user);
+            }
             $row = collect($this->snapshots->latest($connection, PHP_INT_MAX)['rows'] ?? [])->first(fn (array $row): bool => (string) ($row['Id'] ?? '') === $data['item_id'])
                 ?? throw new RuntimeException('Card não encontrado nos dados sincronizados do Monday. Atualize os dados e tente de novo.');
             $item = ['item_id' => $data['item_id'], 'item_name' => (string) ($row['Nome'] ?? ''), 'item_url' => ($row['Url'] ?? '') ?: null];

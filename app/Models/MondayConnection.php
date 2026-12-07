@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\MetricsPeopleSettings;
 use App\Services\MondaySnapshotService;
 use App\Support\TeamRules;
 use Illuminate\Database\Eloquent\Model;
@@ -34,12 +35,21 @@ class MondayConnection extends Model
     public function metricSettings(): array
     {
         $settings = $this->metric_settings ?? [];
+        if (MetricsPeopleSettings::enabled()) {
+            $settings = app(MetricsPeopleSettings::class)->resolve($settings);
+        }
 
         return [
             'capacityHours' => $settings['capacityHours'] ?? 80,
             'excludedPeople' => array_values($settings['excludedPeople'] ?? []),
             'team' => array_values($settings['team'] ?? []),
         ];
+    }
+
+    /** @return array<string, int> */
+    public function resolvedCapacityOverrides(): array
+    {
+        return MetricsPeopleSettings::enabled() ? app(MetricsPeopleSettings::class)->capacityOverrides($this) : ($this->capacity_overrides ?? []);
     }
 
     public function teamRules(): TeamRules

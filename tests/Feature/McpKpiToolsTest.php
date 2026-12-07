@@ -10,10 +10,12 @@ use App\Mcp\Tools\TeamTool;
 use App\Models\MondayConnection;
 use App\Models\User;
 use App\Screen;
+use App\Services\MondaySnapshotService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Laravel\Mcp\Server;
+use Mockery\MockInterface;
 use Tests\TestCase;
 
 class McpKpiToolsTest extends TestCase
@@ -39,6 +41,20 @@ class McpKpiToolsTest extends TestCase
         KpiToolsServer::actingAs($this->user(Screen::Dashboard))->tool(DashboardTool::class)->assertOk()
             ->assertSee(['"averagePerSprint":2', '"tot":12', '"done":9', '"conclusao":75'])
             ->assertDontSee('"lists"');
+    }
+
+    public function test_indicators_need_the_monday_connection_only_while_the_monday_is_the_task_source(): void
+    {
+        MondayConnection::current()->forceFill(['token' => null])->save();
+        $user = $this->user(Screen::Dashboard);
+
+        KpiToolsServer::actingAs($user)->tool(DashboardTool::class)->assertHasErrors(['Integração com o Monday não configurada.']);
+
+        // O snapshot local (sem token) é responsabilidade do MondaySnapshotService; aqui só a camada do MCP é conferida.
+        config(['metrics.tasks_source' => 'metrics']);
+        $this->partialMock(MondaySnapshotService::class, fn (MockInterface $mock) => $mock->shouldReceive('latest')->andReturn($this->snapshot()));
+        KpiToolsServer::actingAs($user)->tool(DashboardTool::class)->assertOk()->assertSee('"tot":12');
+        Http::assertNothingSent();
     }
 
     public function test_sprint_metrics_opens_the_running_sprint_and_lists_cards_as_id_name_and_sprint(): void

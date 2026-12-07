@@ -4,12 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Models\MondayActivityEvent;
 use App\Models\MondayConnection;
+use App\Models\User;
 use App\Services\BurndownService;
 use App\Services\ControlTowerService;
+use App\Services\LegacyMondayItems;
+use App\Services\MetricsPeopleSettings;
 use App\Services\MondayActivityImporter;
 use App\Services\MondayService;
 use App\Services\MondaySnapshotService;
 use App\Services\SprintReleaseService;
+use App\Services\TaskSnapshotService;
 use App\Support\SprintRules;
 use App\Support\TeamRules;
 use Illuminate\Http\Client\ConnectionException;
@@ -39,6 +43,7 @@ class MondayController extends Controller
         $connection = MondayConnection::current();
 
         return response()->json([
+            'tasksSource' => TaskSnapshotService::enabled() ? 'metrics' : 'monday',
             'boardId' => $connection->board_id,
             'roadmapBoardId' => $connection->roadmap_board_id,
             'backlogBoardId' => $connection->backlog_board_id,
@@ -47,7 +52,7 @@ class MondayController extends Controller
             'hasToken' => filled($connection->token),
             'metrics' => $connection->metricSettings(),
             // Horas por pessoa e sprint do Capacity, para os gráficos por pessoa usarem a capacidade de cada um.
-            'capacityOverrides' => (object) ($connection->capacity_overrides ?? []),
+            'capacityOverrides' => (object) $connection->resolvedCapacityOverrides(),
         ]);
     }
 
@@ -62,27 +67,33 @@ class MondayController extends Controller
             'excludedPeople' => ['sometimes', 'array', 'max:50'],
             'excludedPeople.*' => ['nullable', 'string', 'max:150'],
             'team' => ['sometimes', 'array', 'max:300'],
-            'team.*.id' => ['required', 'string', 'regex:/^\d{1,20}$/'],
-            'team.*.name' => ['required', 'string', 'max:150'],
+            'team.*.id' => ['required', 'string', 'regex:/^\d{1,20}$/', ...MetricsPeopleSettings::enabled() ? ['distinct', Rule::exists('users', 'id')] : []],
+            'team.*.name' => [MetricsPeopleSettings::enabled() ? 'sometimes' : 'required', 'string', MetricsPeopleSettings::enabled() ? 'max:255' : 'max:150'],
             'team.*.group' => ['required', Rule::in(TeamRules::GROUPS)],
         ], [
             'team.*.group.in' => 'Escolha Full stack ou Projetos para cada pessoa classificada.',
+            'team.*.id.exists' => 'Escolha uma pessoa cadastrada no Metrics.',
+            'team.*.id.regex' => 'Confira as pessoas sem conta antes de salvar os times.',
         ]);
         $connection = MondayConnection::current();
         $current = $connection->metricSettings();
         $people = array_key_exists('excludedPeople', $data)
             ? array_values(array_unique(array_filter(array_map(fn (?string $name): string => trim((string) $name), $data['excludedPeople']), 'strlen')))
             : $current['excludedPeople'];
-        $team = $current['team'];
+        $team = MetricsPeopleSettings::enabled() ? ($connection->metric_settings['team'] ?? []) : $current['team'];
         if (array_key_exists('team', $data)) {
             $team = [];
+            $localNames = MetricsPeopleSettings::enabled() ? User::query()->whereIn('id', array_column($data['team'], 'id'))->pluck('name', 'id')->all() : [];
             foreach ($data['team'] as $member) {
-                $name = trim($member['name']);
+                $name = MetricsPeopleSettings::enabled() ? $localNames[$member['id']] : trim($member['name']);
                 $team[SprintRules::normalize($name)] = ['id' => $member['id'], 'name' => $name, 'group' => $member['group']];
             }
             $team = array_values($team);
         }
-        $connection->metric_settings = ['capacityHours' => round((float) $data['capacityHours'], 2), 'excludedPeople' => $people, 'team' => $team];
+        $settings = $connection->metric_settings ?? [];
+        $connection->metric_settings = [...$settings, 'capacityHours' => round((float) $data['capacityHours'], 2), 'excludedPeople' => $people, 'team' => $team,
+            ...MetricsPeopleSettings::enabled() && array_key_exists('team', $data) ? ['peopleSource' => 'metrics'] : [],
+        ];
         $connection->save();
 
         return response()->json(['saved' => true, 'metrics' => $connection->metricSettings()]);
@@ -93,12 +104,16 @@ class MondayController extends Controller
      */
     public function mondayUsers(MondayService $monday): JsonResponse
     {
+        if (MetricsPeopleSettings::enabled()) {
+            return response()->json(['users' => app(MetricsPeopleSettings::class)->people(), 'source' => 'metrics']);
+        }
+
         return $this->attempt(fn (): array => ['users' => $monday->activeUsers($this->configuredConnection()->token)]);
     }
 
     public function capacity(): JsonResponse
     {
-        return response()->json(['overrides' => MondayConnection::current()->capacity_overrides ?? []]);
+        return response()->json(['overrides' => MondayConnection::current()->resolvedCapacityOverrides()]);
     }
 
     public function supportReserves(): JsonResponse
@@ -253,7 +268,7 @@ class MondayController extends Controller
         }
         $connection = MondayConnection::current();
 
-        return response()->json($release->build($snapshot->getData(true), isset($data['sprint']) ? (int) $data['sprint'] : null, $connection->token, $connection->board_id));
+        return response()->json($release->build($snapshot->getData(true), isset($data['sprint']) ? (int) $data['sprint'] : null, (string) $connection->token, (string) $connection->board_id));
     }
 
     /**
@@ -295,10 +310,23 @@ class MondayController extends Controller
     }
 
     /**
-     * Detalhe de um card (colunas, subitens e comentários), lido direto do Monday.
+     * Detalhe de um card (colunas, subitens e comentários), lido direto do Monday. Com as tasks próprias como fonte,
+     * responde só o id da task do Metrics ligada ao card, para o modal abrir a task (sem consultar o Monday).
      */
-    public function item(Request $request, string $item, MondayService $monday): JsonResponse
+    public function item(Request $request, string $item, MondayService $monday, LegacyMondayItems $legacy): JsonResponse
     {
+        if (LegacyMondayItems::active()) {
+            $task = $legacy->find($item);
+            if ($task === null) {
+                return response()->json(['error' => 'Este card do Monday não tem task correspondente no Metrics.'], 404);
+            }
+            if ($request->user()->cannot('view', $task)) {
+                return response()->json(['error' => 'Sem permissão para ver esta task.'], 403);
+            }
+
+            return response()->json(['taskId' => $task->id, 'source' => 'metrics']);
+        }
+
         return $this->attempt(function () use ($request, $monday, $item) {
             $connection = $this->configuredConnection();
 
@@ -316,6 +344,10 @@ class MondayController extends Controller
      */
     public function itemActivity(string $item, MondayService $monday): JsonResponse
     {
+        if (LegacyMondayItems::active()) {
+            return response()->json(['activity' => []]);
+        }
+
         return $this->attempt(function () use ($monday, $item) {
             $connection = $this->configuredConnection();
 
@@ -326,9 +358,14 @@ class MondayController extends Controller
     /**
      * Altera o status do card no Monday. A ação fica registrada no Monday em nome do dono do token e no log da aplicação com o usuário do dashboard.
      */
-    public function changeItemStatus(Request $request, string $item, MondayService $monday, MondaySnapshotService $snapshots): JsonResponse
+    public function changeItemStatus(Request $request, string $item, MondayService $monday, MondaySnapshotService $snapshots, LegacyMondayItems $legacy): JsonResponse
     {
         $data = $request->validate(['status' => ['required', 'string', 'max:255']]);
+        if (LegacyMondayItems::active()) {
+            $legacy->changeStatus($item, $data['status'], $request->user());
+
+            return response()->json(['saved' => true, 'status' => $data['status']]);
+        }
 
         return $this->attempt(function () use ($request, $monday, $snapshots, $item, $data) {
             $connection = $this->configuredConnection();
@@ -350,6 +387,9 @@ class MondayController extends Controller
             'column' => ['required', 'string', 'regex:/^[A-Za-z0-9_]{1,100}$/'],
             'value' => ['present'],
         ], ['column.required' => 'Informe o campo a alterar.']);
+        if (LegacyMondayItems::active()) {
+            return $this->ownTaskOnly();
+        }
 
         return $this->attempt(function () use ($request, $monday, $snapshots, $item, $data) {
             $connection = $this->configuredConnection();
@@ -366,6 +406,10 @@ class MondayController extends Controller
      */
     public function itemColumnOptions(string $item, string $column, MondayService $monday): JsonResponse
     {
+        if (LegacyMondayItems::active()) {
+            return $this->ownTaskOnly();
+        }
+
         return $this->attempt(function () use ($monday, $item, $column) {
             $connection = $this->configuredConnection();
 
@@ -377,7 +421,7 @@ class MondayController extends Controller
      * Alteração em massa da tela Tarefas: o mesmo Status, Prioridade ou Cliente em vários cards. Responde quais foram
      * alterados e o motivo de cada recusa; a ação fica no log da aplicação com o usuário do dashboard.
      */
-    public function changeItems(Request $request, MondayService $monday, MondaySnapshotService $snapshots): JsonResponse
+    public function changeItems(Request $request, MondayService $monday, MondaySnapshotService $snapshots, LegacyMondayItems $legacy): JsonResponse
     {
         $data = $request->validate([
             'items' => ['required', 'array', 'min:1', 'max:200'],
@@ -389,6 +433,14 @@ class MondayController extends Controller
             'items.max' => 'Altere no máximo 200 itens por vez.',
             'value.required' => 'Informe o novo valor.',
         ]);
+        if (LegacyMondayItems::active()) {
+            $result = $legacy->changeField($data['items'], $data['field'], $data['value'], $request->user());
+            Log::info('Alteração em massa pelo dashboard.', [
+                'field' => $data['field'], 'value' => $data['value'], 'updated' => $result['updated'], 'failed' => $result['failed'], 'user' => $request->user()->email,
+            ]);
+
+            return response()->json(['field' => $data['field'], 'value' => $data['value'], ...$result]);
+        }
 
         return $this->attempt(function () use ($request, $monday, $snapshots, $data) {
             $connection = $this->configuredConnection();
@@ -419,6 +471,9 @@ class MondayController extends Controller
             'text.required' => 'Escreva um comentário ou anexe pelo menos um arquivo.',
             'text.max' => 'O comentário deve ter no máximo 20.000 caracteres.',
         ]);
+        if (LegacyMondayItems::active()) {
+            return $this->ownTaskOnly();
+        }
 
         return $this->attempt(function () use ($request, $monday, $item) {
             $connection = $this->configuredConnection();
@@ -434,6 +489,9 @@ class MondayController extends Controller
      */
     public function attachItemCommentFile(Request $request, string $item, string $update, MondayService $monday): JsonResponse
     {
+        if (LegacyMondayItems::active()) {
+            return $this->ownTaskOnly();
+        }
         $request->validate(['file' => ['required', 'file', 'max:51200']], [
             'file.required' => 'Selecione um arquivo.',
             'file.file' => 'O servidor não recebeu o arquivo; ele pode ser maior que o limite de upload configurado no PHP.',
@@ -464,7 +522,7 @@ class MondayController extends Controller
         $data = $request->validate(['force' => ['nullable', 'boolean']]);
 
         return $this->attempt(function () use ($snapshots, $data, $tab): array {
-            $connection = $this->configuredConnection();
+            $connection = TaskSnapshotService::enabled() ? MondayConnection::current() : $this->configuredConnection();
             $ttl = $this->ttl($connection);
             $board = $snapshots->boardTab($connection, $tab, $ttl, ! empty($data['force']));
             $refreshing = $snapshots->stale;
@@ -518,6 +576,14 @@ class MondayController extends Controller
         return $connection->itemBoards();
     }
 
+    /**
+     * Edição do card do Monday recusada com as tasks próprias como fonte: a task é editada pelo modal do Metrics.
+     */
+    private function ownTaskOnly(): JsonResponse
+    {
+        return response()->json(['error' => 'As tasks são do Metrics: abra a task para editar, comentar ou anexar.'], 422);
+    }
+
     private function configuredConnection(): MondayConnection
     {
         $connection = MondayConnection::current();
@@ -538,6 +604,9 @@ class MondayController extends Controller
      */
     private function cachedBuild(string $screen, array $snapshot, MondayConnection $connection, mixed $sprint, callable $build): array
     {
+        if (($snapshot['source'] ?? '') === 'metrics') {
+            return $build();
+        }
         $events = MondayActivityEvent::query()->where('board_id', (string) $connection->board_id)->selectRaw('count(*) as total, max(id) as last')->first();
         $key = implode(':', [$screen, $sprint ?? 'atual', $snapshot['syncedAt'] ?? '', $events?->total, $events?->last, SprintRules::today()]);
 
