@@ -188,3 +188,31 @@ Rules:
 
 - **Dependência nova**, como outro serviço, banco ou API: muda o
   `catalog-info.yaml` no mesmo PR.
+
+## Regras da plataforma
+
+Estas regras valem para todo serviço da plataforma e não mudam dentro de um
+serviço só. O caso que elas não cobrem se pergunta antes de decidir.
+
+- **Este serviço não é adaptador: não conhece fabricante nem modelo.** O que
+  muda de um aparelho para outro ele decide pela capacidade que o modelo tem
+  no cadastro (`device_models`), nunca por nome de fabricante, id de
+  fabricante, `device_line_id` ou lista de modelos no código. Se um modelo
+  novo pede tratamento próprio, o tratamento entra no adaptador daquele
+  fabricante, e o contrato da mensagem leva o resultado já traduzido. O
+  `.vendor-exceptions` lista, arquivo por arquivo, o que ainda tem termo de
+  fabricante; o check do PR (`pr-meta`) barra termo novo.
+
+- **Dono da tabela.** O serviço grava só nas tabelas de que é dono, com o
+  usuário próprio no banco, e não lê tabela de outro dono para decidir o que
+  gravar ou publicar. O que falta vem no contrato do evento ou numa projeção
+  do próprio serviço, alimentada pelo evento do dono. As leituras permitidas
+  são as de relatório e de API, que só respondem a uma pessoa ou a um sistema
+  de fora, e a leitura de referência que o padrão de mensageria declara.
+  Leitura nova de tabela de outro dono, fora disso, não entra.
+
+- **A ficha e o `.vendor-exceptions` mudam no mesmo PR.** O
+  `catalog-info.yaml` declara o que o serviço publica, consome e de que
+  recurso depende; quem muda uma dessas coisas muda a ficha no mesmo PR, e o
+  `pr-meta` falha sem ela. Quem tira um termo de fabricante de um arquivo tira
+  o arquivo do `.vendor-exceptions` no mesmo PR.
