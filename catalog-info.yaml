@@ -2,7 +2,7 @@ apiVersion: backstage.io/v1alpha1
 kind: Component
 metadata:
   name: yuv-sprint-metrics
-  description: Painéis de sprint do time, em Laravel, feitos da Monday e do histórico de atividades copiado para o MySQL a cada 15 minutos pelo agendador que roda junto do web; avisa os tickets e as mudanças de status do Bombeiro no Teams pelo yuv-internal-notifier e manda e-mail pelo SMTP do Office 365; guarda os anexos dos cards num bucket OCI
+  description: Painéis de sprint do time, em Laravel, feitos da Monday e do histórico de atividades copiado para o MySQL a cada 15 minutos pelo agendador que roda junto do web; avisa os tickets e as mudanças de status do Bombeiro no Luma pelo yuv-internal-notifier e manda e-mail pelo SMTP do Office 365; guarda os anexos dos cards num bucket OCI
   annotations:
     github.com/project-slug: jimibrasil/yuv-sprint-metrics
     backstage.io/kubernetes-id: yuv-sprint-metrics
