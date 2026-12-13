@@ -37,7 +37,7 @@ window.Kanban = (() => {
 
   const state = {
     active:false, started:false, board:'tarefas', mode:'list', config:defaultConfig('tarefas'),
-    options:null, tasks:[], total:0, groupCounts:null, sprints:[], sprintMeta:{}, views:[], viewId:'', baseline:'',
+    options:null, tasks:[], total:0, groupCounts:null, sprints:[], sprintMeta:{}, sprintGroups:null, views:[], viewId:'', baseline:'',
     selected:new Set(), collapsed:new Set(), groupLimits:{}, pop:null, dragging:null, loading:false, request:0,
     searchTimer:null, filterTimer:null, cellsBound:false, completing:null, dragColumn:null, columnAdmin:null, pendingAllBoards:false,
     overrides:new Map(), editSeq:0,
@@ -174,6 +174,9 @@ window.Kanban = (() => {
 
   // ── Carregamento ────────────────────────────────────────────────────────────
   const groupBy = () => state.mode === 'list' ? (state.config.groupBy || '') : '';
+  const usesSprintGroups = () => state.board === 'tarefas' && !state.viewId && !allBoards() && groupBy() === 'sprints' && !hasFilters();
+  const filterCount = () => state.loading ? '' : state.sprintGroups && usesSprintGroups()
+    ? `${state.tasks.length} task(s) carregada(s)` : `Mostrando ${state.total} task(s)`;
 
   function query(page) {
     const config = state.config;
@@ -213,14 +216,82 @@ window.Kanban = (() => {
     renderBody();
   }
 
+  /** Tabela principal sem filtros: o catálogo fornece os grupos; só grupos abertos pedem linhas. */
+  async function loadSprintTable(ticket, since, catalog) {
+    const previous = state.sprintGroups;
+    const session = {current:null, expanded:new Set(), groups:new Map()};
+    state.sprintGroups = session;
+    state.tasks = [];
+    state.groupCounts = null;
+    state.total = 0;
+    renderBody();
+    const ready = await (catalog ?? loadSprints());
+    if (ticket !== state.request || !usesSprintGroups()) return;
+    state.loading = false;
+    if (!ready) {
+      showError('Não foi possível carregar as sprints.');
+      renderBody();
+      return;
+    }
+
+    state.overrides.forEach((entry, id) => { if (entry.seq <= since) state.overrides.delete(id); });
+    session.current = state.sprintMeta.currentId;
+    session.expanded = previous && previous.current === session.current ? previous.expanded
+      : new Set(session.current == null ? [] : [String(session.current)]);
+    const keys = new Set([NONE, ...state.sprints.map(sprint => String(sprint.id))]);
+    showError('');
+    renderBody();
+    await Promise.all([...session.expanded].filter(key => keys.has(key)).map(key => loadSprintGroup(session, key)));
+    if (state.sprintGroups !== session || !usesSprintGroups()) return;
+    const ids = new Set(state.tasks.map(task => task.id));
+    state.selected.forEach(id => { if (!ids.has(id)) state.selected.delete(id); });
+    renderBody();
+  }
+
+  async function loadSprintGroup(session, key) {
+    const cached = session.groups.get(key);
+    if (cached?.loading || cached?.count != null) return;
+    const group = {loading:true, count:null, error:null};
+    session.groups.set(key, group);
+    const active = () => state.sprintGroups === session && usesSprintGroups();
+    const loadPage = page => {
+      const params = new URLSearchParams({board:'tarefas', per_page:String(PAGE_SIZE), page:String(page)});
+      if (key === NONE) params.set('filter', JSON.stringify({conjunction:'and', rules:[{column:'sprints', operator:'empty'}]}));
+      else params.set('sprint', key);
+      return request(`/api/tasks?${params}`);
+    };
+    renderBody();
+    try {
+      const first = await loadPage(1);
+      if (!active()) return;
+      const pages = Math.min(first.pagination.lastPage, MAX_PAGES);
+      const rest = await Promise.all(Array.from({length:pages - 1}, (_, index) => loadPage(index + 2)));
+      if (!active()) return;
+      const tasks = new Map(state.tasks.map(task => [task.id, task]));
+      applyLocal([first, ...rest].flatMap(result => result.tasks)).forEach(task => tasks.set(task.id, task));
+      state.tasks = [...tasks.values()];
+      group.count = first.pagination.total;
+    } catch (error) {
+      group.error = error.message;
+    } finally {
+      group.loading = false;
+      if (active()) renderBody();
+    }
+  }
+
   /**
    * As páginas depois da primeira vêm em paralelo; na primeira carga, a primeira página já aparece enquanto as demais
    * chegam. A lista final passa pelas edições locais feitas enquanto carregava.
    */
-  async function loadTasks() {
+  async function loadTasks(catalog) {
     const ticket = ++state.request;
     const since = state.editSeq;
     state.loading = true;
+    if (usesSprintGroups()) return loadSprintTable(ticket, since, catalog);
+    if (state.sprintGroups) {
+      state.sprintGroups = null;
+      state.tasks = [];
+    }
     renderBody();
     try {
       const first = await request(`/api/tasks?${query(1)}`);
@@ -261,6 +332,7 @@ window.Kanban = (() => {
   }
 
   async function loadBoard() {
+    const catalog = loadSprints();
     try {
       const [options, views] = await Promise.all([
         request(`/api/task-field-options?board=${encodeURIComponent(state.board)}`),
@@ -298,7 +370,7 @@ window.Kanban = (() => {
       state.baseline = snapshot(state.mode, defaultConfig(state.board));
     }
     renderToolbar();
-    await loadTasks();
+    await loadTasks(catalog);
   }
 
   async function loadSprints() {
@@ -308,10 +380,12 @@ window.Kanban = (() => {
       state.sprintMeta = {currentId:result.currentId, suggestedNumber:result.suggestedNumber};
     } catch (error) {
       state.sprints = [];
+      state.sprintMeta = {};
       toast(error.message, 'error');
-      return;
+      return false;
     }
     if (state.options && !state.loading) renderBody();
+    return true;
   }
 
   // ── Itens das listas ────────────────────────────────────────────────────────
@@ -656,7 +730,7 @@ window.Kanban = (() => {
           </div>
         </div>`;
     }).join('');
-    return `<h4>Filtro avançado <span class="tv-muted">${state.loading ? '' : `Mostrando ${state.total} task(s)`}</span></h4>
+    return `<h4>Filtro avançado <span class="tv-muted">${filterCount()}</span></h4>
       <div class="kb-quick">Filtros prontos:
         <button type="button" class="kb-chip ${currentSprintOn() ? 'on' : ''}" data-kb-quick="current-sprint">Sprint ativo</button>
         <button type="button" class="kb-chip" data-pop-action="quick-mine">Minhas tasks</button>
@@ -1242,9 +1316,9 @@ window.Kanban = (() => {
     }
   }
 
-  /** Sprints na ordem do quadro: as abertas (mais nova primeiro) e depois as encerradas. */
+  /** Sprints na ordem do quadro, independentemente de estarem abertas ou encerradas. */
   function orderedSprints() {
-    return [...state.sprints].sort((a, b) => Number(Boolean(a.completedAt)) - Number(Boolean(b.completedAt)) || b.number - a.number);
+    return [...state.sprints].sort((a, b) => b.number - a.number);
   }
 
   /** Todos os grupos possíveis do agrupamento, na ordem certa (para a ordem e para "Mostrar grupos vazios"). */
@@ -1270,6 +1344,14 @@ window.Kanban = (() => {
       buckets.get(key).push(task);
     }));
     const domain = groupDomain(by);
+    if (state.sprintGroups && usesSprintGroups()) {
+      const session = state.sprintGroups;
+      return [...domain, {key:NONE, label:'Sem sprint', color:'#c4c4c4'}].map((group, index) => {
+        const loaded = session.groups.get(group.key);
+        return {...group, ...loaded, color:group.color || GROUP_COLORS[index % GROUP_COLORS.length],
+          count:loaded?.count ?? group.sprint?.tasks, tasks:loaded?.count != null ? buckets.get(group.key) || [] : []};
+      });
+    }
     const known = new Set(domain.map(item => item.key));
     const extra = [...buckets.keys()].filter(key => key !== NONE && !known.has(key)).sort((a, b) => a.localeCompare(b, 'pt-BR'))
       .map(key => {
@@ -1277,11 +1359,13 @@ window.Kanban = (() => {
         const label = by === 'assignees' ? sample.assignees.find(person => String(person.id) === key)?.name
           : by === 'sprints' ? sample.sprints.find(sprint => String(sprint.id) === key)?.name
           : by === 'epic' ? sample.epic?.name : by === 'createdBy' ? sample.createdBy?.name : key;
-        return {key, label:label || key, outdated:true};
+        return {key, label:label || key, outdated:true, number:by === 'sprints' ? sample.sprints.find(sprint => String(sprint.id) === key)?.number : undefined};
       });
     const counts = new Map((state.groupCounts || []).map(group => [group.key === null ? NONE : String(group.key), group.count]));
     const noneLabel = {status:'Sem status', assignees:'Sem responsável', sprints:'Sem sprint', epic:'Sem épico', createdBy:'Sem autor'}[by] || 'Sem valor';
-    return [...domain, ...extra, {key:NONE, label:noneLabel, color:'#c4c4c4'}]
+    const ordered = [...domain, ...extra];
+    if (by === 'sprints') ordered.sort((a, b) => (b.sprint?.number ?? b.number ?? -1) - (a.sprint?.number ?? a.number ?? -1));
+    return [...ordered, {key:NONE, label:noneLabel, color:'#c4c4c4'}]
       .map((group, index) => ({...group, color:group.color || GROUP_COLORS[index % GROUP_COLORS.length], tasks:buckets.get(group.key) || [], count:counts.get(group.key)}))
       .filter(group => group.tasks.length || group.count || (state.config.showEmptyGroups && group.key !== NONE));
   }
@@ -1341,8 +1425,12 @@ window.Kanban = (() => {
     const by = groupBy();
     const before = by ? groupKeys(previous, by) : ['all'];
     const after = by ? groupKeys(saved, by) : ['all'];
-    const groups = new Map(buildGroups().map(group => [group.key, group]));
     const moved = before.some(key => !after.includes(key)) || after.some(key => !before.includes(key));
+    if (usesSprintGroups() && state.sprintGroups) {
+      if (moved) loadTasks(); else renderBody();
+      return;
+    }
+    const groups = new Map(buildGroups().map(group => [group.key, group]));
     const touched = [...new Set([...before, ...after])];
     if (touched.some(key => !body.querySelector(`.kb-group[data-group="${CSS.escape(key)}"]`) && groups.has(key))) { renderBody(); return; }
     if (moved && state.groupCounts) {
@@ -1395,25 +1483,29 @@ window.Kanban = (() => {
     const row = task => tableRow(task, layout);
 
     const html = groups.map(group => {
-      const collapsed = state.collapsed.has(group.key);
+      const lazy = usesSprintGroups() && state.sprintGroups;
+      const collapsed = lazy ? !lazy.expanded.has(group.key) : state.collapsed.has(group.key);
       const limit = state.groupLimits[group.key] || ROWS_PER_GROUP;
       const shown = group.tasks.slice(0, limit);
-      const count = group.count ?? group.tasks.length;
+      const count = group.count ?? (lazy ? null : group.tasks.length);
       const extra = group.sprint ? sprintHeader(group.sprint) : '';
       const person = group.person ? avatar(group.person) : '';
-      return `<section class="kb-group ${collapsed ? 'collapsed' : ''}" data-group="${escape(group.key)}" style="--gc:${escape(group.color)}">
-          <header class="kb-group-head">
-            <button type="button" class="kb-collapse" data-collapse="${escape(group.key)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Abrir' : 'Recolher'} o grupo">${collapsed ? '▸' : '▾'}</button>
-            ${person}<h3 title="${escape(group.label)}${group.outdated ? ' (fora das opções do quadro)' : ''}">${escape(group.label)}</h3>
-            <span class="kb-group-count">${countLabel(count)}</span>
-            ${extra}
-          </header>
-          ${collapsed ? '' : `<div class="kb-grid-wrap"><table class="kb-table kb-grid">${colgroup}${head(group.key)}
+      const lines = collapsed ? '' : group.loading ? '<p class="tv-muted kb-partial" role="status">Carregando…</p>'
+        : group.error ? `<p class="tv-muted kb-partial" role="status">${escape(group.error)} Recolha e reabra o grupo para tentar novamente.</p>`
+        : `<div class="kb-grid-wrap"><table class="kb-table kb-grid">${colgroup}${head(group.key)}
             <tbody>${shown.map(row).join('') || `<tr><td colspan="${columns.length + 1 + (addColumn ? 1 : 0)}" class="tv-empty">Nenhuma task neste grupo.</td></tr>`}</tbody>
             ${shown.length ? `<tfoot>${groupFoot(group, layout)}</tfoot>` : ''}
           </table></div>
           ${group.tasks.length > limit ? `<button type="button" class="kb-link kb-more" data-more="${escape(group.key)}">Mostrar mais ${Math.min(ROWS_PER_GROUP, group.tasks.length - limit)} de ${group.tasks.length - limit} restantes</button>` : ''}
-          ${count > group.tasks.length ? `<p class="tv-muted kb-partial">${count - group.tasks.length} task(s) deste grupo não foram carregadas; refine os filtros para vê-las.</p>` : ''}`}
+          ${count > group.tasks.length ? `<p class="tv-muted kb-partial">${count - group.tasks.length} task(s) deste grupo não foram carregadas; refine os filtros para vê-las.</p>` : ''}`;
+      return `<section class="kb-group ${collapsed ? 'collapsed' : ''}" data-group="${escape(group.key)}" style="--gc:${escape(group.color)}">
+          <header class="kb-group-head">
+            <button type="button" class="kb-collapse" data-collapse="${escape(group.key)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Abrir' : 'Recolher'} o grupo">${collapsed ? '▸' : '▾'}</button>
+            ${person}<h3 title="${escape(group.label)}${group.outdated ? ' (fora das opções do quadro)' : ''}">${escape(group.label)}</h3>
+            ${count === null ? '' : `<span class="kb-group-count">${countLabel(count)}</span>`}
+            ${extra}
+          </header>
+          ${lines}
         </section>`;
     }).join('');
     return `<div class="kb-groups">${html || '<div class="tv-empty">Nenhuma task com esses filtros.</div>'}</div>`;
@@ -1452,7 +1544,8 @@ window.Kanban = (() => {
   function renderBody() {
     const body = el('kb-body');
     if (!state.options) { body.innerHTML = state.loading ? '<div class="tv-empty">Carregando…</div>' : ''; return; }
-    el('kb-count').textContent = state.loading ? (state.tasks.length && state.total > state.tasks.length ? `Carregando… ${state.tasks.length} de ${state.total}` : '') : state.total > state.tasks.length
+    el('kb-count').textContent = usesSprintGroups() && state.sprintGroups ? `${state.tasks.length} task(s) carregada(s)`
+      : state.loading ? (state.tasks.length && state.total > state.tasks.length ? `Carregando… ${state.tasks.length} de ${state.total}` : '') : state.total > state.tasks.length
       ? `${state.tasks.length} de ${state.total} task(s) carregadas` : `${state.total} task(s)`;
     if (state.loading && !state.tasks.length) { body.innerHTML = '<div class="tv-empty">Carregando…</div>'; renderBulk(); return; }
     body.innerHTML = state.mode === 'list' ? renderTable() : renderBoard();
@@ -1460,7 +1553,7 @@ window.Kanban = (() => {
     renderBulk();
     if (state.pop?.name === 'filter') {
       const counter = el('kb-pop').querySelector('h4 .tv-muted');
-      if (counter) counter.textContent = state.loading ? '' : `Mostrando ${state.total} task(s)`;
+      if (counter) counter.textContent = filterCount();
     }
   }
 
@@ -1709,7 +1802,7 @@ window.Kanban = (() => {
       el('kb-complete-dialog').close();
       state.completing = null;
       toast(carry ? `${sprint.name} concluída; ${result.carriedOver} task(s) levada(s) para a próxima sprint.` : `${sprint.name} concluída.`, 'success');
-      await loadSprints();
+      if (!usesSprintGroups()) await loadSprints();
       loadTasks();
     } catch (error) {
       el('kb-complete-error').textContent = error.message;
@@ -1847,7 +1940,6 @@ window.Kanban = (() => {
     if (state.active && state.started) return;
     state.active = true;
     if (!state.started) { state.started = true; restorePreferences(); }
-    loadSprints();
     loadBoard();
   }
 
@@ -1904,6 +1996,13 @@ window.Kanban = (() => {
       const collapse = event.target.closest('[data-collapse]');
       if (collapse) {
         const key = collapse.dataset.collapse;
+        const lazy = usesSprintGroups() && state.sprintGroups;
+        if (lazy) {
+          if (lazy.expanded.has(key)) lazy.expanded.delete(key);
+          else { lazy.expanded.add(key); loadSprintGroup(lazy, key); }
+          renderBody();
+          return;
+        }
         if (state.collapsed.has(key)) state.collapsed.delete(key); else state.collapsed.add(key);
         renderBody();
         return;

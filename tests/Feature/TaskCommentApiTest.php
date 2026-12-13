@@ -27,6 +27,19 @@ class TaskCommentApiTest extends TestCase
         return User::factory()->withScreens(Screen::RawData)->canUpdateItems()->notifying()->create($attributes);
     }
 
+    public function test_comments_are_listed_by_creation_time_then_id_descending(): void
+    {
+        $task = Task::factory()->create();
+        $recent = now()->subHour();
+        $first = TaskComment::factory()->for($task)->create(['created_at' => $recent]);
+        $second = TaskComment::factory()->for($task)->create(['created_at' => $recent]);
+        $older = TaskComment::factory()->for($task)->create(['created_at' => $recent->copy()->subHour()]);
+
+        $response = $this->actingAs($this->editor())->getJson("/api/tasks/{$task->id}/comments")->assertOk();
+
+        $this->assertSame([$second->id, $first->id, $older->id], array_column($response->json('comments'), 'id'));
+    }
+
     public function test_comment_mentions_existing_people_and_notifies_involved_and_mentioned_but_not_the_author(): void
     {
         Notification::fake();

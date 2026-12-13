@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Screen;
 use App\TaskBoard;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class SprintManagementTest extends TestCase
@@ -30,6 +31,27 @@ class SprintManagementTest extends TestCase
 
         $response->assertOk()->assertJsonPath('currentId', $current->id)->assertJsonPath('suggestedNumber', 23);
         $this->assertFalse(collect($response->json('sprints'))->firstWhere('id', $closedToday->id)['isCurrent']);
+    }
+
+    public function test_list_queries_for_the_current_sprint_only_once_when_none_is_current(): void
+    {
+        Sprint::factory()->create(['number' => 20, 'starts_on' => '2026-11-16', 'ends_on' => '2026-11-27']);
+        Sprint::factory()->create(['number' => 22, 'starts_on' => '2026-12-07', 'ends_on' => '2026-12-18']);
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)->create());
+
+        DB::enableQueryLog();
+        try {
+            $this->getJson(route('sprints.index'))->assertOk()
+                ->assertJsonPath('currentId', null)
+                ->assertJsonPath('sprints.0.isCurrent', false)
+                ->assertJsonPath('sprints.1.isCurrent', false);
+
+            $currentLookups = collect(DB::getQueryLog())->filter(fn (array $entry): bool => str_contains($entry['query'], 'starts_on') && str_contains($entry['query'], 'ends_on'));
+            $this->assertCount(1, $currentLookups);
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
     }
 
     public function test_creating_without_number_uses_the_next_in_sequence_and_a_default_name(): void

@@ -10,6 +10,7 @@ use App\Models\TaskComment;
 use App\Models\TaskFieldOption;
 use App\Models\User;
 use App\TaskBoard;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +38,8 @@ class CutoverCheckTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Já é segunda-feira em UTC, mas ainda é domingo em São Paulo.
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 02:00:00', 'UTC'));
         MondayConnection::current()->forceFill([
             'board_id' => self::TASKS_BOARD, 'roadmap_board_id' => self::FUNNEL_BOARD, 'backlog_board_id' => self::BACKLOG_BOARD, 'token' => 'token-secreto',
         ])->save();
@@ -192,7 +195,13 @@ class CutoverCheckTest extends TestCase
         foreach (TaskBoard::cases() as $board) {
             TaskFieldOption::factory()->create(['board' => $board->value, 'label' => 'Backlog']);
         }
-        Sprint::factory()->create(['number' => 50, 'name' => 'Sprint 50', 'monday_item_id' => '4001']);
+        Sprint::factory()->create([
+            'number' => 50,
+            'name' => 'Sprint 50',
+            'monday_item_id' => '4001',
+            'starts_on' => '2026-12-02',
+            'ends_on' => '2026-12-06',
+        ]);
         Epic::factory()->create(['monday_item_id' => '5001']);
         $task = Task::factory()->create(['monday_item_id' => '1001', 'monday_people' => [['id' => '77', 'name' => 'Ana Souza']]]);
         $task->assignees()->attach($ana);

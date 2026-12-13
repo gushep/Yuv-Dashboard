@@ -156,6 +156,33 @@ class TaskApiTest extends TestCase
             ->assertJsonPath('pagination.total', 1);
     }
 
+    public function test_sprint_filter_paginates_only_active_tasks_of_the_requested_board_and_sprint(): void
+    {
+        [$current, $previous] = Sprint::factory()->count(2)->create();
+        $onlyCurrent = Task::factory()->create(['position' => 1]);
+        $shared = Task::factory()->create(['position' => 2]);
+        $onlyPrevious = Task::factory()->create(['position' => 3]);
+        $unassigned = Task::factory()->create();
+        $onlyCurrent->syncSprints([$current->id]);
+        $shared->syncSprints([$current->id, $previous->id]);
+        $onlyPrevious->syncSprints([$previous->id]);
+        Task::factory()->create(['archived_at' => now()])->syncSprints([$current->id]);
+        Task::factory()->inBoard(TaskBoard::Backlog)->create()->syncSprints([$current->id]);
+
+        $this->actingAs($this->editor());
+
+        $this->getJson("/api/tasks?board=tarefas&per_page=1&page=1&sprint={$current->id}")->assertOk()
+            ->assertJsonPath('pagination.total', 2)->assertJsonPath('tasks.0.id', $onlyCurrent->id);
+        $this->getJson("/api/tasks?board=tarefas&per_page=1&page=2&sprint={$current->id}")->assertOk()
+            ->assertJsonPath('tasks.0.id', $shared->id);
+        $this->getJson("/api/tasks?board=tarefas&sprint={$previous->id}")->assertOk()
+            ->assertJsonPath('pagination.total', 2)->assertJsonPath('tasks.0.id', $shared->id)->assertJsonPath('tasks.1.id', $onlyPrevious->id);
+
+        $filter = json_encode(['conjunction' => 'and', 'rules' => [['column' => 'sprints', 'operator' => 'empty']]]);
+        $this->getJson('/api/tasks?board=tarefas&filter='.urlencode($filter))->assertOk()
+            ->assertJsonPath('pagination.total', 1)->assertJsonPath('tasks.0.id', $unassigned->id);
+    }
+
     public function test_listing_hides_archived_and_deleted_tasks_unless_asked(): void
     {
         $active = Task::factory()->create();

@@ -690,7 +690,7 @@ window.ItemDetail = (() => {
 
   function resetTaskState(id) {
     Object.assign(ts, {id:String(id), task:null, error:'', deleted:false, busy:false, saving:false, editing:null, richEditing:null,
-      options:null, columns:null, people:null, epics:null, sprints:null, comments:null, commentsError:'', commentEditing:null, attachments:null, attachmentsError:'',
+      options:null, columns:null, people:null, epics:null, sprints:null, comments:null, commentsRequest:0, commentsError:'', commentEditing:null, attachments:null, attachmentsError:'',
       uploading:'', checklist:null, checklistError:'', checklistEditing:null, time:null, timeError:'', timeBusy:false, history:[], historyPage:0, historyLastPage:1, historyTotal:0,
       historyLoading:false, historyError:'', choosing:null, mention:null,
       draft:'', files:[], sending:false, preparing:false, pendingUpdateId:null, composerMessage:'', composerKind:''});
@@ -1362,13 +1362,14 @@ window.ItemDetail = (() => {
   }
 
   function reloadComments(request) {
+    const revision = ++ts.commentsRequest;
     return taskRequest(taskApi('/comments')).then(result => {
-      if (request !== state.request) return;
+      if (request !== state.request || revision !== ts.commentsRequest) return;
       ts.comments = result.comments;
       ts.commentsError = '';
       refreshSection('comments');
     }, error => {
-      if (request !== state.request) return;
+      if (request !== state.request || revision !== ts.commentsRequest) return;
       ts.commentsError = error.message;
       refreshSection('comments');
     });
@@ -1881,6 +1882,10 @@ window.ItemDetail = (() => {
         const result = await taskRequest(taskApi('/comments'), 'POST', form);
         if (request !== state.request) return;
         ts.pendingUpdateId = result.comment.id;
+        ts.commentsRequest++;
+        ts.comments = (ts.comments || []).filter(comment => comment.id !== result.comment.id);
+        ts.comments.unshift(result.comment);
+        refreshSection('comments');
         ts.draft = '';
         if (first) first.done = true;
       }

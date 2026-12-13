@@ -41,7 +41,7 @@ class SprintController extends Controller
             'ends_on' => $request->validated('ends_on'),
         ]);
 
-        return response()->json(['sprint' => $this->present($sprint->load('tasks:tasks.id,tasks.status,tasks.archived_at'))], 201);
+        return response()->json(['sprint' => $this->present($sprint->load('tasks:tasks.id,tasks.status,tasks.archived_at'), Sprint::current())], 201);
     }
 
     public function update(SprintRequest $request, Sprint $sprint): JsonResponse
@@ -54,7 +54,7 @@ class SprintController extends Controller
             'ends_on' => $request->validated('ends_on'),
         ]);
 
-        return response()->json(['sprint' => $this->present($sprint->load('tasks:tasks.id,tasks.status,tasks.archived_at'))]);
+        return response()->json(['sprint' => $this->present($sprint->load('tasks:tasks.id,tasks.status,tasks.archived_at'), Sprint::current())]);
     }
 
     /**
@@ -89,14 +89,14 @@ class SprintController extends Controller
             return $pending->count();
         });
 
-        return response()->json(['sprint' => $this->present($sprint->load('tasks:tasks.id,tasks.status,tasks.archived_at')), 'carriedOver' => $carried, 'nextSprintId' => $next?->id]);
+        return response()->json(['sprint' => $this->present($sprint->load('tasks:tasks.id,tasks.status,tasks.archived_at'), Sprint::current()), 'carriedOver' => $carried, 'nextSprintId' => $next?->id]);
     }
 
     public function reopen(Sprint $sprint): JsonResponse
     {
         $sprint->update(['completed_at' => null]);
 
-        return response()->json(['sprint' => $this->present($sprint->load('tasks:tasks.id,tasks.status,tasks.archived_at'))]);
+        return response()->json(['sprint' => $this->present($sprint->load('tasks:tasks.id,tasks.status,tasks.archived_at'), Sprint::current())]);
     }
 
     private function suggestedNumber(): int
@@ -107,9 +107,8 @@ class SprintController extends Controller
     /**
      * @return array{id: int, number: int, name: string, startsOn: ?string, endsOn: ?string, completedAt: ?string, isCurrent: bool, tasks: int, openTasks: int}
      */
-    private function present(Sprint $sprint, ?Sprint $current = null): array
+    private function present(Sprint $sprint, ?Sprint $current): array
     {
-        $current ??= Sprint::current();
         $tasks = $sprint->tasks->whereNull('archived_at');
 
         return [

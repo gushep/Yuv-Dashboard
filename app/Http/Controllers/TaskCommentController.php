@@ -21,7 +21,8 @@ class TaskCommentController extends Controller
 
     public function index(Request $request, Task $task): JsonResponse
     {
-        $comments = $task->comments()->with(['user', 'mentions', 'attachments.user'])->get();
+        $comments = $task->comments()->reorder()->latest('created_at')->latest('id')
+            ->with(['user', 'mentions', 'attachments.user'])->get();
         $comments->each(fn (TaskComment $comment): TaskComment => $comment->setRelation('task', $task));
 
         return response()->json([
