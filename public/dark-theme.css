@@ -1406,6 +1406,9 @@
 [data-theme=dark] .kb-all{border-bottom-color:var(--border)}
 [data-theme=dark] .kb-menu-item{background-color:transparent;background-image:none;color:var(--text)}
 [data-theme=dark] .kb-menu-item:hover{background-color:var(--bg)}
+[data-theme=dark] .kb-group-head-cell{border-bottom-color:var(--border)}
+[data-theme=dark] .kb-group-collapsed-row td{border-bottom-color:var(--border)}
+[data-theme=dark] .kb-group-collapsed-row .kb-check{border-right-color:var(--border)}
 [data-theme=dark] .kb-group-head h3{color:var(--gc)}
 [data-theme=dark] .kb-group-count{color:var(--muted)}
 [data-theme=dark] .kb-group-dates{color:var(--text2)}

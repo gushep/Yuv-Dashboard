@@ -156,6 +156,9 @@ window.BoardCells = (() => {
   const peopleIds = value => (Array.isArray(value) ? value : []).map(entry => Number(typeof entry === 'object' && entry !== null ? entry.id : entry));
   const sprintIds = value => (Array.isArray(value) ? value : []).map(entry => Number(typeof entry === 'object' && entry !== null ? entry.id : entry));
   const numberText = (value, digits = 2) => Number(value).toLocaleString('pt-BR', {maximumFractionDigits:digits});
+  const formatHours = value => (typeof window.BoardColumns?.formatHours === 'function'
+    ? window.BoardColumns.formatHours(value)
+    : `${numberText(value)} horas`);
   const linkUrl = value => (value && typeof value === 'object' ? value.url : value) || '';
   const linkText = value => (value && typeof value === 'object' ? value.text || value.url : value) || '';
   const timelineEnds = value => {
@@ -239,7 +242,7 @@ window.BoardCells = (() => {
       }
       case 'sprints': return `<span class="bc-text">${escape(value.map(sprint => (typeof sprint === 'object' ? (sprint.number ? `S${sprint.number}` : sprint.name) : `#${sprint}`)).join(', '))}</span>`;
       case 'epic': return `<span class="bc-text">◈ ${escape(typeof value === 'object' ? value.name : value)}</span>`;
-      case 'hours': return `<span class="bc-num">${escape(numberText(value))}h</span>`;
+      case 'hours': return `<span class="bc-num">${escape(formatHours(value))}</span>`;
       case 'number': return `<span class="bc-num">${escape(numberText(value, 4))}</span>`;
       case 'date': return `<span class="bc-text">${escape(brDate(value))}</span>`;
       case 'link': {

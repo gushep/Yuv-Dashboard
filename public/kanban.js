@@ -35,6 +35,8 @@ window.Kanban = (() => {
   /** Valor do seletor de quadro para "Todos os quadros" (Visão 360°): lista Funil, Backlog e Tarefas juntos. */
   const ALL_BOARDS = 'todos';
 
+  let sprintCollapsePeopleSig = '';
+
   const state = {
     active:false, started:false, board:'tarefas', mode:'list', config:defaultConfig('tarefas'),
     options:null, tasks:[], total:0, groupCounts:null, sprints:[], sprintMeta:{}, sprintGroups:null, views:[], viewId:'', baseline:'',
@@ -170,6 +172,33 @@ window.Kanban = (() => {
   function hasFilters() {
     const config = state.config;
     return countRules(config.filter) > 0 || config.people.length > 0 || config.search.trim() !== '' || config.archived;
+  }
+
+  /** Com filtro de responsável na tabela por sprint (fora do catálogo lazy), recolhe tudo exceto a sprint vigente. */
+  function maybeInitSprintCollapseForPeople() {
+    if (state.board !== 'tarefas' || groupBy() !== 'sprints' || usesSprintGroups()) {
+      return;
+    }
+    if (!state.config.people.length) {
+      sprintCollapsePeopleSig = '';
+      return;
+    }
+    const sig = `${state.config.people.slice().sort((a, b) => a - b).join(',')}@${state.sprintMeta.currentId ?? ''}`;
+    if (sprintCollapsePeopleSig === sig) {
+      return;
+    }
+    sprintCollapsePeopleSig = sig;
+    const current = state.sprintMeta.currentId == null ? null : String(state.sprintMeta.currentId);
+    state.collapsed.clear();
+    orderedSprints().forEach(sprint => {
+      const key = String(sprint.id);
+      if (key !== current) {
+        state.collapsed.add(key);
+      }
+    });
+    if (current !== NONE) {
+      state.collapsed.add(NONE);
+    }
   }
 
   // ── Carregamento ────────────────────────────────────────────────────────────
@@ -320,7 +349,11 @@ window.Kanban = (() => {
       state.groupCounts = null;
       showError(error.message);
     } finally {
-      if (ticket === state.request) { state.loading = false; renderBody(); }
+      if (ticket === state.request) {
+        state.loading = false;
+        maybeInitSprintCollapseForPeople();
+        renderBody();
+      }
     }
   }
 
@@ -1083,7 +1116,7 @@ window.Kanban = (() => {
     const filter = state.config.filter;
     switch (action) {
       case 'close': closePop(); return;
-      case 'people-clear': state.config.people = []; renderPop(); scheduleLoad(0); return;
+      case 'people-clear': state.config.people = []; sprintCollapsePeopleSig = ''; state.collapsed.clear(); renderPop(); scheduleLoad(0); return;
       case 'add-rule': {
         const target = button.dataset.group === undefined ? filter : filter.rules[Number(button.dataset.group)];
         target.rules.push({column:'', operator:'', value:null});
@@ -1490,21 +1523,29 @@ window.Kanban = (() => {
       const count = group.count ?? (lazy ? null : group.tasks.length);
       const extra = group.sprint ? sprintHeader(group.sprint) : '';
       const person = group.person ? avatar(group.person) : '';
-      const lines = collapsed ? '' : group.loading ? '<p class="tv-muted kb-partial" role="status">Carregando…</p>'
+      const colSpan = columns.length + 1 + (addColumn ? 1 : 0);
+      const collapseBtn = key => `<button type="button" class="kb-collapse" data-collapse="${escape(key)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Abrir' : 'Recolher'} o grupo">${collapsed ? '▸' : '▾'}</button>`;
+      const headTitle = `${person}<h3 title="${escape(group.label)}${group.outdated ? ' (fora das opções do quadro)' : ''}">${escape(group.label)}</h3>
+            ${count === null ? '' : `<span class="kb-group-count">${countLabel(count)}</span>`}
+            ${extra}`;
+      const lines = collapsed
+        ? `<div class="kb-grid-wrap"><table class="kb-table kb-grid">${colgroup}<tbody><tr class="kb-group-collapsed-row">
+            <td class="kb-check">${collapseBtn(group.key)}</td>
+            <td colspan="${colSpan - 1}" class="kb-group-head-cell"><div class="kb-group-head">${headTitle}</div></td>
+          </tr></tbody></table></div>`
+        : group.loading ? '<p class="tv-muted kb-partial" role="status">Carregando…</p>'
         : group.error ? `<p class="tv-muted kb-partial" role="status">${escape(group.error)} Recolha e reabra o grupo para tentar novamente.</p>`
-        : `<div class="kb-grid-wrap"><table class="kb-table kb-grid">${colgroup}${head(group.key)}
-            <tbody>${shown.map(row).join('') || `<tr><td colspan="${columns.length + 1 + (addColumn ? 1 : 0)}" class="tv-empty">Nenhuma task neste grupo.</td></tr>`}</tbody>
+        : `<header class="kb-group-head">
+            ${collapseBtn(group.key)}
+            ${headTitle}
+          </header>
+          <div class="kb-grid-wrap"><table class="kb-table kb-grid">${colgroup}${head(group.key)}
+            <tbody>${shown.map(row).join('') || `<tr><td colspan="${colSpan}" class="tv-empty">Nenhuma task neste grupo.</td></tr>`}</tbody>
             ${shown.length ? `<tfoot>${groupFoot(group, layout)}</tfoot>` : ''}
           </table></div>
           ${group.tasks.length > limit ? `<button type="button" class="kb-link kb-more" data-more="${escape(group.key)}">Mostrar mais ${Math.min(ROWS_PER_GROUP, group.tasks.length - limit)} de ${group.tasks.length - limit} restantes</button>` : ''}
           ${count > group.tasks.length ? `<p class="tv-muted kb-partial">${count - group.tasks.length} task(s) deste grupo não foram carregadas; refine os filtros para vê-las.</p>` : ''}`;
       return `<section class="kb-group ${collapsed ? 'collapsed' : ''}" data-group="${escape(group.key)}" style="--gc:${escape(group.color)}">
-          <header class="kb-group-head">
-            <button type="button" class="kb-collapse" data-collapse="${escape(group.key)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Abrir' : 'Recolher'} o grupo">${collapsed ? '▸' : '▾'}</button>
-            ${person}<h3 title="${escape(group.label)}${group.outdated ? ' (fora das opções do quadro)' : ''}">${escape(group.label)}</h3>
-            ${count === null ? '' : `<span class="kb-group-count">${countLabel(count)}</span>`}
-            ${extra}
-          </header>
           ${lines}
         </section>`;
     }).join('');

@@ -36,31 +36,40 @@ window.BoardColumns = (() => {
   /** Família de operadores de cada tipo de coluna. */
   const FAMILY = {text:'text', status:'option', option:'option', board:'option', people:'people', person:'people', sprint:'people', epic:'people', number:'number', date:'date', datetime:'date', checkbox:'checkbox'};
 
+  /** Horas na tabela: pt-BR com até 2 casas e " hora" / " horas". */
+  function formatHours(value) {
+    if (value === null || value === undefined || value === '') return '';
+    const amount = Number(value);
+    if (!Number.isFinite(amount)) return '';
+    const formatted = amount.toLocaleString('pt-BR', {maximumFractionDigits:2});
+    return `${formatted}${amount < 2 ? ' hora' : ' horas'}`;
+  }
+
   const FIXED = [
+    {key:'id', label:'Código', type:'number', width:80, readonly:true},
     {key:'name', label:'Nome', type:'text', width:320, field:'name', fixed:true},
-    {key:'status', label:'Status', type:'status', width:150, field:'status', option:'status', groupable:true},
     {key:'assignees', label:'Responsáveis', type:'people', width:140, field:'assignees', groupable:true},
-    {key:'sprints', label:'Sprint', type:'sprint', width:130, field:'sprints', groupable:true},
-    {key:'epic', label:'Épico', type:'epic', width:170, field:'epic_id', groupable:true},
+    {key:'status', label:'Status', type:'status', width:150, field:'status', option:'status', groupable:true},
     {key:'type', label:'Tipo', type:'option', width:130, field:'type', option:'type', groupable:true},
     {key:'priority', label:'Prioridade', type:'option', width:120, field:'priority', option:'priority', groupable:true},
     {key:'planned', label:'Planejada', type:'option', width:120, field:'planned', option:'planned', groupable:true},
     {key:'estimateHours', label:'Tempo estimado', type:'number', width:110, field:'estimate_hours', unit:'h'},
     {key:'realHours', label:'Tempo real', type:'number', width:100, field:'real_hours', unit:'h'},
-    {key:'remainingHours', label:'Tempo restante', type:'number', width:110, field:'remaining_hours', unit:'h'},
+    {key:'rework', label:'Retrabalho', type:'checkbox', width:100, field:'rework'},
+    {key:'productionBug', label:'Bug produção', type:'checkbox', width:100, field:'production_bug'},
     {key:'client', label:'Cliente', type:'text', width:150, field:'client', groupable:true},
+    {key:'sprints', label:'Sprint', type:'sprint', width:130, field:'sprints', groupable:true},
+    {key:'epic', label:'Épico', type:'epic', width:170, field:'epic_id', groupable:true},
+    {key:'remainingHours', label:'Tempo restante', type:'number', width:110, field:'remaining_hours', unit:'h'},
     {key:'module', label:'Módulo', type:'text', width:140, field:'module', groupable:true},
     {key:'impediment', label:'Impedimento', type:'text', width:180, field:'impediment'},
     {key:'startsOn', label:'Data início', type:'date', width:110, field:'starts_on'},
     {key:'completedOn', label:'Data de conclusão', type:'date', width:120, field:'completed_on'},
-    {key:'productionBug', label:'Bug produção', type:'checkbox', width:100, field:'production_bug'},
-    {key:'rework', label:'Retrabalho', type:'checkbox', width:100, field:'rework'},
     {key:'newFeature', label:'Nova funcionalidade', type:'checkbox', width:120, field:'new_feature'},
     {key:'board', label:'Quadro', type:'board', width:110, groupable:true, readonly:true},
     {key:'createdBy', label:'Criado por', type:'person', width:140, groupable:true, readonly:true},
     {key:'createdAt', label:'Criado em', type:'datetime', width:120, readonly:true},
     {key:'updatedAt', label:'Atualizado em', type:'datetime', width:120, readonly:true},
-    {key:'id', label:'Código', type:'number', width:80, readonly:true},
   ].map(column => ({sortable:true, filterable:true, groupable:false, readonly:false, system:true, hidden:false, ...column}))
     .map(column => ({...column, editable:!column.readonly}));
 
@@ -91,7 +100,7 @@ window.BoardColumns = (() => {
     if (key === 'board') return task.boardLabel || raw || '';
     if (raw === null || raw === undefined || raw === '') return '';
     switch (column?.type) {
-      case 'number': return `${Number(raw).toLocaleString('pt-BR', {maximumFractionDigits:2})}${column.unit || ''}`;
+      case 'number': return column.unit === 'h' ? formatHours(raw) : `${Number(raw).toLocaleString('pt-BR', {maximumFractionDigits:2})}${column.unit || ''}`;
       case 'date': case 'datetime': return brDate(raw);
       case 'checkbox': return raw ? '✓' : '';
       default: return Array.isArray(raw) ? raw.join(', ') : String(raw);
@@ -128,7 +137,7 @@ window.BoardColumns = (() => {
   return {
     OPERATORS, FIXED,
     all: () => withTimeTracking(list),
-    get, family, value, text, isCustom, useOptions,
+    get, family, value, text, formatHours, isCustom, useOptions,
     operators: column => OPERATORS[family(typeof column === 'string' ? get(column) : column)],
     needsValue: (column, operator) => (OPERATORS[family(typeof column === 'string' ? get(column) : column)] || []).find(item => item[0] === operator)?.[2] !== false,
   };

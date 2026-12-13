@@ -94,6 +94,10 @@
 /* Tabela agrupada. */
 .kb-groups{display:flex;flex-direction:column;gap:18px;padding-top:6px}
 .kb-group-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.kb-group.collapsed .kb-group-head{margin-bottom:0}
+.kb-group-head-cell{padding:0;border-bottom:1px solid var(--border);vertical-align:middle}
+.kb-group-collapsed-row td{border-bottom:1px solid var(--border)}
+.kb-group-collapsed-row .kb-check{border-right:1px solid var(--border);vertical-align:middle}
 .kb-group-head h3{margin:0;font-size:14px;font-weight:700;color:var(--gc)}
 .kb-group-count{font-size:11.5px;color:var(--muted)}
 .kb-group-dates{font-size:11.5px;color:var(--text2);font-family:'DM Mono',monospace}
@@ -103,10 +107,12 @@
 .kb-grid-wrap{border-left:4px solid var(--gc);border-radius:6px 0 0 6px;overflow-x:auto;scrollbar-width:thin}
 .kb-hide-list [hidden]{display:none}
 .kb-grid{table-layout:fixed;width:max-content;min-width:100%}
-.kb-grid th{padding:6px 10px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);font-size:11px;text-align:center;background:var(--card);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.kb-grid td{padding:5px 10px;border-right:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:34px;box-sizing:border-box}
+.kb-grid th{padding:6px 10px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);font-size:11px;text-align:center;vertical-align:middle;background:var(--card);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kb-grid td{padding:5px 10px;border-right:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:34px;box-sizing:border-box;vertical-align:middle}
 .kb-grid td.kb-cell{text-align:center}
 .kb-grid td.kb-type-text{text-align:left}
+.kb-grid td[data-col="estimateHours"],.kb-grid td[data-col="realHours"],.kb-grid td[data-col="client"]{text-align:center}
+.kb-grid td[data-col="estimateHours"] .bc-cell,.kb-grid td[data-col="realHours"] .bc-cell,.kb-grid td[data-col="client"] .bc-cell{justify-content:center}
 .kb-grid tbody tr:hover td{background:var(--bg)}
 .kb-grid tr.selected td{background:var(--blue-bg)}
 .kb-grid tr.archived td{opacity:.65}

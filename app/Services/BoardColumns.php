@@ -35,27 +35,34 @@ class BoardColumns
     public const SYSTEM = [
         'id' => ['Código', 'number', null],
         'name' => ['Nome', 'text', 'name'],
-        'status' => ['Status', 'status', 'status'],
         'assignees' => ['Responsáveis', 'people', 'assignees'],
-        'priority' => ['Prioridade', 'status', 'priority'],
+        'status' => ['Status', 'status', 'status'],
         'type' => ['Tipo', 'status', 'type'],
-        'sprints' => ['Sprint', 'sprint', 'sprints'],
-        'epic' => ['Épico', 'epic', 'epic_id'],
+        'priority' => ['Prioridade', 'status', 'priority'],
+        'planned' => ['Planejada', 'status', 'planned'],
         'estimateHours' => ['Tempo estimado', 'number', 'estimate_hours'],
         'realHours' => ['Tempo real', 'number', 'real_hours'],
+        'rework' => ['Retrabalho', 'checkbox', 'rework'],
+        'productionBug' => ['Bug produção', 'checkbox', 'production_bug'],
+        'client' => ['Cliente', 'text', 'client'],
+        'sprints' => ['Sprint', 'sprint', 'sprints'],
+        'epic' => ['Épico', 'epic', 'epic_id'],
         'remainingHours' => ['Tempo restante revisado', 'number', 'remaining_hours'],
         'impediment' => ['Impedimento', 'text', 'impediment'],
         'module' => ['Módulo', 'text', 'module'],
         'startsOn' => ['Data início', 'date', 'starts_on'],
         'completedOn' => ['Data de conclusão', 'date', 'completed_on'],
-        'planned' => ['Planejada', 'status', 'planned'],
-        'client' => ['Cliente', 'text', 'client'],
-        'productionBug' => ['Bug produção', 'checkbox', 'production_bug'],
-        'rework' => ['Retrabalho', 'checkbox', 'rework'],
         'newFeature' => ['Nova funcionalidade', 'checkbox', 'new_feature'],
         'description' => ['Descrição', 'long_text', 'description'],
         'requirements' => ['Requisitos', 'long_text', 'requirements'],
         'demand' => ['Demanda', 'demand', 'demand_id'],
+    ];
+
+    /** Ordem padrão das colunas fixas na tabela principal (posição = índice + 1, ×10). */
+    public const SYSTEM_ORDER = [
+        'id', 'name', 'assignees', 'status', 'type', 'priority', 'planned', 'estimateHours', 'realHours',
+        'rework', 'productionBug', 'client', 'sprints', 'epic', 'remainingHours', 'impediment', 'module',
+        'startsOn', 'completedOn', 'newFeature', 'description', 'requirements', 'demand',
     ];
 
     /** Campo do mapeamento do Monday (MondayItemMapper) => chave da coluna fixa. */
@@ -91,11 +98,11 @@ class BoardColumns
         if ($missing === []) {
             return;
         }
-        $order = array_flip(array_keys(self::SYSTEM));
+        $order = array_flip(self::SYSTEM_ORDER);
         foreach ($missing as $key) {
             [$label, $type] = self::SYSTEM[$key];
             BoardColumn::query()->firstOrCreate(['board' => $board->value, 'key' => $key], [
-                'label' => $label, 'type' => $type, 'position' => $order[$key] * 10, 'is_system' => true,
+                'label' => $label, 'type' => $type, 'position' => ($order[$key] + 1) * 10, 'is_system' => true,
             ]);
         }
     }

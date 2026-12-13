@@ -8,6 +8,8 @@
 .bc-text{overflow:hidden;text-overflow:ellipsis}
 .bc-muted{overflow:hidden;color:var(--muted);font-size:11.5px;text-overflow:ellipsis}
 .bc-num{margin-left:auto;font-variant-numeric:tabular-nums}
+.kb-grid td[data-col="estimateHours"] .bc-num,.kb-grid td[data-col="realHours"] .bc-num,.kb-grid td[data-col="client"] .bc-num{margin-left:0}
+.kb-grid td[data-col="client"] .bc-cell{justify-content:center}
 .bc-code{color:var(--muted);font-family:ui-monospace,Consolas,monospace;font-size:11.5px}
 .bc-option,.bc-checkbox{justify-content:center;padding:0}
 .bc-chip{display:flex;align-items:center;justify-content:center;width:100%;height:32px;padding:0 6px;overflow:hidden;background:var(--bc);color:#fff;font-size:12px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
