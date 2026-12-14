@@ -56,6 +56,7 @@ class PublicFormService
             if ($sprint !== null) {
                 $task->sprints()->sync([$sprint->getKey()]);
                 $task->recordEvent('sprints', [], [(int) $sprint->getKey()], null, 'form');
+                $task->fillPlannedForSprint();
             }
 
             foreach ($files as $file) {

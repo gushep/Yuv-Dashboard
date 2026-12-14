@@ -21,7 +21,8 @@ class KanbanScreenTest extends TestCase
         $this->actingAs(User::factory()->withScreens(Screen::RawData)->create())
             ->get('/tarefas')->assertOk()
             ->assertSee('id="page-raw"', false)
-            ->assertSee('id="kb-board"', false)
+            ->assertSee('id="kb-body"', false)
+            ->assertDontSee('id="kb-board"', false)
             ->assertDontSee('id="raw-tabs"', false)
             ->assertDontSee('id="nav-quadros"', false)
             ->assertSee(asset('kanban.js'), false);

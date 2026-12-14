@@ -692,7 +692,7 @@ window.ItemDetail = (() => {
     Object.assign(ts, {id:String(id), task:null, error:'', deleted:false, busy:false, saving:false, editing:null, richEditing:null,
       options:null, columns:null, people:null, epics:null, sprints:null, comments:null, commentsRequest:0, commentsError:'', commentEditing:null, attachments:null, attachmentsError:'',
       uploading:'', checklist:null, checklistError:'', checklistEditing:null, time:null, timeError:'', timeBusy:false, history:[], historyPage:0, historyLastPage:1, historyTotal:0,
-      historyLoading:false, historyError:'', choosing:null, mention:null,
+      historyLoading:false, historyError:'', choosing:null, mention:null, quickOpen:{}, feedKeepBottom:false,
       draft:'', files:[], sending:false, preparing:false, pendingUpdateId:null, composerMessage:'', composerKind:''});
   }
   resetTaskState('');
@@ -703,6 +703,52 @@ window.ItemDetail = (() => {
   const brDate = date => date ? date.split('-').reverse().join('/') : '';
   const sprintLabel = sprint => sprint.name || `Sprint ${sprint.number}`;
   const emptyValueHtml = '<span class="td-empty">Vazio</span>';
+
+  /** Ícones de linha (traço) ao lado do rótulo de cada campo e nos atalhos do modal, como no ClickUp. */
+  const ICON_PATHS = {
+    status:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>',
+    users:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    flag:'<path d="M5 21V4h11l-2 4 2 4H5"/>',
+    tag:'<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+    repeat:'<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
+    zap:'<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+    hourglass:'<path d="M6 2h12M6 22h12M7 2v4l5 6 5-6V2M7 22v-4l5-6 5 6v4"/>',
+    clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    alert:'<path d="M12 3 2 21h20z"/><path d="M12 10v4M12 17.5v.5"/>',
+    box:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+    calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    building:'<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M9 8h1M14 8h1M9 12h1M14 12h1M10 21v-4h4v4"/>',
+    check:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m8 12 3 3 5-6"/>',
+    bug:'<rect x="8" y="6" width="8" height="14" rx="4"/><path d="M12 6V3M4 13h4M16 13h4M5 7l3 2M19 7l-3 2M5 19l3-2M19 19l-3-2"/>',
+    text:'<path d="M4 6h16M4 12h16M4 18h10"/>',
+    link:'<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/>',
+    mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+    hash:'<path d="M5 9h14M5 15h14M10 3 8 21M16 3l-2 18"/>',
+    list:'<path d="M10 6h10M10 12h10M10 18h10"/><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/>',
+    clip:'<path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/>',
+    timer:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/>',
+    doc:'<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 13h6M9 17h6"/>',
+    target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+    chat:'<path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.5A8 8 0 1 1 21 12z"/>',
+  };
+  const icon = name => `<svg class="td-icon" viewBox="0 0 24 24" aria-hidden="true">${ICON_PATHS[name] || ICON_PATHS.text}</svg>`;
+  const FIELD_ICONS = {status:'status', assignees:'users', priority:'flag', type:'tag', sprints:'repeat', epic_id:'zap', estimate_hours:'hourglass',
+    real_hours:'clock', remaining_hours:'clock', impediment:'alert', module:'box', starts_on:'calendar', completed_on:'calendar', planned:'target',
+    client:'building', production_bug:'bug', rework:'repeat', new_feature:'zap'};
+  const CUSTOM_ICONS = {status:'status', tags:'tag', people:'users', number:'hash', date:'calendar', timeline:'calendar', link:'link', email:'mail', checkbox:'check'};
+  const fieldLabel = (label, iconName) => `<div class="td-field-label" title="${escape(label)}">${icon(iconName)}<span>${escape(label)}</span></div>`;
+
+  /** Dia (no fuso do navegador) de um instante, para agrupar o feed de atividade por data como no ClickUp. */
+  const dayKey = value => { const date = new Date(value); return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`; };
+  function dayLabel(value) {
+    const today = new Date();
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    if (dayKey(value) === dayKey(today)) return 'Hoje';
+    if (dayKey(value) === dayKey(yesterday)) return 'Ontem';
+    const label = new Date(value).toLocaleDateString('pt-BR', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }
+  const timeOnly = value => value ? new Date(value).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : '';
 
   /** Chamada às APIs das tasks: JSON ou FormData; erros de validação e de permissão viram mensagem em português. */
   async function taskRequest(path, method = 'GET', body) {
@@ -782,13 +828,37 @@ window.ItemDetail = (() => {
   const SECTIONS = {
     title: () => taskTitle(), choose: () => chooseSection(), fields: () => fieldsSection(), custom: () => customSection(), links: () => linksSection(),
     description: () => richSection('description'), requirements: () => richSection('requirements'), checklist: () => checklistSection(),
-    time: () => timeSection(), attachments: () => attachmentsSection(), comments: () => commentsSection(), composer: () => composerSection(), history: () => historySection(),
+    time: () => timeSection(), attachments: () => attachmentsSection(), composer: () => composerSection(), history: () => historySection(), quick: () => quickSection(),
+    fieldsToggle: () => fieldsToggleSection(), tracked: () => trackedField(),
   };
+  /** Comentários e histórico formam um só feed na coluna da direita (como no ClickUp). */
+  const SECTION_ALIASES = {comments:'history'};
+  /** Seções que, vazias, viram atalho no bloco "quick" abaixo da descrição. */
+  const QUICK_SECTIONS = ['requirements', 'checklist', 'time', 'attachments'];
 
   function refreshSection(name) {
     if (mode !== 'task' || !ts.task) return;
-    const node = el('item-modal').querySelector(`[data-task-section="${name}"]`);
-    if (node) node.outerHTML = SECTIONS[name]();
+    name = SECTION_ALIASES[name] || name;
+    const modal = el('item-modal');
+    const node = modal.querySelector(`[data-task-section="${name}"]`);
+    if (!node) return;
+    const feed = name === 'history' ? modal.querySelector('.td-feed') : null;
+    const atBottom = feed ? feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40 : false;
+    const fromBottom = feed ? feed.scrollHeight - feed.scrollTop : 0;
+    const top = feed ? feed.scrollTop : 0;
+    node.outerHTML = SECTIONS[name]();
+    if (feed) {
+      const fresh = modal.querySelector('.td-feed');
+      // No fim do feed, continua no fim (o mais novo); ao carregar os antigos no topo, mantém o que estava à vista.
+      if (fresh) fresh.scrollTop = atBottom ? fresh.scrollHeight : ts.feedKeepBottom ? fresh.scrollHeight - fromBottom : top;
+    }
+    if (QUICK_SECTIONS.includes(name)) refreshSection('quick');
+    if (name === 'time') refreshSection('tracked');
+  }
+
+  function scrollFeedToEnd() {
+    const feed = el('item-modal').querySelector('.td-feed');
+    if (feed) feed.scrollTop = feed.scrollHeight;
   }
 
   function refreshSections(names) { names.forEach(refreshSection); }
@@ -805,8 +875,9 @@ window.ItemDetail = (() => {
       </div>
       <div class="td-body">
         <div class="td-main">${task ? taskMain() : `<h2 class="td-title">Task #${escape(ts.id)}</h2><div class="td-message ${ts.error ? 'error' : ''}" id="td-message">${escape(ts.error || 'Carregando a task...')}</div>`}</div>
-        <aside class="td-activity">${task ? `${composerSection()}${historySection()}` : '<div class="td-feed-note">Carregando comentários e histórico...</div>'}</aside>
+        <aside class="td-activity">${task ? `${historySection()}${composerSection()}` : '<div class="td-feed-note">Carregando comentários e histórico...</div>'}</aside>
       </div>`;
+    requestAnimationFrame(scrollFeedToEnd);
   }
 
   /** Ações da task no topo do modal, só as que a pessoa pode fazer (objeto `can` calculado pela TaskPolicy). */
@@ -841,21 +912,42 @@ window.ItemDetail = (() => {
   function taskMain() {
     const task = ts.task;
     const requester = task.requester ? [task.requester.name, task.requester.email].filter(Boolean).join(' · ') : '';
-    return `${taskTitle()}
+    return `<div class="td-kind">${icon('status')}${escape(task.boardLabel || 'Task')}</div>
+      ${taskTitle()}
       <div class="td-meta-line">Criada por ${escape(task.createdBy?.name || '—')} em ${dateTime(task.createdAt)} · Atualizada em ${dateTime(task.updatedAt)}${requester ? ` · Solicitante: ${escape(requester)}` : ''}</div>
       <div class="td-message" id="td-message" aria-live="polite"></div>
       ${ts.deleted ? '<div class="td-message error">Esta task foi excluída. Quem tem permissão pode restaurá-la pelo botão “Restaurar”.</div>' : ''}
       ${chooseSection()}
       ${fieldsSection()}
       ${customSection()}
-      ${linksSection()}
+      ${fieldsToggleSection()}
       ${richSection('description')}
+      ${linksSection()}
       ${richSection('requirements')}
       ${checklistSection()}
       ${timeSection()}
       ${attachmentsSection()}
-      ${commentsSection()}`;
+      ${quickSection()}`;
   }
+
+  /**
+   * Atalhos para o que ainda está vazio, como no rodapé do ClickUp ("Criar checklist", "Anexar arquivo"...):
+   * a seção correspondente só aparece inteira quando tem conteúdo ou quando a pessoa clica no atalho.
+   */
+  function quickSection() {
+    if (!canEditTask()) return '<div data-task-section="quick"></div>';
+    const links = [];
+    const button = (key, iconName, label) => `<button type="button" class="td-quick-link" data-task-quick="${key}">${icon(iconName)}${label}</button>`;
+    if (!ts.task.requirements && ts.richEditing !== 'requirements') links.push(button('requirements', 'doc', 'Adicionar requisitos'));
+    if (ts.checklist && !ts.checklist.length && !ts.quickOpen?.checklist) links.push(button('checklist', 'list', 'Criar checklist'));
+    if (ts.attachments && !ts.attachments.length) {
+      links.push(`<label class="td-quick-link" data-task-drop>${icon('clip')}${ts.uploading ? escape(ts.uploading) : 'Anexar arquivo'}<input type="file" multiple hidden data-task-attach ${ts.uploading ? 'disabled' : ''}></label>`);
+    }
+    return `<div class="td-quick" data-task-section="quick">${links.join('')}</div>`;
+  }
+
+  /** Seção vazia que fica escondida atrás de um atalho do bloco "quick" (só para quem pode editar). */
+  const hiddenUntilQuick = (key, empty) => empty && canEditTask() && !ts.quickOpen?.[key];
 
   function taskTitle() {
     const name = ts.task.name;
@@ -912,7 +1004,7 @@ window.ItemDetail = (() => {
         <summary title="Alterar ${escape(field.label.toLowerCase())}">${pill(current, optionColor(field.key, current))}<span class="td-caret">▾</span></summary>
         <div class="td-status-menu" role="listbox" aria-label="${escape(field.label)}">${optionsFor(field.key).map(option => `<button type="button" role="option" data-task-pick="${field.key}" data-value="${escape(option.label)}" aria-selected="${option.label === current}" ${ts.saving ? 'disabled' : ''}>
           <span class="td-dot" style="background:${escape(option.color || '#94a3b8')}"></span>${escape(option.label)}${option.label === current ? ' <span class="td-check">✓</span>' : ''}</button>`).join('')}
-          ${current ? `<button type="button" role="option" data-task-pick="${field.key}" data-value="" ${ts.saving ? 'disabled' : ''}><span class="td-dot"></span>Limpar</button>` : ''}
+          ${current && !(field.key === 'planned' && ts.task.sprints.length) ? `<button type="button" role="option" data-task-pick="${field.key}" data-value="" ${ts.saving ? 'disabled' : ''}><span class="td-dot"></span>Limpar</button>` : ''}
         </div>
       </details>`;
   }
@@ -964,7 +1056,7 @@ window.ItemDetail = (() => {
     } else {
       body = `<div class="td-editable" data-task-edit="${field.key}" role="button" tabindex="0" title="Clique para alterar">${taskFieldValue(field)}<span class="td-edit-icon" aria-hidden="true">✎</span></div>`;
     }
-    return `<div class="td-field"><div class="td-field-label" title="${escape(field.label)}">${escape(field.label)}</div><div class="td-field-value">${body}</div></div>`;
+    return `<div class="td-field">${fieldLabel(field.label, FIELD_ICONS[field.key])}<div class="td-field-value">${body}</div></div>`;
   }
 
   /* ---- Outros campos: colunas personalizadas do quadro (columns de /api/task-field-options; valor em task.custom[key]) ---- */
@@ -1046,13 +1138,13 @@ window.ItemDetail = (() => {
     } else {
       body = `<div class="td-editable" data-task-edit="${escape(field.key)}" role="button" tabindex="0" title="Clique para alterar">${customValueHtml(field)}<span class="td-edit-icon" aria-hidden="true">✎</span></div>`;
     }
-    return `<div class="td-field"><div class="td-field-label" title="${escape(field.label)}">${escape(field.label)}</div><div class="td-field-value">${body}</div></div>`;
+    return `<div class="td-field">${fieldLabel(field.label, CUSTOM_ICONS[field.type])}<div class="td-field-value">${body}</div></div>`;
   }
 
   function customSection() {
     const fields = customFields();
     if (!fields.length) return '<section data-task-section="custom" hidden></section>';
-    return `<section class="td-section td-custom-fields" data-task-section="custom"><div class="td-section-title">Outros campos</div>
+    return `<section class="td-section td-custom-fields" data-task-section="custom" ${showAllFields() ? '' : 'hidden'}><div class="td-section-title">Campos personalizados</div>
         <div class="td-fields">${fields.map(customFieldHtml).join('')}</div></section>`;
   }
 
@@ -1073,12 +1165,102 @@ window.ItemDetail = (() => {
 
   const saveCustom = (field, value) => saveTask({custom:{[field.customKey]: value}}, field.label);
 
+  /**
+   * Campos à vista, como no ClickUp, em três linhas: Status, Responsáveis e Prioridade; Sprints, Tipo e Planejada;
+   * Tempo estimado e Tempo rastreado (com o cronômetro). O resto fica atrás de "Mostrar outros campos", para a tela
+   * não ficar poluída; os campos escondidos continuam no DOM (com `hidden`), prontos para abrir na hora.
+   */
+  const PRIMARY_FIELDS = ['status', 'assignees', 'priority', 'sprints', 'type', 'planned', 'estimate_hours', 'tracked'];
+  const SHOW_ALL_KEY = 'metrics.taskDetail.showAllFields';
+  const showAllFields = () => localStorage.getItem(SHOW_ALL_KEY) === '1';
+
+  /** Nas linhas principais o valor já mostra a unidade (1 h): o rótulo sai sem o (h), para caber sem cortar. */
+  const primaryField = key => { const field = TASK_FIELDS.find(entry => entry.key === key); return {...field, label:field.label.replace(/ \(h\)$/, '')}; };
+
   function fieldsSection() {
     const historical = ts.task.historicalAssignees || [];
-    return `<section class="td-fields" data-task-section="fields">${TASK_FIELDS.map(taskField).join('')}
-      ${historical.length ? `<div class="td-field"><div class="td-field-label">Responsáveis no Monday</div>
-        <div class="td-field-value">${escape(historical.join(', '))}</div></div>` : ''}
+    const primary = PRIMARY_FIELDS.map(key => (key === 'tracked' ? trackedField() : taskField(primaryField(key)))).join('');
+    const others = TASK_FIELDS.filter(field => !PRIMARY_FIELDS.includes(field.key)).map(taskField).join('');
+    return `<section class="td-fields-block" data-task-section="fields">
+        <div class="td-fields td-fields-primary">${primary}</div>
+        <div class="td-fields td-fields-primary td-fields-other" ${showAllFields() ? '' : 'hidden'}>${others}
+          ${historical.length ? `<div class="td-field">${fieldLabel('Responsáveis no Monday', 'users')}
+            <div class="td-field-value">${escape(historical.join(', '))}</div></div>` : ''}
+        </div>
       </section>`;
+  }
+
+  /** Botão que mostra ou esconde os campos fora das três linhas principais (preferência guardada no navegador). */
+  function fieldsToggleSection() {
+    const open = showAllFields();
+    return `<div class="td-fields-toggle-row" data-task-section="fieldsToggle"><button type="button" class="td-quick-link td-fields-toggle" data-fields-toggle aria-expanded="${open}">
+        <span class="td-caret-icon ${open ? 'open' : ''}" aria-hidden="true">›</span>${open ? 'Ocultar outros campos' : 'Mostrar outros campos'}</button></div>`;
+  }
+
+  function toggleAllFields() {
+    localStorage.setItem(SHOW_ALL_KEY, showAllFields() ? '0' : '1');
+    refreshSections(['fields', 'custom', 'fieldsToggle']);
+  }
+
+  /**
+   * Tempo rastreado: o total dos lançamentos com o botão do cronômetro (o mesmo da célula do quadro) e um botão para
+   * ver ou lançar tempo à mão. Fica numa seção própria para atualizar sem redesenhar os outros campos.
+   */
+  function trackedField() {
+    const time = ts.time;
+    const cells = window.BoardCells;
+    const can = canEditTask();
+    let body;
+    if (time === null) {
+      body = `<span class="td-empty">${ts.timeError ? 'Indisponível' : 'Carregando...'}</span>`;
+    } else {
+      const tracking = {seconds:time.totalSeconds, runningSince:time.runningSince};
+      const total = cells ? cells.timerHtml(tracking, can && !ts.timeBusy) : escape(`${Math.round(time.totalSeconds / 60)}m`);
+      const entries = time.entries.length;
+      body = `<span class="td-tracked">${total}<button type="button" class="td-tracked-list" data-task-quick="time" aria-expanded="${Boolean(ts.quickOpen?.time)}" title="${entries} ${entries === 1 ? 'lançamento' : 'lançamentos'}${can ? ' · lançar tempo à mão' : ''}" aria-label="Lançamentos de tempo (${entries})">${icon('list')}${entries || (can ? '+' : '0')}</button></span>
+        ${ts.quickOpen?.time ? timePopover() : ''}`;
+    }
+    return `<div class="td-field" data-task-section="tracked">${fieldLabel('Tempo rastreado', 'timer')}<div class="td-field-value td-tracked-cell">${body}</div></div>`;
+  }
+
+  /**
+   * Painel pequeno ancorado no "Tempo rastreado": iniciar ou parar o cronômetro, lançar tempo à mão e ver os
+   * lançamentos, sem sair do lugar. Fecha no ✕, no Esc ou clicando fora.
+   */
+  function timePopover() {
+    const time = ts.time;
+    const can = canEditTask();
+    const cells = window.BoardCells;
+    const duration = seconds => (cells ? cells.formatDuration(seconds) : `${Math.round(seconds / 60)}m`) || '0m';
+    const running = Boolean(time.runningSince);
+    const timer = can ? `<div class="td-time-pop-timer ${running ? 'running' : ''}">
+        ${cells ? cells.timerHtml({seconds:time.totalSeconds, runningSince:time.runningSince}, !ts.timeBusy) : ''}
+        <button type="button" class="td-link-btn" data-bc-timer="${running ? 'stop' : 'start'}" ${ts.timeBusy ? 'disabled' : ''}>${running ? 'Parar cronômetro' : 'Iniciar cronômetro'}</button>
+      </div>` : '';
+    const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const form = can ? `<form class="td-time-pop-form" data-time-add>
+        <div class="td-time-pop-row">
+          <input class="td-input" name="duration" placeholder="Duração (1h30, 45m)" aria-label="Duração" required>
+          <input class="td-input" type="date" name="date" value="${today}" max="${today}" aria-label="Data" required>
+        </div>
+        <div class="td-time-pop-row">
+          <input class="td-input" name="note" maxlength="255" placeholder="Observação (opcional)" aria-label="Observação">
+          <button type="submit" class="td-send" ${ts.timeBusy ? 'disabled' : ''}>Lançar</button>
+        </div>
+      </form>` : '';
+    const row = entry => `<div class="td-time-pop-entry">
+        ${avatar(entry.user?.name || '?', 'sm')}
+        <div><b>${entry.running ? 'rodando' : escape(duration(entry.seconds))}</b><small>${escape(entry.user?.name || '—')} · ${dateTime(entry.startedAt)}</small>${entry.note ? `<span title="${escape(entry.note)}">${escape(entry.note)}</span>` : ''}</div>
+        ${entry.mine && can ? `<button type="button" data-time-delete="${entry.id}" title="Excluir lançamento" aria-label="Excluir lançamento" ${ts.timeBusy ? 'disabled' : ''}>✕</button>` : ''}
+      </div>`;
+    return `<div class="td-time-pop" role="dialog" aria-label="Tempo rastreado">
+        <div class="td-time-pop-head"><b>Tempo rastreado</b><span class="td-count">${escape(duration(time.totalSeconds))}</span>
+          <button type="button" class="td-time-pop-close" data-task-quick="time" aria-label="Fechar">✕</button></div>
+        ${timer}${form}
+        <div class="td-time-pop-label">Lançamentos</div>
+        <div class="td-time-pop-list">${time.entries.map(row).join('') || '<div class="td-empty">Nenhum tempo lançado.</div>'}</div>
+        <small class="td-hint">O cronômetro e os lançamentos somam no “Tempo real”.</small>
+      </div>`;
   }
 
   /** Referência a outra task (demanda de origem ou derivada): abre no próprio modal. */
@@ -1103,10 +1285,11 @@ window.ItemDetail = (() => {
   function richSection(key) {
     const value = ts.task[key];
     const editing = ts.richEditing === key;
-    if (!value && !editing && !canEditTask()) return `<div data-task-section="${key}"></div>`;
-    const content = editing ? richEditor(key) : value ? `<div class="td-description td-rich">${richHtml(value)}</div>` : '<div class="td-empty">Sem conteúdo.</div>';
+    if (!value && !editing && (!canEditTask() || key !== 'description')) return `<div data-task-section="${key}"></div>`;
+    const content = editing ? richEditor(key) : value ? `<div class="td-description td-rich">${richHtml(value)}</div>`
+      : `<button type="button" class="td-description-empty" data-task-rich="${key}">Adicionar descrição, critérios de aceite ou links...</button>`;
     return `<section class="td-section" data-task-section="${key}"><div class="td-section-title">${RICH_FIELDS[key]}
-        ${canEditTask() && !editing ? `<button type="button" class="td-link-btn td-section-edit" data-task-rich="${key}">✎ ${value ? 'Editar' : 'Adicionar'}</button>` : ''}</div>
+        ${canEditTask() && !editing && value ? `<button type="button" class="td-link-btn td-section-edit" data-task-rich="${key}">✎ Editar</button>` : ''}</div>
       ${content}</section>`;
   }
 
@@ -1141,8 +1324,9 @@ window.ItemDetail = (() => {
   function checklistSection() {
     const items = ts.checklist;
     const can = canEditTask();
+    if (items === null && !ts.checklistError) return '<div data-task-section="checklist"></div>';
     if (items === null) return `<section class="td-section" data-task-section="checklist"><div class="td-section-title">Checklist</div><div class="td-empty">${escape(ts.checklistError || 'Carregando checklist...')}</div></section>`;
-    if (!items.length && !can) return '<div data-task-section="checklist"></div>';
+    if (!items.length && (!can || hiddenUntilQuick('checklist', true))) return '<div data-task-section="checklist"></div>';
     const done = items.filter(item => item.done).length;
     return `<section class="td-section" data-task-section="checklist">
         <div class="td-section-title">Checklist ${items.length ? `<span class="td-count">${done}/${items.length}</span>` : ''}</div>
@@ -1152,40 +1336,20 @@ window.ItemDetail = (() => {
       </section>`;
   }
 
-  /** Rastreamento de tempo: total, cronômetro ao vivo (o mesmo da célula do quadro), lançamento manual e a lista. */
+  /**
+   * O rastreamento de tempo agora vive no painel do campo "Tempo rastreado" (timePopover). A seção fica vazia, só para
+   * que recarregar o tempo continue redesenhando aquele campo.
+   */
   function timeSection() {
-    const time = ts.time;
-    const can = canEditTask();
-    const head = '<div class="td-section-title">Rastreamento de tempo';
-    if (time === null) return `<section class="td-section" data-task-section="time">${head}</div><div class="td-empty">${escape(ts.timeError || 'Carregando lançamentos...')}</div></section>`;
-    if (!time.entries.length && !can) return '<div data-task-section="time"></div>';
-    const cells = window.BoardCells;
-    const tracking = {seconds:time.totalSeconds, runningSince:time.runningSince};
-    const duration = seconds => (cells ? cells.formatDuration(seconds) : `${Math.round(seconds / 60)}m`) || '0m';
-    const row = entry => `<div class="td-time-row">
-        ${avatar(entry.user?.name || '?', 'sm')}
-        <b>${entry.running ? 'rodando' : escape(duration(entry.seconds))}</b>
-        <small>${escape(entry.user?.name || '—')} · ${dateTime(entry.startedAt)}</small>
-        <span class="td-time-note" title="${escape(entry.note || '')}">${escape(entry.note || '')}</span>
-        ${entry.mine && can ? `<button type="button" data-time-delete="${entry.id}" title="Excluir lançamento" aria-label="Excluir lançamento" ${ts.timeBusy ? 'disabled' : ''}>✕</button>` : ''}
-      </div>`;
-    const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    return `<section class="td-section" data-task-section="time">${head} <span class="td-count">${escape(duration(time.totalSeconds))}</span></div>
-        <div class="td-time-head">${cells ? cells.timerHtml(tracking, can && !ts.timeBusy) : ''}<small class="td-hint">${time.runningSince ? 'Seu cronômetro está rodando nesta task.' : 'Ao parar, o tempo soma no “Tempo real”.'}</small></div>
-        ${can ? `<form class="td-time-form" data-time-add>
-          <input class="td-input" name="duration" placeholder="Duração (1h30, 45m)" aria-label="Duração" required>
-          <input class="td-input" type="date" name="date" value="${today}" max="${today}" aria-label="Data" required>
-          <input class="td-input" name="note" maxlength="255" placeholder="Observação (opcional)" aria-label="Observação">
-          <button type="submit" class="td-send" ${ts.timeBusy ? 'disabled' : ''}>Lançar</button></form>` : ''}
-        <div class="td-time-list">${time.entries.map(row).join('') || '<div class="td-empty">Nenhum tempo lançado.</div>'}</div>
-      </section>`;
+    return '<div data-task-section="time"></div>';
   }
 
   function attachmentsSection() {
     const files = ts.attachments;
     const can = canEditTask();
+    if (files === null && !ts.attachmentsError) return '<div data-task-section="attachments"></div>';
     if (files === null) return `<section class="td-section" data-task-section="attachments"><div class="td-section-title">Anexos</div><div class="td-empty">${escape(ts.attachmentsError || 'Carregando anexos...')}</div></section>`;
-    if (!files.length && !can) return '<div data-task-section="attachments"></div>';
+    if (!files.length) return '<div data-task-section="attachments"></div>';
     return `<section class="td-section" data-task-section="attachments">
         <div class="td-section-title">Anexos <span class="td-count">${files.length}</span></div>
         ${taskFileList(files, can)}
@@ -1206,18 +1370,11 @@ window.ItemDetail = (() => {
           <div class="td-editor-actions"><button type="submit" class="td-send">Salvar</button><button type="button" class="td-link-btn" data-comment-cancel>Cancelar</button></div></form>`
       : `<div class="td-comment-text">${entry.body ? commentHtml(entry.body) : '<span class="td-empty">(sem texto)</span>'}</div>`;
     return `<div class="td-comment">
-        <div class="td-comment-head">${avatar(entry.author.name, 'sm')}<b>${escape(entry.author.name)}</b><span>${dateTime(entry.createdAt)}${entry.editedAt ? ' · editado' : ''}</span></div>
+        <div class="td-comment-head">${avatar(entry.author.name, 'sm')}<b>${escape(entry.author.name)}</b><span title="${escape(dateTime(entry.createdAt))}">${timeOnly(entry.createdAt)}${entry.editedAt ? ' · editado' : ''}</span></div>
         ${body}
         ${entry.attachments?.length ? taskFileList(entry.attachments, false) : ''}
         ${actions}
       </div>`;
-  }
-
-  function commentsSection() {
-    const comments = ts.comments;
-    return `<section class="td-section" data-task-section="comments"><div class="td-section-title">Comentários${comments ? ` <span class="td-count">${comments.length}</span>` : ''}</div>
-        <div class="td-comments">${comments === null ? `<div class="td-feed-note">${escape(ts.commentsError || 'Carregando comentários...')}</div>` : comments.map(taskComment).join('') || '<div class="td-feed-note">Nenhum comentário nesta task.</div>'}</div>
-      </section>`;
   }
 
   /** Novo comentário com @menções e anexos; mesmo visual (e as mesmas funções de anexo) do comentário nos cards do Monday. */
@@ -1227,18 +1384,16 @@ window.ItemDetail = (() => {
     }
     const retrying = Boolean(ts.pendingUpdateId);
     const busy = ts.sending || ts.preparing;
-    return `<form class="td-composer" data-task-section="composer" data-composer>
-        <div class="td-composer-title">${retrying ? 'Anexos pendentes' : 'Novo comentário'}</div>
+    return `<form class="td-composer td-composer-dock" data-task-section="composer" data-composer>
+        <div class="td-composer-tabs"><span class="active">${retrying ? 'Anexos pendentes' : 'Comentário'}</span></div>
         ${retrying
           ? '<div class="td-composer-note">O comentário já foi publicado. Reenvie os anexos que falharam ou descarte-os.</div>'
-          : `<div class="td-mention-wrap"><textarea name="text" rows="5" maxlength="20000" placeholder="Escreva um comentário. Digite @ para marcar alguém (Ctrl+Enter envia)" data-mention ${busy ? 'disabled' : ''}>${escape(ts.draft)}</textarea><div class="td-mention-menu" data-mention-menu role="listbox" hidden></div></div>`}
-        <label class="td-drop" data-drop>
-          <input type="file" multiple hidden data-file-input ${busy ? 'disabled' : ''}>
-          <span>Arraste arquivos, cole um print (Ctrl+V) ou <u>clique para anexar</u></span>
-          <small>Até ${MAX_FILES} arquivos · ${fileSize(uploadLimit())} cada · imagens grandes são reduzidas automaticamente</small>
-        </label>
+          : `<div class="td-mention-wrap"><textarea name="text" rows="3" maxlength="20000" placeholder="Escreva um comentário. Digite @ para mencionar alguém (Ctrl+Enter envia)" data-mention ${busy ? 'disabled' : ''}>${escape(ts.draft)}</textarea><div class="td-mention-menu" data-mention-menu role="listbox" hidden></div></div>`}
         <div class="td-files" data-files>${renderFiles()}</div>
         <div class="td-composer-foot">
+          <label class="td-drop td-drop-compact" data-drop title="Arraste arquivos, cole um print (Ctrl+V) ou clique. Até ${MAX_FILES} arquivos · ${escape(fileSize(uploadLimit()))} cada">
+            <input type="file" multiple hidden data-file-input ${busy ? 'disabled' : ''}>${icon('clip')}<span>Anexar</span>
+          </label>
           <span class="td-composer-msg ${ts.composerKind}" aria-live="polite">${escape(ts.composerMessage)}</span>
           ${retrying ? `<button type="button" class="td-link-btn" data-discard ${busy ? 'disabled' : ''}>Descartar</button>` : ''}
           <button type="submit" class="td-send" ${busy ? 'disabled' : ''}>${ts.sending ? 'Enviando...' : retrying ? 'Reenviar anexos' : 'Comentar'}</button>
@@ -1284,17 +1439,36 @@ window.ItemDetail = (() => {
       const text = (side) => event[side + 'Text'] ?? historyValue(event, event[side]);
       if (event.from || event.to) change = `<div class="td-change"><span class="from">${escape(text('from'))}</span> → <span class="to">${escape(text('to'))}</span></div>`;
     }
-    return `<div class="td-history"><span class="td-history-dot"></span><div><div class="td-history-text"><b>${escape(who)}</b> ${action}<span>${dateTime(event.occurredAt)}</span></div>${change}</div></div>`;
+    return `<div class="td-history"><div class="td-history-text"><b>${escape(who)}</b> ${action}${change}</div><time title="${escape(dateTime(event.occurredAt))}">${timeOnly(event.occurredAt)}</time></div>`;
   }
 
+  /**
+   * Feed de atividade da direita, como no ClickUp: histórico e comentários juntos, do mais antigo ao mais novo, separados
+   * por dia ("Hoje", "Ontem", "segunda-feira, 30 de outubro de 2023"). Com os comentários carregados, a linha "comentou"
+   * do histórico sai, porque o próprio comentário já aparece no feed.
+   */
   function historySection() {
     const list = ts.history || [];
+    const comments = ts.comments || [];
     const more = ts.historyPage === 0 ? ts.historyTotal > list.length : ts.historyPage < ts.historyLastPage;
+    const entries = [
+      ...list.filter(event => !(ts.comments && event.field === 'comment' && event.to)).map(event => ({at:event.occurredAt, html:taskHistoryLine(event)})),
+      ...comments.map(entry => ({at:entry.createdAt, html:taskComment(entry)})),
+    ].sort((a, b) => new Date(a.at) - new Date(b.at));
+    let lastDay = '';
+    const feed = entries.map(entry => {
+      const day = dayKey(entry.at);
+      const separator = day !== lastDay ? `<div class="td-day"><span>${escape(dayLabel(entry.at))}</span></div>` : '';
+      lastDay = day;
+      return separator + entry.html;
+    }).join('');
     return `<div class="td-history-box" data-task-section="history">
-        <div class="td-activity-head">Histórico <span class="td-count">${ts.historyTotal}</span></div>
-        <div class="td-feed">${list.map(taskHistoryLine).join('') || '<div class="td-feed-note">Nenhuma alteração registrada.</div>'}
+        <div class="td-activity-head">${icon('chat')}Atividade${ts.comments ? ` <span class="td-count" title="Comentários">${comments.length} ${comments.length === 1 ? 'comentário' : 'comentários'}</span>` : ''}</div>
+        <div class="td-feed">
+          ${more ? `<button type="button" class="td-link-btn td-more" data-history-more ${ts.historyLoading ? 'disabled' : ''}>${ts.historyLoading ? 'Carregando...' : 'Ver atividades anteriores'}</button>` : ''}
+          ${feed || '<div class="td-feed-note">Nenhuma atividade registrada.</div>'}
+          ${ts.comments === null ? `<div class="td-feed-note">${escape(ts.commentsError ? `Comentários indisponíveis: ${ts.commentsError}` : 'Carregando comentários...')}</div>` : ''}
           ${ts.historyError ? `<div class="td-feed-note">${escape(`Histórico indisponível: ${ts.historyError}`)}</div>` : ''}
-          ${more ? `<button type="button" class="td-link-btn td-more" data-history-more ${ts.historyLoading ? 'disabled' : ''}>${ts.historyLoading ? 'Carregando...' : 'Carregar mais'}</button>` : ''}
         </div>
       </div>`;
   }
@@ -1425,7 +1599,9 @@ window.ItemDetail = (() => {
       ts.historyError = error.message;
     }
     ts.historyLoading = false;
+    ts.feedKeepBottom = true;
     refreshSection('history');
+    ts.feedKeepBottom = false;
   }
 
   /* ---- Edição dos campos e da descrição ---- */
@@ -2010,6 +2186,7 @@ window.ItemDetail = (() => {
     const pick = target.closest('[data-mention-pick]');
     if (pick) { pickMention(Number(pick.dataset.mentionPick)); return; }
     if (ts.mention && !target.closest('[data-mention]')) closeMentions();
+    if (ts.quickOpen?.time && !target.closest('[data-task-section="tracked"]')) closeTimePopover();
     const action = target.closest('[data-task-action]');
     if (action) { action.closest('details')?.removeAttribute('open'); taskAction(action.dataset.taskAction); return; }
     const move = target.closest('[data-task-move]');
@@ -2055,7 +2232,25 @@ window.ItemDetail = (() => {
     if (target.closest('[data-comment-cancel]')) { ts.commentEditing = null; closeMentions(); refreshSection('comments'); return; }
     const commentDelete = target.closest('[data-comment-delete]');
     if (commentDelete) { deleteComment(commentDelete.dataset.commentDelete); return; }
+    if (target.closest('[data-fields-toggle]')) { toggleAllFields(); return; }
+    const quick = target.closest('[data-task-quick]');
+    if (quick) { openQuick(quick.dataset.taskQuick); return; }
     if (target.closest('[data-history-more]')) loadMoreHistory();
+  }
+
+  /** Atalho do bloco "quick": abre a seção vazia (requisitos no editor, checklist com o campo de novo item, tempo). */
+  function closeTimePopover() {
+    ts.quickOpen = {...ts.quickOpen, time:false};
+    refreshSection('tracked');
+  }
+
+  function openQuick(key) {
+    if (key === 'requirements') { startRichEdit('requirements'); return; }
+    const opening = !(key === 'time' && ts.quickOpen?.time);
+    ts.quickOpen = {...ts.quickOpen, [key]: opening};
+    refreshSection(key);
+    if (!opening) return;
+    el('item-modal').querySelector(key === 'checklist' ? '[data-checklist-add] input' : '[data-time-add] input')?.focus();
   }
 
   function taskSubmit(event) {
@@ -2104,6 +2299,7 @@ window.ItemDetail = (() => {
   /** Esc fecha primeiro o que estiver aberto (menção, escolha, campo, texto, item, comentário); só depois o modal. */
   function cancelTaskEditing() {
     if (ts.mention) { closeMentions(); return true; }
+    if (ts.quickOpen?.time) { closeTimePopover(); return true; }
     if (ts.choosing) { ts.choosing = null; refreshSection('choose'); return true; }
     if (ts.editing) { if (!ts.saving) cancelTaskEdit(); return true; }
     if (ts.richEditing) { if (!ts.saving && confirm('Descartar as alterações do texto?')) cancelRichEdit(); return true; }

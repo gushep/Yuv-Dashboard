@@ -23,17 +23,34 @@ class TaskFieldOptionController extends Controller
 {
     public function index(Request $request, BoardColumns $columns): JsonResponse
     {
-        $board = TaskBoard::from($request->validate(['board' => ['nullable', Rule::enum(TaskBoard::class)]])['board'] ?? TaskBoard::Tasks->value);
-        Gate::authorize('viewAny', [Task::class, $board]);
+        $filters = $request->validate([
+            'board' => ['nullable', Rule::enum(TaskBoard::class)],
+            'include_boards' => ['sometimes', 'boolean'],
+        ]);
+        $includeBoards = $request->boolean('include_boards');
         $visibleBoards = array_values(array_filter(TaskBoard::cases(), fn (TaskBoard $each): bool => Gate::allows('task-action', [$each, TaskAction::View])));
+        $defaultBoard = $includeBoards && ! in_array(TaskBoard::Tasks, $visibleBoards, true)
+            ? ($visibleBoards[0] ?? TaskBoard::Tasks)
+            : TaskBoard::Tasks;
+        $board = TaskBoard::from($filters['board'] ?? $defaultBoard->value);
+        Gate::authorize('viewAny', [Task::class, $board]);
 
-        $fields = TaskFieldOption::labelsForFields(TaskFieldOption::FIELDS, $board);
+        $catalog = $this->catalog($board, $columns);
+        $boardOptions = [];
+        if ($includeBoards) {
+            foreach ($visibleBoards as $visibleBoard) {
+                $boardOptions[$visibleBoard->value] = [
+                    ...($visibleBoard === $board ? $catalog : $this->catalog($visibleBoard, $columns)),
+                    'canManageColumns' => Gate::allows('manage-board-columns', $visibleBoard),
+                ];
+            }
+        }
 
         return response()->json([
             'board' => $board->value,
             'boardLabel' => $board->label(),
-            'fields' => $fields,
-            'columns' => $columns->screenColumns($board, $fields),
+            ...$catalog,
+            ...($includeBoards ? ['boardOptions' => $boardOptions] : []),
             'can' => $this->permissions($board),
             'boards' => array_map(fn (TaskBoard $each): array => ['value' => $each->value, 'label' => $each->label(), 'can' => $this->permissions($each)], $visibleBoards),
             'canManageSprints' => $request->user()->can('update-items'),
@@ -43,6 +60,14 @@ class TaskFieldOptionController extends Controller
             'epics' => Epic::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name'])
                 ->map(fn (Epic $epic): array => ['id' => $epic->id, 'name' => $epic->name])->all(),
         ]);
+    }
+
+    /** @return array{fields: array, columns: array} */
+    private function catalog(TaskBoard $board, BoardColumns $columns): array
+    {
+        $fields = TaskFieldOption::labelsForFields(TaskFieldOption::FIELDS, $board);
+
+        return ['fields' => $fields, 'columns' => $columns->screenColumns($board, $fields)];
     }
 
     /**

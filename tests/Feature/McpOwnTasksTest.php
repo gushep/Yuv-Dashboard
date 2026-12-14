@@ -259,25 +259,44 @@ class McpOwnTasksTest extends TestCase
         $this->assertSame(1, $task->checklistItems()->count());
     }
 
-    public function test_publish_scope_comments_moves_to_validation_and_fills_empty_estimate_and_responsible(): void
+    public function test_publish_scope_fills_the_description_moves_to_validation_and_fills_empty_estimate_and_responsible(): void
     {
         $editor = $this->editor();
         $ana = User::factory()->create(['name' => 'Ana Souza']);
-        $task = Task::factory()->create(['estimate_hours' => null]);
+        $task = Task::factory()->create(['estimate_hours' => null, 'description' => "Cliente pediu exportar.\nUrgente."]);
 
-        OwnTasksTestServer::actingAs($editor)->tool(PublishScopeTool::class, ['task_id' => $task->id, 'scope' => "## Objetivo\nExportar.", 'hours' => 12, 'responsible' => 'ana souza'])
-            ->assertOk()->assertSee(['"acao":"criado"', 'alterado para Ag. Validação', 'preenchida (12h)', 'preenchido (Ana Souza)', '"completo":true']);
+        OwnTasksTestServer::actingAs($editor)->tool(PublishScopeTool::class, ['task_id' => $task->id, 'scope' => "## Objetivo\nExportar.\n\n## Requisitos\n- RN01 exportar CSV", 'hours' => 12, 'responsible' => 'ana souza'])
+            ->assertOk()->assertSee(['"acao":"preenchida"', 'alterado para Ag. Validação', 'preenchida (12h)', 'preenchido (Ana Souza)', '"completo":true']);
 
         $task->refresh();
         $this->assertSame(['Ag. Validação', 12.0, [$ana->id]], [$task->status, (float) $task->estimate_hours, $task->assignees()->pluck('users.id')->all()]);
-        $this->assertStringStartsWith('Escopo Funcional V1', (string) TaskComment::query()->sole()->body);
+        $this->assertStringStartsWith('<p><strong>Escopo Funcional V1</strong></p>', (string) $task->description);
+        $this->assertStringContainsString('RN01 exportar CSV', (string) $task->description);
+        $this->assertStringEndsWith('<h2>📝 Descrição original</h2>Cliente pediu exportar.<br>Urgente.', (string) $task->description);
+        $this->assertSame(0, TaskComment::query()->count());
         $this->assertSame($editor->id, $task->events()->where('field', 'status')->value('user_id'));
 
         OwnTasksTestServer::actingAs($editor)->tool(PublishScopeTool::class, ['task_id' => $task->id, 'scope' => 'Outro'])
             ->assertHasErrors(['A task já tem um Escopo Funcional V1. Para corrigir, revise com o usuário e informe replace_existing=true.']);
         OwnTasksTestServer::actingAs($editor)->tool(PublishScopeTool::class, ['task_id' => $task->id, 'scope' => 'Corrigido', 'replace_existing' => true])
-            ->assertOk()->assertSee('"acao":"substituido"');
-        $this->assertSame(1, TaskComment::query()->count());
+            ->assertOk()->assertSee('"acao":"substituida"');
+
+        $description = (string) $task->refresh()->description;
+        $this->assertStringContainsString('Corrigido', $description);
+        $this->assertStringNotContainsString('RN01', $description);
+        $this->assertSame(1, substr_count($description, 'Descrição original'));
+        $this->assertSame(0, TaskComment::query()->count());
+    }
+
+    public function test_publish_scope_does_not_duplicate_a_scope_already_published_as_a_comment(): void
+    {
+        $editor = $this->editor();
+        $task = Task::factory()->create();
+        $task->comments()->create(['user_id' => $editor->id, 'body' => "Escopo Funcional V1\n\nAntigo"]);
+
+        OwnTasksTestServer::actingAs($editor)->tool(PublishScopeTool::class, ['task_id' => $task->id, 'scope' => 'Novo'])
+            ->assertHasErrors(['A task já tem um Escopo Funcional V1. Para corrigir, revise com o usuário e informe replace_existing=true.']);
+        $this->assertNull($task->refresh()->description);
     }
 
     public function test_monday_card_reads_the_task_with_the_demand_chain(): void

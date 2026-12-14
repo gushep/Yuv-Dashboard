@@ -202,6 +202,77 @@ button.td-btn:disabled{opacity:.6;cursor:default}
 .td-mention-menu button:hover,.td-mention-menu button[aria-selected="true"]{background:var(--bg)}
 .td-mention{color:var(--blue);font-weight:600;background:var(--blue-bg);border-radius:4px;padding:0 3px}
 .td-more{align-self:center;margin-top:4px}
+/* Task própria no estilo ClickUp (14/12): campos com ícone, atalhos para o que está vazio e, à direita, um feed único de
+   histórico e comentários agrupado por dia, com a caixa de comentário fixa embaixo. */
+.td-icon{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.td-kind{display:inline-flex;align-items:center;gap:6px;margin-bottom:12px;padding:4px 10px;border:1px solid var(--border);border-radius:7px;font-size:12px;font-weight:600;color:var(--text2)}
+.td-kind+.td-title{font-size:26px;margin-bottom:4px}
+.td-kind~.td-meta-line{margin-bottom:18px}
+.td-fields-primary,.td-custom-fields .td-fields{grid-template-columns:repeat(3,minmax(0,1fr));gap:0 20px}
+.td-fields-block .td-field,.td-custom-fields .td-field{grid-template-columns:112px minmax(0,1fr);gap:6px;min-height:38px;padding:2px 0;border-bottom:0}
+.td-fields[hidden],.td-custom-fields[hidden]{display:none}
+.td-fields-other{margin-top:4px;padding-top:6px;border-top:1px dashed var(--border)}
+.td-fields-toggle-row{margin-top:6px;padding-bottom:12px;border-bottom:1px solid var(--border)}
+.td-fields-toggle{font-size:12.5px;color:var(--text2)}
+.td-caret-icon{display:inline-block;width:12px;font-size:15px;line-height:1;transition:transform .15s}
+.td-caret-icon.open{transform:rotate(90deg)}
+.td-fields-block .td-field-label span,.td-custom-fields .td-field-label span{white-space:normal;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.td-tracked{display:inline-flex;align-items:center;gap:6px}
+.td-tracked-list{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border:0;border-radius:5px;background:none;font:inherit;font-size:11.5px;color:var(--muted);cursor:pointer}
+.td-tracked-list:hover,.td-tracked-list[aria-expanded="true"]{background:var(--bg);color:var(--blue)}
+.td-fields-toggle-row+.td-section{margin-top:18px}
+/* Painel do "Tempo rastreado": cronômetro, lançamento manual e lista, ancorado no próprio campo. */
+.td-tracked-cell{position:relative}
+.td-time-pop{position:absolute;z-index:12;top:calc(100% + 6px);left:-8px;width:340px;display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--card);box-shadow:var(--shadow-md);cursor:default}
+.td-time-pop-head{display:flex;align-items:center;gap:8px;font-size:13px}
+.td-time-pop-close{margin-left:auto;width:26px;height:26px;border:0;border-radius:6px;background:none;color:var(--text2);cursor:pointer}
+.td-time-pop-close:hover{background:var(--bg);color:var(--text)}
+.td-time-pop-timer{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;background:var(--bg)}
+.td-time-pop-timer .td-link-btn{margin:0 0 0 auto;font-weight:700}
+.td-time-pop-timer.running .td-link-btn{color:var(--red)}
+.td-time-pop-form{display:flex;flex-direction:column;gap:6px}
+.td-time-pop-row{display:grid;grid-template-columns:minmax(0,1fr) 138px;gap:6px}
+.td-time-pop-row .td-send{padding:6px 12px}
+.td-time-pop-label{font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.04em}
+.td-time-pop-list{display:flex;flex-direction:column;max-height:180px;overflow:auto;margin:-4px 0}
+.td-time-pop-entry{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:6px 0;font-size:12px}
+.td-time-pop-entry+.td-time-pop-entry{border-top:1px solid var(--border)}
+.td-time-pop-entry div{display:flex;flex-direction:column;min-width:0}
+.td-time-pop-entry small{font-size:10.5px;color:var(--muted)}
+.td-time-pop-entry span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2)}
+.td-time-pop-entry button{border:0;background:none;color:var(--muted);cursor:pointer}
+.td-time-pop-entry button:hover{color:var(--red)}
+.td-time-pop .td-hint{margin:0}
+@media(max-width:1180px){.td-fields-primary,.td-custom-fields .td-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.td-field-label{display:flex;align-items:center;gap:9px}
+.td-field-label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.td-field-label .td-icon{color:var(--muted)}
+.td-description-empty{display:block;width:100%;padding:14px 16px;border:1px dashed var(--border);border-radius:9px;background:none;font:inherit;font-size:13px;color:var(--muted);text-align:left;cursor:text}
+.td-description-empty:hover{border-color:var(--blue);color:var(--text2)}
+.td-quick{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:26px}
+.td-quick:empty{display:none}
+.td-quick-link{display:inline-flex;align-items:center;gap:10px;padding:7px 10px;margin-left:-10px;border:0;border-radius:7px;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
+.td-quick-link:hover,.td-quick-link.over{background:var(--bg)}
+.td-quick-link .td-icon{color:var(--text2)}
+.td-activity .td-history-box{display:flex;flex-direction:column}
+.td-activity-head .td-icon{color:var(--text2)}
+.td-history-box .td-activity-head{padding:14px 18px 12px;border-bottom:1px solid var(--border);background:var(--card)}
+.td-history-box .td-count{margin-left:auto}
+.td-history-box .td-feed{padding:14px 18px;gap:12px}
+.td-day{display:flex;align-items:center;gap:10px;margin:6px 0 2px;font-size:11.5px;font-weight:700;color:var(--text)}
+.td-day::before,.td-day::after{content:'';flex:1;height:1px;background:var(--border)}
+.td-day span{padding:3px 10px;border:1px solid var(--border);border-radius:12px;background:var(--card)}
+.td-history-box .td-history{justify-content:space-between;gap:12px;padding:0 2px;line-height:1.45}
+.td-history-box .td-history time{flex:none;font-size:11px;color:var(--muted);white-space:nowrap}
+.td-history-box .td-comment{padding:12px 14px}
+.td-composer-dock{margin:10px 12px 12px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-md);gap:6px}
+.td-composer-tabs{display:flex;gap:6px}
+.td-composer-tabs span{padding:3px 9px;border-radius:6px;font-size:12px;font-weight:700;color:var(--text2)}
+.td-composer-tabs span.active{background:var(--bg);color:var(--text)}
+.td-composer-dock textarea{min-height:64px;max-height:240px;padding:6px 2px;border:0;background:none}
+.td-composer-dock textarea:focus{background:none}
+.td-drop-compact{flex-direction:row;gap:6px;padding:5px 8px;border:0;font-weight:600}
+.td-drop-compact.over{outline:1.5px dashed var(--blue)}
 @media(max-width:900px){
   .td-body{display:block;overflow:auto}
   .td-main{overflow:visible;padding:18px 16px}

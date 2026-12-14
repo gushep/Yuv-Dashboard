@@ -71,6 +71,7 @@ class TaskController extends Controller
             'people.*' => ['integer'],
             'filter' => ['nullable', 'string', 'max:20000'],
             'group_by' => ['nullable', Rule::in(array_keys(self::GROUPS))],
+            'previews' => ['sometimes', 'boolean'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
@@ -103,8 +104,10 @@ class TaskController extends Controller
             ->orderBy('position')->orderBy('id')
             ->paginate((int) ($filters['per_page'] ?? 50));
 
+        $withPreviews = $request->boolean('previews');
+
         return response()->json([
-            'tasks' => collect($page->items())->map(fn (Task $task): array => $this->tasks->present($task))->all(),
+            'tasks' => collect($page->items())->map(fn (Task $task): array => $this->tasks->present($task, $withPreviews))->all(),
             'pagination' => ['page' => $page->currentPage(), 'perPage' => $page->perPage(), 'total' => $page->total(), 'lastPage' => $page->lastPage()],
             ...(isset($filters['group_by']) ? ['groups' => $this->groupCounts($base, $filters['group_by'])] : []),
         ]);

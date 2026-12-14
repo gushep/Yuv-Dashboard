@@ -1,11 +1,10 @@
 /* Automações dos quadros (tela Quadros): painel com as regras do quadro ("quando X, se Y, faça Z") e um construtor em
  * frases com selects dependentes. Os dados vêm de /api/board-automations (lista, vocabulário do construtor e permissão);
  * ligar/desligar, editar, duplicar e excluir só aparecem para quem pode gerenciar (Configurações ou editar o quadro).
- * O botão "Automações" é colocado por este script na barra do quadro (#kb-tasks), ao lado de "+ Nova task".
- * Uso direto: window.BoardAutomations.open('tarefas'). Nada leva ao Monday. */
+ * Uso: window.BoardAutomations.open('tarefas', quadrosVisiveis). */
 window.BoardAutomations = (() => {
   const API = '/api/board-automations';
-  const state = {board:null, data:null, editing:null, overlay:null};
+  const state = {board:null, boards:[], data:null, editing:null, overlay:null, load:0};
 
   // ── Utilidades ──────────────────────────────────────────────────────────────
   function h(tag, attrs = {}, children = []) {
@@ -103,23 +102,32 @@ window.BoardAutomations = (() => {
   }
 
   // ── Painel ──────────────────────────────────────────────────────────────────
-  async function open(board) {
-    state.board = board || document.getElementById('kb-board')?.value || 'tarefas';
+  async function open(board = 'tarefas', boards = []) {
+    const load = ++state.load;
+    state.board = board;
+    state.boards = boards;
+    state.data = null;
     state.editing = null;
     ensureOverlay();
     state.overlay.hidden = false;
     document.body.classList.add('ba-open');
+    document.getElementById('ba-title').textContent = 'Automações';
+    document.getElementById('ba-sub').textContent = '';
+    renderBoardPicker();
     renderMessage('Carregando…');
     try {
-      state.data = await request(`${API}?board=${encodeURIComponent(state.board)}`);
+      const data = await request(`${API}?board=${encodeURIComponent(board)}`);
+      if (load !== state.load) return;
+      state.data = data;
       render();
     } catch (error) {
-      renderMessage(error.message, true);
+      if (load === state.load) renderMessage(error.message, true);
     }
   }
 
   function close() {
     if (!state.overlay) return;
+    ++state.load;
     state.overlay.hidden = true;
     document.body.classList.remove('ba-open');
   }
@@ -129,7 +137,7 @@ window.BoardAutomations = (() => {
     state.overlay = h('div', {class:'ba-overlay', hidden:true, onclick:event => { if (event.target === state.overlay) close(); }}, [
       h('aside', {class:'ba-panel', role:'dialog', 'aria-modal':'true', 'aria-labelledby':'ba-title'}, [
         h('header', {class:'ba-head'}, [
-          h('div', {}, [h('h2', {id:'ba-title', text:'Automações'}), h('p', {class:'ba-sub', id:'ba-sub'})]),
+          h('div', {}, [h('h2', {id:'ba-title', text:'Automações'}), h('p', {class:'ba-sub', id:'ba-sub'}), h('div', {id:'ba-board-picker'})]),
           h('button', {type:'button', class:'ba-close', 'aria-label':'Fechar', text:'×', onclick:close}),
         ]),
         h('div', {class:'ba-body', id:'ba-body'}),
@@ -143,7 +151,17 @@ window.BoardAutomations = (() => {
     document.getElementById('ba-body').replaceChildren(h('div', {class:isError ? 'ba-error' : 'ba-empty', role:isError ? 'alert' : null, text}));
   }
 
+  function renderBoardPicker() {
+    const picker = document.getElementById('ba-board-picker');
+    picker.replaceChildren();
+    if (state.boards.length < 2) return;
+    const input = select(state.boards, state.board, {'aria-label':'Quadro das automações', disabled:Boolean(state.editing)});
+    input.addEventListener('change', () => open(input.value, state.boards));
+    picker.append(h('label', {class:'ba-board-picker'}, [h('span', {text:'Quadro das automações'}), input]));
+  }
+
   function render() {
+    renderBoardPicker();
     document.getElementById('ba-title').textContent = `Automações · ${state.data.boardLabel}`;
     document.getElementById('ba-sub').textContent = 'Quando algo acontece numa task deste quadro, o Metrics faz o que a regra manda. As regras rodam na ordem da lista.';
     const body = document.getElementById('ba-body');
@@ -187,28 +205,31 @@ window.BoardAutomations = (() => {
   }
 
   async function toggle(rule, enabled) {
+    const data = state.data;
     try {
       const result = await request(`${API}/${rule.id}`, 'PATCH', {enabled});
       Object.assign(rule, result.automation);
-      render();
-    } catch (error) { render(); listError(error.message); }
+      if (state.data === data) render();
+    } catch (error) { if (state.data === data) { render(); listError(error.message); } }
   }
 
   async function duplicate(rule) {
+    const data = state.data;
     try {
       const result = await request(`${API}/${rule.id}/duplicate`, 'POST');
-      state.data.automations.push({...result.automation, lastError:null});
-      render();
-    } catch (error) { listError(error.message); }
+      data.automations.push({...result.automation, lastError:null});
+      if (state.data === data) render();
+    } catch (error) { if (state.data === data) listError(error.message); }
   }
 
   async function remove(rule) {
     if (!confirm(`Excluir a automação "${rule.name}"? O registro das execuções também é apagado.`)) return;
+    const data = state.data;
     try {
       await request(`${API}/${rule.id}`, 'DELETE');
-      state.data.automations = state.data.automations.filter(each => each.id !== rule.id);
-      render();
-    } catch (error) { listError(error.message); }
+      data.automations = data.automations.filter(each => each.id !== rule.id);
+      if (state.data === data) render();
+    } catch (error) { if (state.data === data) listError(error.message); }
   }
 
   // ── Construtor em frases ────────────────────────────────────────────────────
@@ -406,15 +427,17 @@ window.BoardAutomations = (() => {
       syncTrigger(); syncConditions(); syncActions();
       const body = {name:name.value.trim() || sentence({trigger:draft.trigger, conditions:draft.conditions, actions:draft.actions}).slice(0, 120), trigger:draft.trigger, conditions:draft.conditions, actions:draft.actions};
       error.hidden = true;
+      const data = state.data;
       try {
         if (draft.id) {
           const result = await request(`${API}/${draft.id}`, 'PATCH', body);
-          const index = state.data.automations.findIndex(each => each.id === draft.id);
-          state.data.automations[index] = {...state.data.automations[index], ...result.automation};
+          const index = data.automations.findIndex(each => each.id === draft.id);
+          data.automations[index] = {...data.automations[index], ...result.automation};
         } else {
           const result = await request(API, 'POST', {...body, board:state.board});
-          state.data.automations.push({...result.automation, lastError:null});
+          data.automations.push({...result.automation, lastError:null});
         }
+        if (state.data !== data || state.editing !== draft) return;
         state.editing = null;
         render();
       } catch (failure) {
@@ -441,17 +464,6 @@ window.BoardAutomations = (() => {
     );
     return form;
   }
-
-  // ── Botão na tela Quadros ───────────────────────────────────────────────────
-  function injectButton() {
-    const bar = document.querySelector('#kb-tasks .tbar');
-    if (!bar || document.getElementById('kb-automations')) return;
-    const button = h('button', {type:'button', class:'kb-btn ba-open-btn', id:'kb-automations', title:'Automações deste quadro', text:'⚡ Automações', onclick:() => open(document.getElementById('kb-board')?.value)});
-    const anchor = document.getElementById('kb-new');
-    if (anchor) anchor.before(button); else bar.append(button);
-  }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', injectButton); else injectButton();
 
   return {open, close, sentence:rule => sentence(rule)};
 })();

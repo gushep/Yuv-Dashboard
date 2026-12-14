@@ -165,6 +165,16 @@ class TaskFlowTest extends TestCase
         $this->assertDatabaseHas('task_events', ['task_id' => $item->id, 'field' => 'flow', 'to_value' => json_encode('planned')]);
     }
 
+    public function test_planning_always_marks_the_task_as_planned_even_when_the_backlog_item_says_otherwise(): void
+    {
+        $item = Task::factory()->inBoard(TaskBoard::Backlog)->create(['planned' => 'Não Planejado']);
+        $sprint = Sprint::factory()->create();
+        $this->actingAs($this->user(['backlog' => ['view', 'move'], 'tarefas' => ['create']]));
+
+        $this->postJson("/api/tasks/{$item->id}/plan", ['sprint_id' => $sprint->id])->assertCreated()
+            ->assertJsonPath('created.planned', 'Planejada');
+    }
+
     public function test_planning_without_status_uses_the_backlog_label_of_the_tasks_board(): void
     {
         $this->statuses(TaskBoard::Tasks, ['Em andamento', 'BACKLÓG', 'Concluído']);

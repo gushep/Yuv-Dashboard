@@ -70,6 +70,31 @@ class TaskApiTest extends TestCase
         $this->assertSame($editor->id, $task->events()->where('field', 'assignees')->value('user_id'));
     }
 
+    public function test_a_task_that_gets_a_sprint_outside_the_planning_is_unplanned_and_keeps_a_filled_value(): void
+    {
+        $this->actingAs($this->editor());
+        $sprint = Sprint::factory()->create();
+        $planned = Task::factory()->create(['planned' => 'Planejada']);
+
+        $this->postJson('/api/tasks', ['board' => 'tarefas', 'name' => 'Ticket', 'sprints' => [$sprint->id]])->assertCreated()
+            ->assertJsonPath('task.planned', 'Não Planejado');
+        $this->patchJson("/api/tasks/{$planned->id}", ['sprints' => [$sprint->id]])->assertOk()
+            ->assertJsonPath('task.planned', 'Planejada');
+    }
+
+    public function test_the_planned_field_cannot_be_cleared_while_the_task_has_a_sprint(): void
+    {
+        $this->actingAs($this->editor());
+        $task = Task::factory()->create(['planned' => 'Planejada']);
+        $task->sprints()->attach(Sprint::factory()->create());
+
+        $this->patchJson("/api/tasks/{$task->id}", ['planned' => null])->assertUnprocessable()->assertJsonValidationErrors('planned');
+        $this->assertSame('Planejada', $task->refresh()->planned);
+
+        $this->patchJson("/api/tasks/{$task->id}", ['planned' => null, 'sprints' => []])->assertOk()
+            ->assertJsonPath('task.planned', null);
+    }
+
     public function test_creating_requires_board_and_name(): void
     {
         $this->actingAs($this->editor());
@@ -181,6 +206,20 @@ class TaskApiTest extends TestCase
         $filter = json_encode(['conjunction' => 'and', 'rules' => [['column' => 'sprints', 'operator' => 'empty']]]);
         $this->getJson('/api/tasks?board=tarefas&filter='.urlencode($filter))->assertOk()
             ->assertJsonPath('pagination.total', 1)->assertJsonPath('tasks.0.id', $unassigned->id);
+    }
+
+    public function test_listing_can_include_short_plain_text_previews_for_the_unified_table(): void
+    {
+        $this->actingAs(User::factory()->create());
+        Task::factory()->create([
+            'description' => '<p>Primeira parte.</p><p>Segunda parte.</p>',
+            'requirements' => '<p>'.str_repeat('x', 200).'</p>',
+        ]);
+
+        $this->getJson('/api/tasks')->assertOk()->assertJsonMissingPath('tasks.0.description');
+        $this->getJson('/api/tasks?previews=1')->assertOk()
+            ->assertJsonPath('tasks.0.description', 'Primeira parte. Segunda parte.')
+            ->assertJsonPath('tasks.0.requirements', str_repeat('x', 160).'...');
     }
 
     public function test_listing_hides_archived_and_deleted_tasks_unless_asked(): void

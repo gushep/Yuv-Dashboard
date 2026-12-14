@@ -355,7 +355,8 @@ class BoardColumns
     }
 
     /**
-     * Filtra as tasks pelo valor de uma coluna personalizada (a mesma chave em qualquer quadro). Operadores: eq, neq,
+     * Filtra pelo valor de uma coluna personalizada. A lista única usa `<quadro>:<chave>` para distinguir chaves iguais.
+     * Sem o quadro, o filtro continua procurando a chave em todos os quadros. Operadores: eq, neq,
      * contains, not_contains, empty, not_empty, gt, gte, lt, lte (número pelo valor; data e texto pela ordem do texto)
      * in/not_in (algum/nenhum da lista). Em etiquetas e pessoas, eq/neq/in conferem se a lista tem o item. Caixa de seleção:
      * eq true ou not_empty (marcada), empty (desmarcada).
@@ -367,7 +368,16 @@ class BoardColumns
         if (! in_array($operator, self::OPERATORS, true)) {
             throw new InvalidArgumentException("Operador de filtro inválido: {$operator}.");
         }
-        $columns = BoardColumn::query()->where('key', $this->stripPrefix($key))->where('is_system', false)->get(['id', 'type']);
+        $key = $this->stripPrefix($key);
+        $parts = explode(':', $key, 2);
+        $board = count($parts) === 2 ? TaskBoard::tryFrom($parts[0]) : null;
+        if ($board !== null) {
+            $key = $parts[1];
+            $query->where($query->qualifyColumn('board'), $board->value);
+        }
+        $columns = BoardColumn::query()->where('key', $key)->where('is_system', false)
+            ->when($board, fn (Builder $query, TaskBoard $board) => $query->where('board', $board->value))
+            ->get(['id', 'type']);
         $ids = $columns->modelKeys();
         if ($operator === 'empty' || $operator === 'not_empty') {
             $method = $operator === 'empty' ? 'whereDoesntHave' : 'whereHas';

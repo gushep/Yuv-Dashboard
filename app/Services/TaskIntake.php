@@ -9,6 +9,7 @@ use App\Models\TaskComment;
 use App\Models\TaskFieldOption;
 use App\Models\User;
 use App\PublicForm;
+use App\Support\PlannedLabel;
 use App\Support\SprintRules;
 use App\TaskBoard;
 use Illuminate\Http\UploadedFile;
@@ -235,11 +236,7 @@ class TaskIntake
     /** Rótulo de não planejado nas opções de Tarefas; com opções e nenhum equivalente, fica vazio. */
     private function unplannedLabel(): ?string
     {
-        if (TaskFieldOption::labels('planned', TaskBoard::Tasks) === []) {
-            return SupportTicketService::UNPLANNED;
-        }
-
-        return $this->matchingLabel('planned', fn (string $normalized): bool => str_starts_with($normalized, 'nao planejad'));
+        return PlannedLabel::unplanned(TaskBoard::Tasks);
     }
 
     /**

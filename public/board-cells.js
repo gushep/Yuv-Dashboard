@@ -114,7 +114,7 @@ window.BoardCells = (() => {
   function specOf(column) {
     const key = String(column?.key ?? '');
     const readonly = Boolean(column?.readonly);
-    if (key.startsWith('custom:')) return {custom:key.slice(7), kind:TYPE_KINDS[column.type] || 'text', max:column.type === 'long_text' ? 5000 : 255, readonly};
+    if (key.startsWith('custom:')) return {custom:column.customKey ?? key.slice(7), kind:TYPE_KINDS[column.type] || 'text', max:column.type === 'long_text' ? 5000 : 255, readonly};
     const base = FIXED[key] || BY_API[key];
     if (!base) return {prop:key, kind:column?.type === 'time_tracking' ? 'timer' : 'readonly', readonly:true};
     const kind = base.kind === 'number' && column?.unit === 'h' ? 'hours' : base.kind;
@@ -529,7 +529,7 @@ window.BoardCells = (() => {
 
   /** Quem gerencia as colunas do quadro edita as etiquetas: das fixas com opções (status, tipo, prioridade, planejada) e das personalizadas de status/etiquetas. */
   function canEditLabels(task, spec, column) {
-    if (!column?.id || !context(task.board)?.canManageColumns) return false;
+    if (!column?.id || column.unified || !context(task.board)?.canManageColumns) return false;
     return spec.custom !== undefined ? ['status', 'tags'].includes(column.type) : LABEL_FIELDS.includes(spec.field);
   }
 

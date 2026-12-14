@@ -6,6 +6,7 @@ use App\Observers\TaskObserver;
 use App\Services\BoardAutomationEngine;
 use App\Services\BoardColumns;
 use App\Services\RichTextSanitizer;
+use App\Support\PlannedLabel;
 use App\TaskBoard;
 use Database\Factories\TaskFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -263,6 +264,22 @@ class Task extends Model
         $after = collect($sprintIds)->map(fn ($id): int => (int) $id)->unique()->sort()->values()->all();
         if ($before !== $after) {
             $this->recordEvent('sprints', $before, $after, $actor);
+        }
+        $this->fillPlannedForSprint();
+    }
+
+    /**
+     * Task com sprint não fica com a Planejada vazia: sem valor, entra como "Não Planejado". Quem vem da planning
+     * ("Planejar na sprint") já chega com "Planejada" (TaskFlow::plan), e o valor preenchido nunca é trocado aqui.
+     */
+    public function fillPlannedForSprint(): void
+    {
+        if (filled($this->planned) || ! $this->sprints()->exists()) {
+            return;
+        }
+        $label = PlannedLabel::unplanned($this->board);
+        if ($label !== null) {
+            $this->update(['planned' => $label]);
         }
     }
 

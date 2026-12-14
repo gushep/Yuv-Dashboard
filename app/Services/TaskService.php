@@ -14,6 +14,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -90,12 +91,32 @@ class TaskService
      */
     public function update(Task $task, array $data, User $actor): Task
     {
+        $this->ensurePlannedKeptWithSprint($task, $data);
         DB::transaction(function () use ($task, $data, $actor): void {
             $task->update(collect($data)->except(['assignees', 'sprints', 'custom'])->all());
             $this->syncRelations($task, $data, $actor);
         });
 
         return $task;
+    }
+
+    /**
+     * Task com sprint não pode ficar com a Planejada vazia (regra desde 14/12/2026). Quem tira a task de todas as
+     * sprints na mesma edição pode limpar o campo.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws ValidationException
+     */
+    private function ensurePlannedKeptWithSprint(Task $task, array $data): void
+    {
+        if (! array_key_exists('planned', $data) || filled($data['planned'])) {
+            return;
+        }
+        $hasSprint = array_key_exists('sprints', $data) ? (array) $data['sprints'] !== [] : $task->sprints()->exists();
+        if ($hasSprint) {
+            throw ValidationException::withMessages(['planned' => 'Task com sprint precisa ter a Planejada preenchida: Planejada (entrou pela planning) ou Não Planejado.']);
+        }
     }
 
     /**
@@ -162,7 +183,7 @@ class TaskService
      *
      * @return array<string, mixed>
      */
-    public function present(Task $task): array
+    public function present(Task $task, bool $withPreviews = false): array
     {
         return [
             'id' => $task->id,
@@ -200,8 +221,19 @@ class TaskService
             'timeTracking' => $this->timeTracking($task),
             'createdBy' => $task->relationLoaded('creator') && $task->creator ? ['id' => $task->creator->id, 'name' => $task->creator->name] : null,
             'custom' => (object) app(BoardColumns::class)->valuesOf($task),
+            ...($withPreviews ? [
+                'description' => $this->textPreview($task->description),
+                'requirements' => $this->textPreview($task->requirements),
+            ] : []),
             'can' => $this->abilities($task),
         ];
+    }
+
+    private function textPreview(?string $html): string
+    {
+        $text = html_entity_decode(strip_tags(str_replace(['</p>', '</li>', '<br>', '<br />'], ' ', $html ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return Str::limit(Str::squish($text), 160);
     }
 
     /**

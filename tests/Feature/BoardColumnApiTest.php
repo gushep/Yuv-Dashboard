@@ -65,6 +65,28 @@ class BoardColumnApiTest extends TestCase
         $this->getJson('/api/board-columns?board=funil')->assertForbidden();
     }
 
+    public function test_unified_board_catalog_contains_columns_and_options_only_for_visible_boards(): void
+    {
+        $this->column('origem', BoardColumnType::Text, board: TaskBoard::Funnel);
+        $this->column('origem', BoardColumnType::Number, board: TaskBoard::Backlog);
+        $this->column('restrita', BoardColumnType::Text, board: TaskBoard::Tasks);
+        TaskFieldOption::factory()->create(['board' => 'funil', 'label' => 'Recebido']);
+        TaskFieldOption::factory()->create(['board' => 'backlog', 'label' => 'Em refinamento']);
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)
+            ->withBoardPermissions(['funil' => ['view'], 'backlog' => ['view']])->create());
+
+        $response = $this->getJson('/api/task-field-options?include_boards=1')
+            ->assertOk()
+            ->assertJsonPath('board', 'funil')
+            ->assertJsonPath('boardOptions.funil.fields.status.0.label', 'Recebido')
+            ->assertJsonPath('boardOptions.backlog.fields.status.0.label', 'Em refinamento')
+            ->assertJsonMissingPath('boardOptions.tarefas');
+
+        $this->assertSame('text', collect($response->json('boardOptions.funil.columns'))->firstWhere('key', 'custom:origem')['type']);
+        $this->assertSame('number', collect($response->json('boardOptions.backlog.columns'))->firstWhere('key', 'custom:origem')['type']);
+        $this->getJson('/api/task-field-options?include_boards=1&board=tarefas')->assertForbidden();
+    }
+
     public function test_metrics_settings_can_read_columns_without_task_board_access(): void
     {
         config(['metrics.tasks_source' => 'metrics']);
@@ -328,6 +350,11 @@ class BoardColumnApiTest extends TestCase
         $this->assertSame([$a->id], $filter(['column' => 'custom:publico', 'operator' => 'is', 'value' => ['Revendas']]));
         $this->assertSame([$b->id], $filter(['column' => 'custom:publico', 'operator' => 'is_not', 'value' => ['Revendas']]));
         $this->assertSame([$b->id], $filter(['column' => 'custom:pontos', 'operator' => 'gt', 'value' => 5]));
+        $unifiedFilter = fn (array $rule): array => collect($this->getJson('/api/tasks?filter='.urlencode(json_encode(['rules' => [$rule]])))
+            ->assertOk()->json('tasks'))->pluck('id')->sort()->values()->all();
+        $this->assertSame([$c->id], $unifiedFilter(['column' => 'custom:backlog:publico', 'operator' => 'is', 'value' => ['Revendas']]));
+        $this->assertSame([], $unifiedFilter(['column' => 'custom:backlog:publico', 'operator' => 'is_not', 'value' => ['Revendas']]));
+        $this->assertSame([$b->id], $unifiedFilter(['column' => 'custom:tarefas:publico', 'operator' => 'is_not', 'value' => ['Revendas']]));
         $this->expectException(InvalidArgumentException::class);
         $ids('pontos', 'between', 1);
     }

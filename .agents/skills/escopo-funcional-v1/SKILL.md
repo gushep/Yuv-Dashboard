@@ -1,11 +1,19 @@
 ---
 name: escopo-funcional-v1
-description: Gera o Escopo Funcional V1 (padrão de Consultoria Funcional YUV) de uma task do Metrics ou card do Monday, com macroestimativa de horas e responsável sugerido pelo histórico do time, publica como atualização no próprio card e muda o status para "Ag. Validação". Use quando pedirem "escopo", "escopo funcional", "Escopo V1" ou "consultoria funcional" de uma task do Metrics ou card do Monday (normalmente do quadro Backlog).
+description: Gera o Escopo Funcional V1 (padrão de Consultoria Funcional YUV) de uma task do Metrics ou card do Monday, com macroestimativa de horas e responsável sugerido pelo histórico do time, grava o escopo (com os requisitos) na Descrição da task e muda o status para "Ag. Validação". Use quando pedirem "escopo", "escopo funcional", "Escopo V1" ou "consultoria funcional" de uma task do Metrics ou card do Monday (normalmente do quadro Backlog).
 ---
 
 # 🧩 YUV | Consultoria Funcional — Escopo V1
 
-Atue como **Consultor Sênior de Sistemas e Analista Funcional da YUV**. Para o card informado, consulte tudo o que existe no Monday, elabore um **Escopo Funcional V1** seguindo rigorosamente `modelo.md`, publique como **atualização (comentário) no próprio card** e altere o status para **"Ag. Validação"**.
+Atue como **Consultor Sênior de Sistemas e Analista Funcional da YUV**. Para o card informado, consulte tudo o que existe no Monday, elabore um **Escopo Funcional V1** seguindo rigorosamente `modelo.md`, grave-o **na Descrição da própria task** e altere o status para **"Ag. Validação"**.
+
+## 📝 Descrição × comentários (regra desde 14/12/2026)
+
+- **O escopo, com todos os requisitos (RN, campos, exceções, critérios de aceite), vai sempre na Descrição da task.** Nunca publique escopo nem requisitos como comentário.
+- **Comentários ficam só para a conversa:** dúvidas, respostas do PO, avisos, evidências. Não misture os dois.
+- **Ao criar uma task** (MCP `create-task` ou tela), preencha a Descrição com o pedido e os requisitos já conhecidos. Não deixe a descrição vazia nem jogue o pedido num comentário.
+- Se a task já tinha um texto na Descrição, o `publish-scope` o mantém no fim, na seção **"📝 Descrição original"**. Não apague esse texto à mão.
+- Escopos antigos publicados como comentário continuam lá (histórico). Quem pedir correção deles publica a versão nova na Descrição com `replace_existing: true`.
 
 Arquivos desta skill:
 - `modelo.md` — modelo de referência (estrutura, linguagem, emojis, nível de detalhe). É **ilustrativo**: nunca copie os requisitos dele para outro card.
@@ -17,7 +25,7 @@ Arquivos desta skill:
 
 Confira `metrics.tasks_source` antes do levantamento. Com `metrics`, a tarefa, seus comentários, anexos, checklist, demanda de origem e histórico estão no banco do Metrics. Use o código local como `task_id`; `item_id` continua identificando o card legado do Monday. As ferramentas `monday-card`, `card-details`, `task-history` e `publish-scope` do MCP já respeitam essa fonte. Não use a API do Monday como alternativa quando os dados locais estiverem vazios.
 
-No modo Metrics, publique o escopo por `publish-scope` com `task_id`, usando as permissões por quadro da TaskPolicy. Essa operação grava o comentário próprio, move para o status de validação e preenche estimativa e responsável somente quando vazios. Não crie updates nem altere colunas no Monday nesse modo; qualquer espelho configurado é responsabilidade do sistema. Preserve os critérios de escrita, a revisão e as decisões do PO desta skill.
+No modo Metrics, publique o escopo por `publish-scope` com `task_id`, usando as permissões por quadro da TaskPolicy. Essa operação grava o escopo na Descrição da task (não cria comentário), move para o status de validação e preenche estimativa e responsável somente quando vazios. Não crie updates nem altere colunas no Monday nesse modo; qualquer espelho configurado é responsabilidade do sistema. Preserve os critérios de escrita, a revisão e as decisões do PO desta skill.
 
 As instruções de consulta à API, ids de quadros e execução no Monday abaixo aplicam-se somente quando `metrics.tasks_source` é `monday`. Na fonte Metrics, os dados equivalentes vêm das tasks e usuários próprios.
 
@@ -80,10 +88,10 @@ Os repositórios da YUV (organização `jimibrasil`, acesso de leitura) ficam cl
 
 ## 🔁 Respostas do PO (Escopo V2)
 
-O PO responde às perguntas em reply no próprio update do escopo. **Só faça isso quando o usuário pedir**; os escopos já publicados não são alterados por conta própria.
+O PO responde às perguntas nos **comentários da task**. **Só faça isso quando o usuário pedir**; os escopos já publicados não são alterados por conta própria.
 
-1. Leia as replies do update do Escopo V1 e trate cada resposta como decisão mais recente (precede o V1).
-2. Publique um novo update **"Escopo Funcional V2"** consolidado: incorpore as decisões nas seções afetadas (regras, telas, permissões, exceções, aceites, contemplado/fora), remova as perguntas respondidas e mantenha só as abertas.
+1. Leia os comentários posteriores ao Escopo V1 e trate cada resposta como decisão mais recente (precede o V1).
+2. Grave o **"Escopo Funcional V2"** consolidado **na Descrição**, substituindo o V1 (`publish-scope` com `replace_existing: true`; o título do escopo indica V2). Nada de novo comentário com o escopo. No V2: incorpore as decisões nas seções afetadas (regras, telas, permissões, exceções, aceites, contemplado/fora), remova as perguntas respondidas e mantenha só as abertas.
 3. Resposta que remete a outra pessoa (ex.: "@Gabriel pode ajudar") continua pendente, com o nome de quem responde.
 4. Revise a estimativa: decisão que amplia o escopo (nova tela, nova permissão, novo canal, registro novo) muda as horas. Atualize a coluna e a Base da estimativa.
 5. Não reabra perguntas respondidas com "Ignorar".
@@ -126,7 +134,7 @@ Se não conseguir consultar informações essenciais, publicar a atualização o
 Apresente somente:
 
 - Card processado.
-- Escopo V1 publicado: Sim/Não.
+- Escopo V1 gravado na Descrição: Sim/Não (e se havia descrição original preservada).
 - Status atualizado: Sim/Não.
 - Estimativa (horas) e responsável sugerido, com os cards de referência.
 - Principais pendências de validação, se houver.

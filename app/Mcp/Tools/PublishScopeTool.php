@@ -12,7 +12,6 @@ use App\Models\TaskFieldOption;
 use App\Models\User;
 use App\Screen;
 use App\Services\MondayService;
-use App\Services\TaskCommentService;
 use App\Services\TaskService;
 use App\Support\SprintRules;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -43,12 +42,15 @@ class PublishScopeTool extends Tool
     /** Comentário que já é o Escopo V1 do card. */
     private const SCOPE_PATTERN = '/Escopo\s+(Funcional\s+)?V1\b/iu';
 
+    /** Título que separa, na descrição da task, o escopo do texto que a task já tinha. */
+    private const ORIGINAL_HEADING = '<h2>📝 Descrição original</h2>';
+
     public function __construct(private MondayService $monday) {}
 
     public function description(): string
     {
         return OwnTasks::enabled()
-            ? 'Publica na task do Metrics (Funil, Backlog ou Tarefas) o Escopo Funcional V1 revisado pelo usuário. Use SOMENTE quando o usuário pedir explicitamente a publicação. Identifique a task por task_id (ou item_id do Monday). Cria o comentário (ou substitui o Escopo V1 que você já publicou na task), muda o status para o de validação do quadro e preenche tempo estimado e responsável apenas se estiverem vazios; tudo fica no histórico da task. Exige permissão de comentar e editar no quadro.'
+            ? 'Publica na task do Metrics (Funil, Backlog ou Tarefas) o Escopo Funcional V1 revisado pelo usuário. Use SOMENTE quando o usuário pedir explicitamente a publicação. Identifique a task por task_id (ou item_id do Monday). Grava o escopo, com os requisitos, na DESCRIÇÃO da task (nunca em comentário); o texto que a descrição já tinha fica no fim, em "Descrição original". Com replace_existing, substitui o Escopo V1 da descrição. Muda o status para o de validação do quadro e preenche tempo estimado e responsável apenas se estiverem vazios; tudo fica no histórico da task. Exige permissão de comentar e editar no quadro.'
             : parent::description();
     }
 
@@ -135,8 +137,9 @@ class PublishScopeTool extends Tool
     }
 
     /**
-     * Publicação na task própria: comentário do escopo pela pessoa do token, status de validação do quadro e tempo
-     * estimado/responsável só onde estiverem vazios, numa única edição (histórico assinado pela pessoa).
+     * Publicação na task própria: o escopo vai para a descrição (comentários ficam só para a conversa), com o status de
+     * validação do quadro e tempo estimado/responsável só onde estiverem vazios, numa única edição (histórico assinado
+     * pela pessoa do token).
      */
     private function handleOwn(Request $request): Response
     {
@@ -175,24 +178,20 @@ class PublishScopeTool extends Tool
      */
     private function publishOwn(User $user, Task $task, array $data): Response
     {
-        $comments = app(TaskCommentService::class);
-        $existing = $task->comments()->get()->first(fn (TaskComment $comment): bool => (bool) preg_match(self::SCOPE_PATTERN, (string) $comment->body));
-        if ($existing !== null && ! ($data['replace_existing'] ?? false)) {
+        $current = (string) $task->description;
+        $inDescription = (bool) preg_match(self::SCOPE_PATTERN, (string) preg_replace('/<[^>]*>/', ' ', $current));
+        $legacyComment = $task->comments()->get()->contains(fn (TaskComment $comment): bool => (bool) preg_match(self::SCOPE_PATTERN, (string) $comment->body));
+        if (($inDescription || $legacyComment) && ! ($data['replace_existing'] ?? false)) {
             return Response::error('A task já tem um Escopo Funcional V1. Para corrigir, revise com o usuário e informe replace_existing=true.');
         }
-        if ($existing !== null && ! $comments->canEdit($existing, $user)) {
-            return Response::error("O Escopo Funcional V1 da task foi publicado por {$existing->authorName()}; só quem publicou pode substituí-lo.");
-        }
         $validation = (new ConsultingBoards(MondayConnection::current()))->config($task->board->value)['validationLabel'];
-        $body = "Escopo Funcional V1\n\n".trim($data['scope']);
-        $comment = $existing !== null ? $comments->update($existing, $user, $body) : $comments->create($task, $user, $body);
         $result = [
             ...OwnTasks::summary($task),
             'quadro' => $task->board->label(),
-            'comentario' => ['acao' => $existing !== null ? 'substituido' : 'criado', 'commentId' => $comment->id],
+            'descricao' => ['acao' => $inDescription ? 'substituida' : 'preenchida', 'descricaoOriginal' => $this->originalDescription($current, $inDescription) === '' ? 'não havia' : 'mantida no fim, em "Descrição original"'],
         ];
 
-        $changes = [];
+        $changes = ['description' => $this->scopeDescription($data['scope'], $this->originalDescription($current, $inDescription))];
         if (TaskFieldOption::allows('status', $task->board, $validation)) {
             $changes['status'] = $validation;
             $result['status'] = "alterado para {$validation}";
@@ -208,17 +207,43 @@ class PublishScopeTool extends Tool
             $changes['estimate_hours'] = (float) $data['hours'];
         }
         $result['responsavel'] = $this->ownResponsible($task, $data['responsible'] ?? null, $changes);
-        if ($changes !== []) {
-            $service = app(TaskService::class);
-            $service->update($task, $service->validate($changes, $task), $user);
-        }
+        $service = app(TaskService::class);
+        $service->update($task, $service->validate($changes, $task), $user);
         $result['completo'] = ! array_any([$result['status'], $result['estimativa'], $result['responsavel']], fn (string $step): bool => str_starts_with($step, 'não alterado:') || str_starts_with($step, 'não preenchido:'));
         if (! $result['completo']) {
-            $result['aviso'] = 'O comentário foi publicado, mas há etapas pendentes. Confira o resultado de cada etapa.';
+            $result['aviso'] = 'O escopo foi gravado na descrição, mas há etapas pendentes. Confira o resultado de cada etapa.';
         }
         Log::info('Escopo publicado pelo MCP', ['user_id' => $user->id, 'task_id' => $task->id, 'result' => $result]);
 
         return Response::json($result);
+    }
+
+    /**
+     * Descrição da task com o escopo: marcador "Escopo Funcional V1", o escopo (com os requisitos) em HTML e, se a task
+     * já tinha um texto próprio, esse texto no fim, em "Descrição original", para não se perder.
+     */
+    private function scopeDescription(string $scope, string $original): string
+    {
+        $html = '<p><strong>Escopo Funcional V1</strong></p>'.ScopeMarkdown::toHtml($scope);
+
+        return $original === '' ? $html : $html.self::ORIGINAL_HEADING.$original;
+    }
+
+    /**
+     * Texto da descrição que veio antes do escopo: a descrição inteira na primeira publicação; numa substituição, só o
+     * trecho guardado em "Descrição original" (o escopo antigo sai).
+     */
+    private function originalDescription(string $current, bool $hasScope): string
+    {
+        if (! $hasScope) {
+            $current = trim($current);
+
+            // Texto puro (tasks importadas) vira HTML com as quebras de linha, como o modal já o exibe.
+            return preg_match('/<[a-z][^>]*>/i', $current) ? $current : preg_replace('/\R/u', '<br>', e($current));
+        }
+        $parts = preg_split('/<h2>\s*📝\s*Descrição original\s*<\/h2>/u', $current, 2);
+
+        return trim($parts[1] ?? '');
     }
 
     /**
@@ -253,7 +278,7 @@ class PublishScopeTool extends Tool
         if (OwnTasks::enabled()) {
             return [
                 ...OwnTasks::identifierSchema($schema),
-                'scope' => $schema->string()->description('O Escopo Funcional V1 completo, em Markdown, já revisado pelo usuário.')->required(),
+                'scope' => $schema->string()->description('O Escopo Funcional V1 completo, com os requisitos, em Markdown, já revisado pelo usuário. Vai para a descrição da task.')->required(),
                 'hours' => $schema->number()->description('Tempo estimado em horas (preenchido só se estiver vazio).'),
                 'responsible' => $schema->string()->description('Nome do responsável sugerido (preenchido só se a task não tiver responsável).'),
                 'replace_existing' => $schema->boolean()->description('Use true apenas para corrigir um Escopo V1 existente, depois da revisão do usuário. Sem ele, uma segunda publicação é recusada.'),

@@ -114,10 +114,11 @@ class Regression:
         self.goto("/tarefas")
         root = self.active("#page-raw")
         expect(self.page).to_have_url(re.compile(r"/tarefas(?:[?#].*)?$"))
-        expect(root.locator("#kb-board")).to_be_enabled()
-        board = root.locator("#kb-board")
-        if board.input_value() != "tarefas":
-            board.select_option("tarefas")
+        first_tab = root.get_by_role("tablist").get_by_role("tab").first
+        expect(first_tab).to_contain_text("Visão 360°")
+        expect(first_tab).to_have_attribute("aria-selected", "true")
+        expect(root.locator("#kb-board, #kb-new")).to_have_count(0)
+        root.get_by_role("button", name=re.compile("Tabela")).click()
         expect(root.locator("#kb-body")).not_to_contain_text("Carregando")
         root.locator("#kb-f-search").fill(self.task_name)
         task = root.locator(f'#kb-body [data-open="{self.task_id}"]')

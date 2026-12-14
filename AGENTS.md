@@ -184,6 +184,10 @@ Rules:
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
 - A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
 
+## Tasks do Metrics: descrição × comentários
+
+Desde 14/12/2026, ao criar uma task ou escrever o escopo de consultoria (skill `escopo-funcional-v1`), o pedido, o escopo e todos os requisitos vão **sempre na Descrição da task**. Comentários ficam só para a conversa (dúvidas, respostas do PO, avisos, evidências), sem misturar com o escopo. Pelo MCP: `create-task` com o campo `description` preenchido e `publish-scope`, que grava o escopo na Descrição.
+
 ## Mudanças comuns
 
 - **Dependência nova**, como outro serviço, banco ou API: muda o

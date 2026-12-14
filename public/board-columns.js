@@ -3,7 +3,7 @@
  *
  * Campos de cada coluna:
  *   key        chave da coluna = chave da task no JSON de /api/tasks e coluna do filtro no servidor
- *              (App\Support\TaskFilter). Personalizadas: `custom:<key>`, valor em task.custom[<key>].
+ *              (App\Support\TaskFilter). Na lista única, `custom:<quadro>:<key>` distingue colunas de quadros diferentes.
  *   label      título mostrado.
  *   type       text | status | option | people | person | sprint | epic | number | date | datetime | checkbox | board
  *              (personalizadas podem trazer outro tipo; o filtro trata como texto).
@@ -81,7 +81,12 @@ window.BoardColumns = (() => {
 
   /** Valor cru da coluna na task (como veio de /api/tasks). */
   function value(task, key) {
-    if (isCustom(key)) return task.custom?.[key.slice(7)] ?? null;
+    if (isCustom(key)) {
+      const column = get(key);
+      if (column?.sourceBoard && column.sourceBoard !== task.board) return null;
+      return task.custom?.[column?.customKey ?? key.slice(7)] ?? null;
+    }
+    if (key === 'demand') return task.demandId ? `#${task.demandId}` : null;
     return task[key] ?? null;
   }
 
@@ -108,8 +113,26 @@ window.BoardColumns = (() => {
   }
 
   /** Lista vinda do servidor (`columns` de /api/task-field-options), mesclada com os detalhes das colunas fixas. */
-  function useOptions(options) {
-    const remote = Array.isArray(options?.columns) ? options.columns : null;
+  function unifiedColumns(options) {
+    const system = new Map((options.columns || []).filter(column => column.system).map(column => [column.key, column]));
+    const custom = [];
+    for (const board of options.boards || []) {
+      for (const column of options.boardOptions?.[board.value]?.columns || []) {
+        if (column.system) {
+          if (!system.has(column.key)) system.set(column.key, column);
+        } else {
+          custom.push({
+            ...column, sourceBoard:board.value, key:`custom:${board.value}:${column.customKey}`,
+            label:`${column.label} · ${board.label}`,
+          });
+        }
+      }
+    }
+    return [...[...system.values()].map(column => ({...column, unified:true})), ...custom];
+  }
+
+  function useOptions(options, unified = false) {
+    const remote = unified && options?.boardOptions ? unifiedColumns(options) : options?.columns;
     if (!remote || !remote.length) { list = FIXED; return list; }
     const known = remote.map(column => {
       const base = FIXED.find(item => item.key === column.key);
@@ -120,8 +143,10 @@ window.BoardColumns = (() => {
         system:column.system ?? !isCustom(column.key), hidden:Boolean(column.hidden),
         field:base?.field || (isCustom(column.key) ? column.key : column.field),
       };
-      return {...merged, editable:column.editable ?? !merged.readonly};
-    }).sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+      const detailsOnly = ['description', 'requirements', 'demand'].includes(column.key);
+      return {...merged, ...(detailsOnly ? {filterable:false, sortable:false, groupable:false, readonly:true} : {}),
+        editable:!detailsOnly && (column.editable ?? !merged.readonly)};
+    }).sort((a, b) => Number(Boolean(a.sourceBoard)) - Number(Boolean(b.sourceBoard)) || (a.position ?? 0) - (b.position ?? 0));
     // Coluna fixa que o servidor não mandou continua disponível (ex.: Código, Criado em).
     list = [...known, ...FIXED.filter(base => !known.some(column => column.key === base.key))];
     return list;
@@ -136,7 +161,7 @@ window.BoardColumns = (() => {
 
   return {
     OPERATORS, FIXED,
-    all: () => withTimeTracking(list),
+    all: () => withTimeTracking(list.filter(column => column.key !== 'board')),
     get, family, value, text, formatHours, isCustom, useOptions,
     operators: column => OPERATORS[family(typeof column === 'string' ? get(column) : column)],
     needsValue: (column, operator) => (OPERATORS[family(typeof column === 'string' ? get(column) : column)] || []).find(item => item[0] === operator)?.[2] !== false,

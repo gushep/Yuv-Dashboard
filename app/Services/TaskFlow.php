@@ -7,6 +7,7 @@ use App\Models\Task;
 use App\Models\TaskEvent;
 use App\Models\TaskFieldOption;
 use App\Models\User;
+use App\Support\PlannedLabel;
 use App\Support\SprintRules;
 use App\TaskBoard;
 use Illuminate\Database\Eloquent\Builder;
@@ -99,7 +100,9 @@ class TaskFlow
         }
 
         return DB::transaction(function () use ($backlogItem, $sprint, $actor, $status): Task {
-            $task = $this->derive($backlogItem, TaskBoard::Tasks, $actor, ['status' => $status]);
+            // Entrou pela planning: é sempre "Planejada", mesmo que o item do Backlog diga outra coisa.
+            $planned = PlannedLabel::planned(TaskBoard::Tasks);
+            $task = $this->derive($backlogItem, TaskBoard::Tasks, $actor, ['status' => $status, ...($planned !== null ? ['planned' => $planned] : [])]);
             $task->syncSprints([(int) $sprint->getKey()], $actor);
             $backlogItem->recordEvent(self::EVENT_FIELD, null, 'planned', $actor);
 
