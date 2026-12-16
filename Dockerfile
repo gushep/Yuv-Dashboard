@@ -6,9 +6,10 @@ ENV PHP_OPCACHE_ENABLE=1
 
 # CVE-2026-111497: a v4.5.3 da imagem base trazia o libbrotli1 1.1.0-2+b7; a correção (1.1.0-2+deb13u1) vem do apt.
 # Mantido na v5 por segurança (sem efeito se o pacote já vier corrigido); pode sair quando o scan confirmar.
+# CVE-2026-133557 e CVE-2026-133569: o libunbound8 1.26.2-0+deb13u1 da imagem base; a correção (1.26.3-0+deb13u1) vem do apt.
 USER root
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade libbrotli1 \
+    && apt-get install -y --no-install-recommends --only-upgrade libbrotli1 libunbound8 \
     && rm -rf /var/lib/apt/lists/*
 USER www-data
 

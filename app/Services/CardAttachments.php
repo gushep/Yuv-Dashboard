@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\AttachmentPreview;
 use App\Models\CardAttachment;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -52,13 +53,17 @@ class CardAttachments
     {
         foreach (CardAttachment::query()->where('item_id', $itemId)->orderBy('id')->get() as $attachment) {
             $extension = $attachment->extension();
+            $preview = $this->preview($attachment);
             $file = [
                 'id' => "local-{$attachment->id}",
                 'name' => $attachment->name,
                 'url' => route('attachments.show', $attachment, false),
+                'downloadUrl' => route('attachments.show', [$attachment, 'download' => 1], false),
                 'extension' => $extension,
                 'size' => $attachment->size,
                 'image' => isset(self::IMAGES[$extension]),
+                'preview' => $preview->value,
+                'previewUrl' => $preview === AttachmentPreview::None ? null : route('attachments.preview', $attachment, false),
             ];
             $details['attachments'][] = $file;
             foreach ($details['updates'] as &$update) {
@@ -72,15 +77,30 @@ class CardAttachments
         return $details;
     }
 
-    public function temporaryUrl(CardAttachment $attachment): string
+    /**
+     * Link temporário do bucket. No visualizador (`$preview`), tudo o que o navegador mostra abre inline com o tipo da
+     * categoria (texto como texto puro, HTML vindo da origem do bucket); fora dele, só imagens, vídeos e PDF.
+     * `$download` força o download de qualquer arquivo.
+     */
+    public function temporaryUrl(CardAttachment $attachment, bool $preview = false, bool $download = false): string
     {
         $type = (self::IMAGES + self::INLINE)[$attachment->extension()] ?? null;
+        if ($preview) {
+            $category = $this->preview($attachment);
+            $type = $category === AttachmentPreview::None ? null : $category->contentType(null, $attachment->extension());
+        }
         $fallback = str_replace(['%', '/', '\\'], '-', Str::ascii($attachment->name));
         $name = str_replace(['/', '\\'], '-', $attachment->name);
 
         return Storage::disk('attachments')->temporaryUrl($attachment->path, now()->addMinutes(5), [
             'ResponseContentType' => $type ?? 'application/octet-stream',
-            'ResponseContentDisposition' => HeaderUtils::makeDisposition($type === null ? 'attachment' : 'inline', $name, $fallback),
+            'ResponseContentDisposition' => HeaderUtils::makeDisposition($type === null || $download ? 'attachment' : 'inline', $name, $fallback),
         ]);
+    }
+
+    /** Os anexos dos cards não guardam o tipo detectado: a categoria vem da extensão. */
+    public function preview(CardAttachment $attachment): AttachmentPreview
+    {
+        return AttachmentPreview::fromFile(null, $attachment->extension());
     }
 }

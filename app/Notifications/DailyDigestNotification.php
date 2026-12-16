@@ -44,7 +44,7 @@ class DailyDigestNotification extends Notification
                 'user' => $notifiable,
                 'digest' => $this->digest,
                 'headline' => 'Resumo diário',
-                'footer' => ($this->digest['scopeAll'] ? 'Você escolheu “Todas as tasks do quadro Tarefas” e “Resumo diário”. ' : 'Você escolheu “Resumo diário” das tasks em que está envolvido. ')
+                'footer' => ($this->digest['scopeAll'] ? 'Você escolheu “Todas as tasks do time” e “Resumo diário”. ' : 'Você escolheu “Resumo diário” das tasks em que está envolvido. ')
                     ."Enviado de segunda a sexta às {$this->digest['hourLabel']}, só nos dias com mudança.",
                 ...$this->preferenceLinks($notifiable),
             ]);

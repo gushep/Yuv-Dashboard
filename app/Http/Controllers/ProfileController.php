@@ -54,6 +54,7 @@ class ProfileController extends Controller
                 'Conduzir planning (Maestro Scrum)' => (bool) $user->can_conduct_planning,
                 'Estimar na planning' => (bool) $user->can_estimate_planning,
                 'Acesso ao MCP' => (bool) $user->can_use_mcp,
+                'Gerenciar visões padrão' => (bool) $user->can_manage_default_views,
             ],
         ]);
     }

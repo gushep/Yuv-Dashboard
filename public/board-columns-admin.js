@@ -1,5 +1,5 @@
 /**
- * Configurações › Colunas dos quadros: uma aba por quadro (Funil, Backlog, Tarefas) com as colunas fixas e as
+ * Configurações › Colunas das tasks: um conjunto só, para todas as tasks, com as colunas fixas e as
  * personalizadas. Cria, renomeia, troca o tipo (quando os valores se convertem), edita opções e cores, reordena,
  * oculta e arquiva. API: /api/board-columns. As fixas só mudam nome, ordem e ocultar.
  */
@@ -7,13 +7,13 @@
   'use strict';
   const el = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-  const state = {board:'tarefas', columns:[], types:[], boards:[], canEdit:false, editing:null, loading:false, showArchived:false};
+  const state = {columns:[], types:[], canEdit:false, editing:null, loading:false, showArchived:false};
 
   async function request(url, method = 'GET', data) {
     const response = await fetch(url, {method, credentials:'same-origin', headers:{Accept:'application/json', 'Content-Type':'application/json', 'X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]')?.content || ''}, ...(data === undefined ? {} : {body:JSON.stringify(data)})});
     if (response.status === 401) { location.assign('/login'); throw new Error('Entre novamente para continuar.'); }
     const result = await response.json().catch(() => ({}));
-    if (response.status === 403) throw new Error('Você não tem permissão para alterar as colunas deste quadro.');
+    if (response.status === 403) throw new Error('Você não tem permissão para alterar as colunas.');
     if (!response.ok) throw new Error(Object.values(result.errors || {}).flat().join(' ') || result.message || 'Não foi possível salvar a coluna.');
     return result;
   }
@@ -31,7 +31,6 @@
   }
 
   function render() {
-    el('board-columns-tabs').innerHTML = state.boards.map(board => `<button type="button" role="tab" class="bc-tab ${board.value === state.board ? 'active' : ''}" aria-selected="${board.value === state.board}" data-bc-board="${escape(board.value)}">${escape(board.label)}</button>`).join('');
     const visible = state.columns.filter(column => state.showArchived || !column.archivedAt);
     const can = state.canEdit;
     el('board-columns-rows').innerHTML = visible.length ? visible.map((column, index) => `<tr class="${column.archivedAt ? 'bc-archived' : ''}">
@@ -41,7 +40,7 @@
         <td>${optionsHtml(column.options)}</td>
         <td>${column.archivedAt ? 'Arquivada' : column.hidden ? 'Oculta' : 'Visível'}${column.valuesCount ? `<br><small>${column.valuesCount} task(s) preenchida(s)</small>` : ''}</td>
         <td>${can ? `<button type="button" data-bc-edit="${column.id}">Editar</button> <button type="button" data-bc-hide="${column.id}">${column.hidden ? 'Mostrar' : 'Ocultar'}</button>${column.system ? '' : ` <button type="button" data-bc-archive="${column.id}">${column.archivedAt ? 'Restaurar' : 'Arquivar'}</button>`}` : ''}</td>
-      </tr>`).join('') : '<tr><td colspan="6">Nenhuma coluna neste quadro.</td></tr>';
+      </tr>`).join('') : '<tr><td colspan="6">Nenhuma coluna cadastrada.</td></tr>';
     el('board-columns-form').hidden = !can;
     el('board-columns-readonly').hidden = can;
     renderForm();
@@ -84,8 +83,8 @@
     if (state.loading || !el('board-columns-card')) return;
     state.loading = true;
     try {
-      const result = await request(`/api/board-columns?board=${encodeURIComponent(state.board)}`);
-      Object.assign(state, {columns:result.columns || [], types:result.types || [], boards:result.boards || [], canEdit:Boolean(result.canEdit)});
+      const result = await request('/api/board-columns');
+      Object.assign(state, {columns:result.columns || [], types:result.types || [], canEdit:Boolean(result.canEdit)});
       render();
     } catch (error) { message(error.message, true); }
     finally { state.loading = false; }
@@ -102,7 +101,7 @@
     const target = index + step;
     if (index < 0 || target < 0 || target >= ids.length) return;
     [ids[index], ids[target]] = [ids[target], ids[index]];
-    act(() => request('/api/board-columns/reorder', 'POST', {board:state.board, ids}), 'Ordem salva.');
+    act(() => request('/api/board-columns/reorder', 'POST', {ids}), 'Ordem salva.');
   }
 
   const previousEnter = window.enterMondaySettings;
@@ -113,13 +112,6 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     if (!el('board-columns-card')) return;
-    el('board-columns-tabs').addEventListener('click', event => {
-      const tab = event.target.closest('[data-bc-board]');
-      if (!tab || tab.dataset.bcBoard === state.board) return;
-      state.board = tab.dataset.bcBoard;
-      resetForm();
-      load();
-    });
     el('board-columns-archived').addEventListener('change', event => { state.showArchived = event.target.checked; render(); });
     el('board-column-type').addEventListener('change', toggleOptions);
     el('board-column-cancel').addEventListener('click', resetForm);
@@ -132,7 +124,7 @@
         if (typeInfo(payload.type).hasOptions) payload.options = parseOptions(el('board-column-options').value);
       }
       el('board-column-save').disabled = true;
-      act(() => column ? request(`/api/board-columns/${column.id}`, 'PATCH', payload) : request('/api/board-columns', 'POST', {...payload, board:state.board}),
+      act(() => column ? request(`/api/board-columns/${column.id}`, 'PATCH', payload) : request('/api/board-columns', 'POST', payload),
         column ? 'Coluna salva.' : 'Coluna criada.').then(() => { el('board-column-save').disabled = false; if (!el('board-columns-status').classList.contains('error')) resetForm(); });
     });
     el('board-columns-rows').addEventListener('click', event => {

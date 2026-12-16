@@ -107,6 +107,21 @@ class UserManagementTest extends TestCase
         $this->assertTrue($user->refresh()->canCreateTickets());
     }
 
+    public function test_admin_grants_and_revokes_permission_to_manage_default_views(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $user = User::factory()->withScreens(Screen::RawData)->create();
+        $payload = ['name' => $user->name, 'email' => $user->email, 'screens' => ['raw']];
+
+        $this->putJson("/api/users/{$user->id}", [...$payload, 'can_manage_default_views' => true])
+            ->assertOk()->assertJsonPath('user.canManageDefaultViews', true);
+        $this->assertTrue($user->refresh()->canManageDefaultViews());
+
+        $this->putJson("/api/users/{$user->id}", [...$payload, 'can_manage_default_views' => false])
+            ->assertOk()->assertJsonPath('user.canManageDefaultViews', false);
+        $this->assertFalse($user->refresh()->canManageDefaultViews());
+    }
+
     public function test_updating_with_password_replaces_it(): void
     {
         $this->actingAs(User::factory()->create());

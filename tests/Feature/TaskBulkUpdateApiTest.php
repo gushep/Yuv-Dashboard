@@ -16,25 +16,29 @@ class TaskBulkUpdateApiTest extends TestCase
 
     public function test_changes_the_field_on_editable_tasks_records_history_and_skips_the_rest(): void
     {
-        $user = User::factory()->withBoardPermissions(['tarefas' => ['view', 'edit'], 'funil' => ['view']])->create();
+        $user = User::factory()->withTaskPermissions(['view', 'edit'])->create();
         [$first, $second] = Task::factory()->count(2)->create(['status' => 'Backlog']);
-        $demand = Task::factory()->create(['board' => TaskBoard::Funnel, 'status' => 'Nova']);
+        $untouched = Task::factory()->create(['status' => 'Nova']);
 
         $response = $this->actingAs($user)->postJson('/api/tasks/bulk-update', [
-            'ids' => [$first->id, $second->id, $demand->id, 999999], 'field' => 'status', 'value' => 'Fazendo',
+            'ids' => [$first->id, $second->id, 999999], 'field' => 'status', 'value' => 'Fazendo',
         ])->assertOk()
-            ->assertJsonPath('summary', ['updated' => 2, 'skipped' => 2])
+            ->assertJsonPath('summary', ['updated' => 2, 'skipped' => 1])
             ->assertJsonPath('updated.0.status', 'Fazendo');
+        $this->assertSame(['Task não encontrada.'], $response->json('skipped.*.message'));
 
-        $this->assertSame(['Você não tem permissão para editar esta task.', 'Task não encontrada.'], $response->json('skipped.*.message'));
-        $this->assertSame(['Fazendo', 'Fazendo', 'Nova'], [$first->fresh()->status, $second->fresh()->status, $demand->fresh()->status]);
+        $this->actingAs(User::factory()->withTaskPermissions(['view'])->create())->postJson('/api/tasks/bulk-update', [
+            'ids' => [$untouched->id], 'field' => 'status', 'value' => 'Fazendo',
+        ])->assertOk()->assertJsonPath('skipped.0.message', 'Você não tem permissão para editar esta task.');
+
+        $this->assertSame(['Fazendo', 'Fazendo', 'Nova'], [$first->fresh()->status, $second->fresh()->status, $untouched->fresh()->status]);
         $this->assertDatabaseHas('task_events', ['task_id' => $first->id, 'field' => 'status', 'user_id' => $user->id]);
-        $this->assertDatabaseMissing('task_events', ['task_id' => $demand->id, 'field' => 'status']);
+        $this->assertDatabaseMissing('task_events', ['task_id' => $untouched->id, 'field' => 'status']);
     }
 
-    public function test_task_of_a_hidden_board_gets_the_missing_task_answer_without_its_name(): void
+    public function test_task_the_user_cannot_view_gets_the_missing_task_answer_without_its_name(): void
     {
-        $user = User::factory()->withBoardPermissions(['tarefas' => ['view', 'edit']])->create();
+        $user = User::factory()->withTaskPermissions([])->create();
         $hidden = Task::factory()->create(['board' => TaskBoard::Funnel, 'name' => 'Demanda sigilosa', 'status' => 'Nova']);
 
         $response = $this->actingAs($user)->postJson('/api/tasks/bulk-update', [
@@ -68,7 +72,7 @@ class TaskBulkUpdateApiTest extends TestCase
         $this->assertFalse($task->fresh()->production_bug);
     }
 
-    public function test_custom_columns_follow_the_column_rules_of_each_task_board(): void
+    public function test_custom_columns_are_global_and_follow_the_column_rules_in_tasks_of_every_board(): void
     {
         $this->actingAs(User::factory()->canUpdateItems()->create());
         BoardColumn::factory()->withOptions(BoardColumnType::Tags, ['Front', 'Back'])->create(['key' => 'areas', 'label' => 'Áreas']);
@@ -82,9 +86,9 @@ class TaskBulkUpdateApiTest extends TestCase
         $this->postJson('/api/tasks/bulk-update', ['ids' => [$task->id, $demand->id], 'field' => 'custom:origem', 'value' => 'Parceiro'])
             ->assertOk()->assertJsonPath('summary', ['updated' => 0, 'skipped' => 2]);
         $this->postJson('/api/tasks/bulk-update', ['ids' => [$task->id, $demand->id], 'field' => 'custom:origem', 'value' => 'Cliente'])
-            ->assertOk()->assertJsonPath('summary', ['updated' => 1, 'skipped' => 1])
-            ->assertJsonPath('skipped.0.id', $demand->id);
+            ->assertOk()->assertJsonPath('summary', ['updated' => 2, 'skipped' => 0]);
         $this->assertDatabaseHas('task_events', ['task_id' => $task->id, 'field' => 'custom:origem']);
+        $this->assertDatabaseHas('task_events', ['task_id' => $demand->id, 'field' => 'custom:origem']);
     }
 
     public function test_replacing_a_filled_timeline_keeps_the_from_and_to_dates(): void

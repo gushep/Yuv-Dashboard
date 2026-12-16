@@ -94,7 +94,7 @@ abstract class TaskTool extends Tool
     private function handleOwn(Request $request): Response
     {
         if (! $this->shouldRegister($request)) {
-            return Response::error('Sua conta não tem essa permissão nas tasks do Metrics (tela Tarefas e a ação liberada em algum quadro).');
+            return Response::error('Sua conta não tem essa permissão nas tasks do Metrics (tela Tarefas e a ação liberada nas permissões de tasks).');
         }
 
         try {

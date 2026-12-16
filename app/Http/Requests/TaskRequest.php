@@ -13,7 +13,7 @@ use Illuminate\Validation\Validator;
 
 /**
  * Criação e edição parcial de uma task. Status, tipo, prioridade e planejada são conferidos contra as opções do campo
- * no quadro (TaskFieldOption); campo sem opções cadastradas aceita texto livre. A permissão de escrita vem da rota. As
+ * no catálogo único (TaskFieldOption); campo sem opções cadastradas aceita texto livre. A permissão de escrita vem da rota. As
  * regras e a conferência das opções também valem para o MCP (TaskService::validate).
  */
 class TaskRequest extends FormRequest
@@ -44,7 +44,7 @@ class TaskRequest extends FormRequest
         $presence = $task ? 'sometimes' : 'required';
 
         return [
-            'board' => [$presence, Rule::enum(TaskBoard::class)],
+            'board' => $task ? ['prohibited'] : ['required', Rule::enum(TaskBoard::class)],
             'name' => [$presence, 'string', 'max:500'],
             'status' => ['sometimes', 'nullable', 'string', 'max:80'],
             'type' => ['sometimes', 'nullable', 'string', 'max:80'],
@@ -75,8 +75,7 @@ class TaskRequest extends FormRequest
     }
 
     /**
-     * Confere as opções no quadro de destino. Na troca de quadro sem status informado, o status atual também precisa
-     * existir no novo quadro: senão a pessoa escolhe um status de lá.
+     * Confere as opções no quadro da task (o informado na criação, o atual na edição).
      *
      * @return array<int, callable(Validator): void>
      */
@@ -84,7 +83,7 @@ class TaskRequest extends FormRequest
     {
         return [
             function (Validator $validator): void {
-                foreach (self::optionErrors($this->targetBoard(), $this->all(), $this->editedTask()) as $field => $message) {
+                foreach (self::optionErrors($this->targetBoard(), $this->all()) as $field => $message) {
                     if (! $validator->errors()->has($field)) {
                         $validator->errors()->add($field, $message);
                     }
@@ -94,19 +93,18 @@ class TaskRequest extends FormRequest
     }
 
     /**
-     * Erros de opção no quadro de destino, por campo: cada campo de opção informado precisa existir no quadro e, na
-     * troca de quadro sem status informado, o status atual também. Os valores das colunas personalizadas (`custom`)
-     * são conferidos pelo tipo de cada coluna do quadro (BoardColumns::errors).
+     * Erros de opção no quadro da task, por campo: cada campo de opção informado precisa existir no quadro. Os valores
+     * das colunas personalizadas (`custom`), globais, são conferidos pelo tipo de cada coluna (BoardColumns::errors).
      *
      * @param  array<string, mixed>  $input
      * @return array<string, string>
      */
-    public static function optionErrors(?TaskBoard $board, array $input, ?Task $task): array
+    public static function optionErrors(?TaskBoard $board, array $input): array
     {
         if ($board === null) {
             return [];
         }
-        $errors = array_key_exists('custom', $input) ? app(BoardColumns::class)->errors($board, $input['custom']) : [];
+        $errors = array_key_exists('custom', $input) ? app(BoardColumns::class)->errors($input['custom']) : [];
         foreach (self::OPTION_FIELDS as $field => $label) {
             if (! array_key_exists($field, $input)) {
                 continue;
@@ -116,11 +114,8 @@ class TaskRequest extends FormRequest
                 continue;
             }
             if (! TaskFieldOption::allows($field, $board, $value)) {
-                $errors[$field] = "{$label} \"{$value}\" não existe no quadro {$board->label()}.";
+                $errors[$field] = "{$label} \"{$value}\" não é uma opção válida.";
             }
-        }
-        if ($task && ! array_key_exists('status', $input) && $board !== $task->board && ! TaskFieldOption::allows('status', $board, $task->status)) {
-            $errors['status'] = "O status \"{$task->status}\" não existe no quadro {$board->label()}. Escolha um status de lá.";
         }
 
         return $errors;
@@ -134,7 +129,8 @@ class TaskRequest extends FormRequest
         return [
             'required' => 'Informe :attribute.',
             'max' => ':Attribute deve ter no máximo :max caracteres.',
-            'board.enum' => 'Quadro inválido.',
+            'board.enum' => 'Etapa inválida.',
+            'board.prohibited' => 'A etapa da task não muda pela edição: use Aprovar, Planejar ou Levar para execução.',
             'estimate_hours.max' => 'O tempo estimado deve ser de no máximo :max horas.',
             'real_hours.max' => 'O tempo real deve ser de no máximo :max horas.',
             'remaining_hours.max' => 'O esforço restante deve ser de no máximo :max horas.',
@@ -155,7 +151,7 @@ class TaskRequest extends FormRequest
     public function attributes(): array
     {
         return [
-            'board' => 'o quadro', 'name' => 'o nome', 'status' => 'o status', 'type' => 'o tipo', 'priority' => 'a prioridade',
+            'board' => 'a etapa', 'name' => 'o nome', 'status' => 'o status', 'type' => 'o tipo', 'priority' => 'a prioridade',
             'planned' => 'a opção de planejada', 'estimate_hours' => 'o tempo estimado', 'real_hours' => 'o tempo real',
             'remaining_hours' => 'o esforço restante', 'impediment' => 'o impedimento', 'module' => 'o módulo',
             'client' => 'o cliente', 'description' => 'a descrição', 'requirements' => 'os requisitos', 'starts_on' => 'a data de início',
@@ -163,10 +159,10 @@ class TaskRequest extends FormRequest
         ];
     }
 
-    /** Quadro em que a task vai ficar: o informado, ou o atual na edição. */
+    /** Quadro da task: o informado na criação, ou o atual na edição. */
     protected function targetBoard(): ?TaskBoard
     {
-        if ($this->has('board')) {
+        if ($this->editedTask() === null && $this->has('board')) {
             return TaskBoard::tryFrom((string) $this->input('board'));
         }
 

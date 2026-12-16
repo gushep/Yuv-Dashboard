@@ -110,18 +110,16 @@ class CutoverCheck extends Command
 
     private function checkFieldOptions(): void
     {
-        foreach (TaskBoard::cases() as $board) {
-            $counts = TaskFieldOption::query()->where('board', $board->value)->whereNull('archived_at')
-                ->selectRaw('field, count(*) as total')->groupBy('field')->pluck('total', 'field');
-            $summary = collect(['status' => 'status', 'type' => 'tipo', 'priority' => 'prioridade'])
-                ->map(fn (string $label, string $field): string => "{$label} ".(int) ($counts[$field] ?? 0))->implode(', ');
-            if ((int) ($counts['status'] ?? 0) === 0) {
-                $this->report(self::FAIL, "Opções do {$board->label()}", "{$summary}. Sem status próprios: rode php artisan monday:sync-field-options.");
+        $counts = TaskFieldOption::query()->global()->whereNull('archived_at')
+            ->selectRaw('field, count(*) as total')->groupBy('field')->pluck('total', 'field');
+        $summary = collect(['status' => 'status', 'type' => 'tipo', 'priority' => 'prioridade'])
+            ->map(fn (string $label, string $field): string => "{$label} ".(int) ($counts[$field] ?? 0))->implode(', ');
+        if ((int) ($counts['status'] ?? 0) === 0) {
+            $this->report(self::FAIL, 'Opções dos campos', "{$summary}. Sem status cadastrados: rode php artisan monday:sync-field-options ou cadastre em Configurações.");
 
-                continue;
-            }
-            $this->report(self::OK, "Opções do {$board->label()}", $summary.'.');
+            return;
         }
+        $this->report(self::OK, 'Opções dos campos', $summary.' (valem para todos os quadros).');
     }
 
     private function checkCurrentSprint(): void

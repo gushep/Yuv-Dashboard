@@ -261,21 +261,11 @@ class BoardAutomationEngine
         match ($action['type']) {
             'assign' => $task->syncAssignees(array_values(array_unique([...$this->assigneeIds($task), ...$this->people($action, $actor)])), $actor),
             'unassign' => $task->syncAssignees(($action['all'] ?? false) ? [] : array_values(array_diff($this->assigneeIds($task), $this->people($action, $actor))), $actor),
-            'move_board' => $this->move($task, TaskBoard::from((string) $action['board']), $action['status'] ?? null),
-            // Relida do banco: a task recém-criada ainda não tem em memória os padrões das colunas (ex.: Bug produção).
-            'derive' => app(TaskFlow::class)->derive($task->fresh() ?? $task, TaskBoard::from((string) $action['board']), $this->author($actor, $rule), filled($action['status'] ?? null) ? ['status' => $action['status']] : []),
             'add_current_sprint' => $this->addToCurrentSprint($task, $actor),
             'notify' => $this->notify($task, $rule, $action, $actor),
             'comment' => app(TaskCommentService::class)->create($task, $this->author($actor, $rule), (string) $action['text']),
             default => throw new RuntimeException("Ação desconhecida: {$action['type']}."),
         };
-    }
-
-    private function move(Task $task, TaskBoard $board, ?string $status): void
-    {
-        if ($task->board !== $board) {
-            app(TaskService::class)->move($task, $board, $status, filled($status));
-        }
     }
 
     private function addToCurrentSprint(Task $task, ?User $actor): void
@@ -307,7 +297,7 @@ class BoardAutomationEngine
             'field' => $rule->name,
             'from' => '',
             'to' => '',
-            'text' => filled($action['message'] ?? null) ? (string) $action['message'] : 'Automação "'.$rule->name.'" do quadro '.$task->board->label().'.',
+            'text' => filled($action['message'] ?? null) ? (string) $action['message'] : 'Automação "'.$rule->name.'".',
             'actor' => $actor?->name ?? '',
             'occurred_at' => now()->toIso8601String(),
         ];
@@ -423,7 +413,6 @@ class BoardAutomationEngine
 
         return match ($trigger['type'] ?? null) {
             'task_created' => $creating,
-            'moved_to_board' => ! $creating && isset($changes['board']),
             'status_changed' => isset($changes['status']) && (! $creating || $onCreate) && $this->statusIn($changes['status'][1], (array) ($trigger['to'] ?? [])),
             'field_changed' => isset($trigger['field'], $changes[$trigger['field']]) && (! $creating || $onCreate)
                 && $this->expected((string) $trigger['field'], $changes[$trigger['field']][0], $trigger['from'] ?? null)
@@ -491,19 +480,20 @@ class BoardAutomationEngine
     }
 
     /**
-     * Regras ligadas do quadro com um dos gatilhos, na ordem.
+     * Regras ligadas com um dos gatilhos, na ordem. Desde o quadro único (15/12/2026) as regras valem para todas as
+     * tasks, seja qual for a etapa. A exceção é "uma task for criada": o quadro da regra vira a etapa em que a task
+     * nasce (ex.: "Demanda nova entra como Novo" só vale para o que entra como demanda, pela Nova Demanda e pelos
+     * formulários).
      *
      * @param  list<string>  $triggers
      * @return Collection<int, BoardAutomation>
      */
-    private function rules(?TaskBoard $board, array $triggers): Collection
+    private function rules(?TaskBoard $stage, array $triggers): Collection
     {
-        if ($board === null) {
-            return collect();
-        }
-
-        return BoardAutomation::query()->where('board', $board->value)->where('enabled', true)->orderBy('position')->orderBy('id')->get()
-            ->filter(fn (BoardAutomation $rule): bool => in_array($rule->trigger['type'] ?? null, $triggers, true))->values();
+        return BoardAutomation::query()->where('enabled', true)->orderBy('position')->orderBy('id')->get()
+            ->filter(fn (BoardAutomation $rule): bool => in_array($rule->trigger['type'] ?? null, $triggers, true)
+                && (($rule->trigger['type'] ?? null) !== 'task_created' || $rule->board === $stage))
+            ->values();
     }
 
     private function key(BoardAutomation $rule, Task $task): string

@@ -88,14 +88,14 @@ class TaskFoundationTest extends TestCase
         $this->assertSame([$ana->id], $comment->mentions()->pluck('users.id')->all());
     }
 
-    public function test_field_options_fall_back_to_the_general_ones_when_the_board_has_none(): void
+    public function test_field_options_are_the_same_global_catalog_for_every_board(): void
     {
         TaskFieldOption::factory()->create(['field' => 'status', 'board' => null, 'label' => 'Backlog', 'position' => 1]);
         TaskFieldOption::factory()->create(['field' => 'status', 'board' => null, 'label' => 'Em progresso', 'position' => 2]);
-        TaskFieldOption::factory()->create(['field' => 'status', 'board' => 'funil', 'label' => 'Novo', 'position' => 1]);
+        TaskFieldOption::factory()->create(['field' => 'status', 'board' => 'funil', 'label' => 'Antigo do Funil', 'position' => 1]);
         TaskFieldOption::factory()->create(['field' => 'status', 'board' => null, 'label' => 'Antigo', 'archived_at' => now()]);
 
-        $this->assertSame(['Novo'], array_column(TaskFieldOption::labels('status', TaskBoard::Funnel), 'label'));
+        $this->assertSame(['Backlog', 'Em progresso'], array_column(TaskFieldOption::labels('status', TaskBoard::Funnel), 'label'));
         $this->assertSame(['Backlog', 'Em progresso'], array_column(TaskFieldOption::labels('status', TaskBoard::Tasks), 'label'));
     }
 

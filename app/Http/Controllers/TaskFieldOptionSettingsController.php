@@ -3,19 +3,21 @@
 namespace App\Http\Controllers;
 
 use App\Models\TaskFieldOption;
-use App\TaskBoard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
-/** Cadastro das opções; arquivar preserva as tasks e o histórico que já usam o rótulo. */
+/**
+ * Cadastro das opções do catálogo global (valem para as tasks de qualquer quadro); arquivar preserva as tasks e o
+ * histórico que já usam o rótulo.
+ */
 class TaskFieldOptionSettingsController extends Controller
 {
     public function index(): JsonResponse
     {
         return response()->json([
-            'options' => TaskFieldOption::query()->orderBy('board')->orderBy('field')->orderBy('position')->orderBy('id')->get()->map($this->present(...)),
-            'boards' => TaskBoard::options(), 'fields' => TaskFieldOption::FIELDS,
+            'options' => TaskFieldOption::query()->global()->orderBy('field')->orderBy('position')->orderBy('id')->get()->map($this->present(...)),
+            'fields' => TaskFieldOption::FIELDS,
         ]);
     }
 
@@ -47,19 +49,22 @@ class TaskFieldOptionSettingsController extends Controller
         return ['id' => $option->id, 'field' => $option->field, 'board' => $option->board, 'label' => $option->label, 'color' => $option->color, 'position' => $option->position, 'archivedAt' => $option->archived_at?->toIso8601String()];
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * Campos da opção, sempre no catálogo global (sem quadro).
+     *
+     * @return array<string, mixed>
+     */
     private function validated(Request $request, ?TaskFieldOption $option = null): array
     {
-        return $request->validate([
+        return [...$request->validate([
             'field' => ['required', Rule::in(TaskFieldOption::FIELDS)],
-            'board' => ['nullable', Rule::enum(TaskBoard::class)],
-            'label' => ['required', 'string', 'max:80', Rule::unique(TaskFieldOption::class)->where('field', $request->input('field'))->where('board', $request->input('board'))->ignore($option)],
+            'label' => ['required', 'string', 'max:80', Rule::unique(TaskFieldOption::class)->where('field', $request->input('field'))->whereNull('board')->ignore($option)],
             'color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'position' => ['required', 'integer', 'between:0,65535'],
         ], [
             'label.required' => 'Informe o rótulo.', 'label.max' => 'O rótulo deve ter no máximo 80 caracteres.',
-            'label.unique' => 'Este rótulo já existe neste campo e quadro.', 'field.in' => 'Campo inválido.',
-            'board.enum' => 'Quadro inválido.', 'color.regex' => 'Use uma cor hexadecimal no formato #RRGGBB.',
-        ]);
+            'label.unique' => 'Este rótulo já existe neste campo.', 'field.in' => 'Campo inválido.',
+            'color.regex' => 'Use uma cor hexadecimal no formato #RRGGBB.',
+        ]), 'board' => null];
     }
 }

@@ -47,11 +47,13 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('create-tickets', fn (User $user): bool => $user->canCreateTickets());
         Gate::define('conduct-planning', fn (User $user): bool => $user->canConductPlanning());
         Gate::define('manage-capacity', fn (User $user): bool => $user->canManageCapacity());
-        Gate::define('task-action', fn (User $user, TaskBoard|string $board, TaskAction|string $action): bool => TaskPolicy::allows($user, $board, $action));
-        // Automações do quadro: quem tem a tela Configurações ou pode editar as tasks do quadro.
-        Gate::define('manage-board-automations', fn (User $user, TaskBoard|string $board): bool => $user->canAccessScreen(Screen::Settings) || TaskPolicy::allows($user, $board, TaskAction::Edit));
-        // Colunas e etiquetas do quadro (Configurações ou a tabela da tela Quadros): a mesma regra das automações.
-        Gate::define('manage-board-columns', fn (User $user, TaskBoard|string $board): bool => $user->canAccessScreen(Screen::Settings) || TaskPolicy::allows($user, $board, TaskAction::Edit));
+        Gate::define('manage-default-views', fn (User $user): bool => $user->canManageDefaultViews());
+        // Ação nas tasks (quadro único): `can('task-action', $acao)`. A forma antiga [$quadro, $acao] ignora o quadro.
+        Gate::define('task-action', fn (User $user, TaskAction|TaskBoard|string $actionOrBoard, TaskAction|string|null $action = null): bool => TaskPolicy::allows($user, $actionOrBoard, $action));
+        // Automações: quem tem a tela Configurações ou pode editar tasks. O quadro, se vier, é ignorado.
+        Gate::define('manage-board-automations', fn (User $user, TaskBoard|string|null $board = null): bool => $user->canAccessScreen(Screen::Settings) || TaskPolicy::allows($user, TaskAction::Edit));
+        // Colunas e etiquetas (Configurações ou a tabela da tela Quadros): a mesma regra das automações.
+        Gate::define('manage-board-columns', fn (User $user, TaskBoard|string|null $board = null): bool => $user->canAccessScreen(Screen::Settings) || TaskPolicy::allows($user, TaskAction::Edit));
 
         $this->configureOAuth();
         $this->configureMondayMirror();

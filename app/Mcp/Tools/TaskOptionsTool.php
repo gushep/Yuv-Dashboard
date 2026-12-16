@@ -68,7 +68,7 @@ class TaskOptionsTool extends TaskTool
             ...($task ? ['taskId' => $task->id] : []),
             'campos' => OwnTasks::options($board),
             'colunas' => OwnTasks::columns($board),
-            'observacao' => 'Em fields, use o id ou o título do campo como chave. Responsáveis, sprints e épico usam os ids de options. As colunas personalizadas (fixa=false em colunas) entram em fields com a chave "custom:<chave>" (o "campo" da coluna) e o valor no "formato" dela. Para mudar de quadro use move-task.',
+            'observacao' => 'Em fields, use o id ou o título do campo como chave. Responsáveis, sprints e épico usam os ids de options. As colunas personalizadas (fixa=false em colunas) entram em fields com a chave "custom:<chave>" (o "campo" da coluna) e o valor no "formato" dela.',
         ];
     }
 

@@ -10,7 +10,7 @@ use App\Models\MondayConnection;
 use App\Models\TaskComment;
 use App\Models\User;
 use App\Support\SprintRules;
-use App\TaskBoard;
+use App\TaskAction;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -74,7 +74,7 @@ class DailyService
             'actions' => $actions->map(fn (DailyAction $action): array => $this->present($action))->all(),
             'users' => User::query()->orderBy('name')->get(['id', 'name'])->map(fn (User $person): array => ['id' => $person->id, 'name' => $person->name])->all(),
             'statusAges' => $this->statusAges($snapshot, $connection, $sprint, min($date, $today)),
-            'canPublish' => TaskIntake::usesMetrics() ? $user->can('task-action', [TaskBoard::Tasks, 'comment']) : $user->canPublishDailyResolutions(),
+            'canPublish' => TaskIntake::usesMetrics() ? $user->can('task-action', TaskAction::Comment) : $user->canPublishDailyResolutions(),
             // Ações das retrospectivas ainda abertas, de qualquer sprint: lembradas em todas as Dailies até serem concluídas.
             'retroActions' => $this->retrospectives->openActions($user),
             'syncedAt' => $snapshot['syncedAt'] ?? null,

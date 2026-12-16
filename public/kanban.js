@@ -1,13 +1,17 @@
-/* Tela Quadros: tabela e Kanban das tasks guardadas no próprio Metrics (Funil, Backlog e Tarefas), no formato dos
- * quadros do Monday.
- * - Abas de visualização: cada aba guarda modo (Tabela/Kanban), filtros, colunas ocultas, agrupamento, ordenação e grupos
- *   vazios (/api/task-saved-views). As compartilhadas valem para todo o quadro (quem edita o quadro cria e altera); as
- *   pessoais (👤) são só de quem criou. "Salvar a esta visualização" aparece quando a tela difere da aba salva.
+/* Tela Tarefas: tabela e Kanban da lista única de tasks do próprio Metrics. Demandas, backlog e execução ficam na mesma
+ * lista; a etapa guardada em `tasks.board` serve só aos indicadores e não aparece aqui.
+ * - Abas de visualização: cada aba guarda modo (Tabela/Kanban), filtros, colunas ocultas, agrupamento, ordenação e
+ *   grupos vazios (/api/task-saved-views).
+ *   Primeiro as visões padrão, da equipe, na ordem combinada (só quem tem "Gerenciar visões padrão" cria e altera);
+ *   depois as pessoais (👤), só de quem criou. Qualquer visão pode ser duplicada como pessoal.
+ * - O servidor lembra de cada pessoa: a visão que abre sempre (📌 "Abrir sempre nesta visão"), a última usada e os
+ *   ajustes não salvos de cada visão (rascunho, gravado com espera). A aba com ajustes ganha "•" e oferece Restaurar,
+ *   Salvar (na pessoal; na padrão só quem gerencia) ou Salvar como visão pessoal.
  * - Filtros no servidor (/api/tasks): filtro avançado `filter` (Onde coluna/operador/valor, E/OU e grupos), pessoas,
  *   busca, arquivadas e o filtro pronto "Sprint ativo". O contador de cada grupo vem do servidor (`group_by`).
  * - Tabela: grupos com contador, seleção em massa, colunas de public/board-columns.js. As células usam
  *   window.BoardCells.render/bind (public/board-cells.js, edição na célula) quando existirem; senão mostram o valor.
- * - Kanban: colunas = status do quadro; arrastar muda o status (PATCH) ou a ordem (POST /api/tasks/reorder).
+ * - Kanban: colunas = status; arrastar muda o status (PATCH).
  * - Grupo por sprint: datas e, na sprint atual, "Concluir sprint" (POST /api/sprints/{id}/complete, levando pendentes).
  * Nada leva ao Monday: o nome da task abre o detalhe padrão (ItemDetail). */
 window.Kanban = (() => {
@@ -20,27 +24,33 @@ window.Kanban = (() => {
   const MAX_PAGES = 10;
   const ROWS_PER_GROUP = 100;
   /** Agrupamentos com contador calculado no servidor (TaskController::GROUPS). */
-  const SERVER_GROUPS = ['status', 'type', 'priority', 'planned', 'board', 'client', 'module', 'epic', 'createdBy', 'assignees', 'sprints'];
+  const SERVER_GROUPS = ['status', 'type', 'priority', 'planned', 'client', 'module', 'epic', 'createdBy', 'assignees', 'sprints'];
   const CURRENT_SPRINT_RULE = {column:'sprints', operator:'is', value:['current']};
   const AVATAR_COLORS = ['#2563eb', '#7c3aed', '#db2777', '#ea580c', '#059669', '#0891b2', '#4f46e5', '#ca8a04'];
   const GROUP_COLORS = ['#579bfc', '#a25ddc', '#00c875', '#fdab3d', '#e2445c', '#037f4c', '#0086c0', '#9cd326', '#ff642e', '#784bd1'];
 
   const Columns = () => window.BoardColumns;
-  const defaultConfig = board => ({
-    filter:{conjunction:'and', rules:[]}, people:[], search:'',
-    hiddenColumns:(window.BoardColumns?.all() || []).filter(column => column.hidden && !column.fixed).map(column => column.key), groupBy:board === 'tarefas' ? 'sprints' : 'status',
-    sort:{key:'position', direction:'asc'}, showEmptyGroups:false, archived:false, columnOrder:[], collapsedColumns:[], allBoards:false,
+  /**
+   * Configuração base das visões (sem visão salva: todas as colunas, agrupadas por status). `allBoards` fica sempre
+   * true: é a chave antiga das visões, que o servidor ainda guarda.
+   */
+  const defaultConfig = ({hidden = true, groupBy = 'sprints'} = {}) => ({
+    filter:{conjunction:'and', rules:[]}, people:[], search:'', groupBy,
+    hiddenColumns:hidden ? (window.BoardColumns?.all() || []).filter(column => column.hidden && !column.fixed).map(column => column.key) : [],
+    sort:{key:'position', direction:'asc'}, showEmptyGroups:false, archived:false, columnOrder:[], collapsedColumns:[], allBoards:true,
   });
-  const PRIMARY_VIEW = 'Visão 360°';
+  /** Espera (ms) antes de gravar no servidor os ajustes não salvos da visão. */
+  const DRAFT_DELAY = 800;
 
   let sprintCollapsePeopleSig = '';
 
   const state = {
-    active:false, started:false, board:'tarefas', primaryBoard:'tarefas', mode:'list', config:defaultConfig('tarefas'),
+    active:false, started:false, mode:'list', config:defaultConfig(),
     options:null, tasks:[], total:0, groupCounts:null, sprints:[], sprintMeta:{}, sprintGroups:null, views:[], viewId:'', baseline:'',
     selected:new Set(), collapsed:new Set(), groupLimits:{}, pop:null, dragging:null, loading:false, request:0,
-    searchTimer:null, filterTimer:null, cellsBound:false, completing:null, dragColumn:null, columnAdmin:null, boardRequest:0,
+    searchTimer:null, filterTimer:null, cellsBound:false, completing:null, dragColumn:null, columnAdmin:null, optionsRequest:0,
     overrides:new Map(), editSeq:0,
+    preferences:{defaultViewId:null, lastViewId:null}, drafts:new Map(), draftSig:'', draftTimer:null, canManageDefaultViews:false, initialViewId:null,
   };
 
   // ── Comunicação ─────────────────────────────────────────────────────────────
@@ -69,15 +79,17 @@ window.Kanban = (() => {
 
   // ── Permissões ──────────────────────────────────────────────────────────────
   const can = action => Boolean(state.options?.can?.[action]);
-  const canDrag = () => can('edit') || can('move');
   const canManageSprints = () => Boolean(state.options?.canManageSprints);
 
   // ── Configuração da visualização ────────────────────────────────────────────
   const clone = value => JSON.parse(JSON.stringify(value));
 
-  /** Configuração de uma aba salva; as visões antigas (só com `filters`) viram condições do filtro avançado. */
+  /**
+   * Configuração de uma aba salva (ou dos ajustes não salvos dela); as visões antigas (só com `filters`) viram condições
+   * do filtro avançado. Ordenar ou agrupar pelo antigo "Quadro" volta ao padrão.
+   */
   function configFromView(view) {
-    const base = defaultConfig(state.board);
+    const base = defaultConfig();
     const saved = view.config || {};
     if (Object.keys(saved).length) {
       return {
@@ -86,7 +98,7 @@ window.Kanban = (() => {
         sort:saved.sort?.key && saved.sort.key !== 'board' ? {key:saved.sort.key, direction:saved.sort.direction === 'desc' ? 'desc' : 'asc'} : base.sort,
         people:(saved.people || []).map(Number), hiddenColumns:saved.hiddenColumns || [],
         groupBy:saved.groupBy === 'board' ? 'status' : saved.groupBy ?? '', showEmptyGroups:Boolean(saved.showEmptyGroups), archived:Boolean(saved.archived), search:saved.search || '',
-        columnOrder:saved.columnOrder || [], collapsedColumns:saved.collapsedColumns || [], allBoards:Boolean(saved.allBoards),
+        columnOrder:saved.columnOrder || [], collapsedColumns:saved.collapsedColumns || [], allBoards:true,
       };
     }
     const legacy = view.filters || {};
@@ -107,12 +119,16 @@ window.Kanban = (() => {
     return JSON.stringify({
       mode, filter:config.filter, people:[...config.people].sort(), search:config.search.trim(), hiddenColumns:[...config.hiddenColumns].sort(),
       groupBy:config.groupBy || '', sort:config.sort, showEmptyGroups:Boolean(config.showEmptyGroups), archived:Boolean(config.archived),
-      columnOrder:config.columnOrder || [], collapsedColumns:[...(config.collapsedColumns || [])].sort(), allBoards:Boolean(config.allBoards),
+      columnOrder:config.columnOrder || [], collapsedColumns:[...(config.collapsedColumns || [])].sort(),
     });
   }
 
   const currentView = () => state.views.find(view => String(view.id) === String(state.viewId)) || null;
-  const primaryView = () => state.views.find(view => view.board === state.primaryBoard && view.shared && view.name === PRIMARY_VIEW);
+  const viewOrder = (a, b) => a.position - b.position || a.name.localeCompare(b.name, 'pt-BR');
+  /** Ordem das abas: as visões padrão (ordem da equipe) e depois as pessoais (ordem da pessoa). */
+  const sortedViews = () => [...state.views.filter(view => view.shared).sort(viewOrder), ...state.views.filter(view => !view.shared).sort(viewOrder)];
+  const firstDefaultView = () => sortedViews()[0] || null;
+  const isPinned = view => Boolean(view) && String(state.preferences.defaultViewId) === String(view.id);
   const isDirty = () => snapshot() !== state.baseline;
 
   function configPayload() {
@@ -120,13 +136,9 @@ window.Kanban = (() => {
     return {
       filter:config.filter, people:config.people, search:config.search.trim(), hiddenColumns:config.hiddenColumns,
       groupBy:config.groupBy || null, sort:config.sort, showEmptyGroups:config.showEmptyGroups, archived:config.archived,
-      columnOrder:config.columnOrder || [], collapsedColumns:config.collapsedColumns || [], allBoards:Boolean(config.allBoards),
+      columnOrder:config.columnOrder || [], collapsedColumns:config.collapsedColumns || [], allBoards:true,
     };
   }
-
-  /** A lista única carrega os quadros visíveis. O quadro da task continua definindo suas opções e permissões. */
-  const allBoards = () => Boolean(state.config.allBoards);
-  const unifiedConfig = () => ({...defaultConfig(state.board), allBoards:true, groupBy:'status', hiddenColumns:[]});
 
   // ── Filtro avançado ─────────────────────────────────────────────────────────
   const hasValue = value => Array.isArray(value) ? value.length > 0 && value.every(item => item !== '' && item !== null) : value !== '' && value !== null && value !== undefined;
@@ -155,7 +167,7 @@ window.Kanban = (() => {
 
   /** Com filtro de responsável na tabela por sprint (fora do catálogo lazy), recolhe tudo exceto a sprint vigente. */
   function maybeInitSprintCollapseForPeople() {
-    if (state.board !== 'tarefas' || groupBy() !== 'sprints' || usesSprintGroups()) {
+    if (groupBy() !== 'sprints' || usesSprintGroups()) {
       return;
     }
     if (!state.config.people.length) {
@@ -182,17 +194,15 @@ window.Kanban = (() => {
 
   // ── Carregamento ────────────────────────────────────────────────────────────
   const groupBy = () => state.mode === 'list' ? (state.config.groupBy || '') : '';
-  const usesSprintGroups = () => state.board === 'tarefas' && !state.viewId && !allBoards() && groupBy() === 'sprints' && !hasFilters();
+  /** Sem visão aberta, agrupada por sprint e sem filtros: os grupos vêm do catálogo de sprints e só os abertos pedem linhas. */
+  const usesSprintGroups = () => !state.viewId && groupBy() === 'sprints' && !hasFilters();
   const filterCount = () => state.loading ? '' : state.sprintGroups && usesSprintGroups()
     ? `${state.tasks.length} task(s) carregada(s)` : `Mostrando ${state.total} task(s)`;
 
   function query(page) {
     const config = state.config;
-    const params = new URLSearchParams({board:state.board, per_page:String(PAGE_SIZE), page:String(page)});
-    if (allBoards()) {
-      params.delete('board');
-      if (state.mode === 'list') params.set('previews', '1');
-    }
+    const params = new URLSearchParams({per_page:String(PAGE_SIZE), page:String(page)});
+    if (state.mode === 'list') params.set('previews', '1');
     if (config.search.trim()) params.set('search', config.search.trim());
     if (config.archived) params.set('archived', '1');
     config.people.forEach(id => params.append('people[]', String(id)));
@@ -203,9 +213,9 @@ window.Kanban = (() => {
   }
 
   /**
-   * Edições já gravadas no servidor (arrastar, modal, mover de quadro) que uma carga iniciada antes delas ainda traz com
-   * os dados velhos: ficam por cima das tasks carregadas até chegar uma carga que começou depois delas.
-   * `{removed:true}` tira a task da tela (movida para outro quadro ou excluída).
+   * Edições já gravadas no servidor (arrastar, modal) que uma carga iniciada antes delas ainda traz com os dados
+   * velhos: ficam por cima das tasks carregadas até chegar uma carga que começou depois delas.
+   * `{removed:true}` tira a task da tela (excluída ou fora do filtro).
    */
   function rememberLocal(id, patch) {
     state.editSeq += 1;
@@ -218,7 +228,7 @@ window.Kanban = (() => {
       .map(task => state.overrides.has(task.id) ? {...task, ...state.overrides.get(task.id).patch} : task);
   }
 
-  /** Tira de vez da tela as tasks movidas para outro quadro (ou excluídas) e redesenha. */
+  /** Tira de vez da tela as tasks que saíram da lista (excluídas ou fora do filtro) e redesenha. */
   function removeLocally(ids) {
     const shown = state.tasks.filter(task => ids.includes(task.id)).length;
     ids.forEach(id => { rememberLocal(id, {removed:true}); state.selected.delete(id); });
@@ -266,7 +276,7 @@ window.Kanban = (() => {
     session.groups.set(key, group);
     const active = () => state.sprintGroups === session && usesSprintGroups();
     const loadPage = page => {
-      const params = new URLSearchParams({board:'tarefas', per_page:String(PAGE_SIZE), page:String(page)});
+      const params = new URLSearchParams({per_page:String(PAGE_SIZE), page:String(page), previews:'1'});
       if (key === NONE) params.set('filter', JSON.stringify({conjunction:'and', rules:[{column:'sprints', operator:'empty'}]}));
       else params.set('sprint', key);
       return request(`/api/tasks?${params}`);
@@ -346,49 +356,41 @@ window.Kanban = (() => {
     renderToolbarState();
   }
 
-  async function loadBoard() {
-    const ticket = ++state.boardRequest;
+  async function loadScreen() {
+    const ticket = ++state.optionsRequest;
     ++state.request;
     const catalog = loadSprints();
     try {
       const [options, views] = await Promise.all([
-        request('/api/task-field-options?include_boards=1'),
+        request('/api/task-field-options'),
         request('/api/task-saved-views'),
       ]);
-      if (ticket !== state.boardRequest) return;
-      state.primaryBoard = options.board;
-      setBoardOptions(options);
-      const visible = new Set(options.boards.map(board => board.value));
-      state.views = views.views.filter(view => visible.has(view.board));
+      if (ticket !== state.optionsRequest) return;
+      setOptions(options);
+      state.views = views.views;
+      state.preferences = {defaultViewId:views.preferences?.defaultViewId ?? null, lastViewId:views.preferences?.lastViewId ?? null};
+      state.drafts = new Map((views.drafts || []).map(draft => [String(draft.viewId), draft]));
+      state.canManageDefaultViews = Boolean(views.canManageDefaultViews);
+      state.initialViewId = views.preferences?.initialViewId ?? null;
       showError('');
     } catch (error) {
-      if (ticket !== state.boardRequest) return;
+      if (ticket !== state.optionsRequest) return;
       state.options = null;
       state.loading = false;
       showError(error.message);
       renderBody();
       return;
     }
-    applyView(primaryView(), false);
+    // Abre a visão que o servidor indicou (a fixada, senão a última usada, senão a primeira padrão).
+    applyView(state.views.find(view => String(view.id) === String(state.initialViewId)) || firstDefaultView(), false);
     renderToolbar();
     await loadTasks(catalog);
   }
 
-  function setBoardOptions(options) {
+  /** Catálogo único (opções, colunas, pessoas, épicos e permissões), o mesmo para qualquer task. */
+  function setOptions(options) {
     state.options = options;
-    for (const [board, catalog] of Object.entries(options.boardOptions || {})) {
-      window.BoardCells?.setOptions?.(board, {...catalog, users:options.users, epics:options.epics});
-    }
-    window.BoardCells?.setOptions?.(options.board, options);
-  }
-
-  function useViewBoard(board) {
-    const options = state.options;
-    const definition = options.boards.find(item => item.value === board);
-    const catalog = options.boardOptions[board];
-    state.board = board;
-    state.options = {...options, ...catalog, board, boardLabel:definition.label, can:definition.can};
-    Columns().useOptions(state.options);
+    window.BoardCells?.setOptions?.(options);
   }
 
   async function loadSprints() {
@@ -411,24 +413,19 @@ window.Kanban = (() => {
     return `${empty === null ? '' : `<option value="">${escape(empty)}</option>`}${items.map(item => `<option value="${escape(item.value)}" ${String(item.value) === String(selected) ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}`;
   }
 
-  const fieldOptions = (field, board = state.board) => state.options?.boardOptions?.[board]?.fields?.[field] || [];
+  /** Opções de status, tipo, prioridade e planejada: um catálogo só, que vale para todas as tasks. */
+  const fieldOptions = field => state.options?.fields?.[field] || [];
 
   function canSetStatus(task, status) {
     if (!task.can?.edit || task.archivedAt) return false;
     if (status === null) return true;
-    const options = fieldOptions('status', task.board);
-    if (options.length) return options.some(option => option.label === status);
-    return state.tasks.some(item => item.board === task.board && item.status === status);
+    const options = fieldOptions('status');
+    return !options.length || options.some(option => option.label === status);
   }
 
+  /** Opções do campo e os valores antigos que ainda aparecem nas tasks carregadas (fora das opções). */
   function viewFieldOptions(field) {
-    if (!allBoards()) return fieldOptions(field);
-    const labels = new Map();
-    for (const board of state.options?.boards || []) {
-      for (const option of fieldOptions(field, board.value)) {
-        if (!labels.has(option.label)) labels.set(option.label, option);
-      }
-    }
+    const labels = new Map(fieldOptions(field).map(option => [option.label, option]));
     for (const task of state.tasks) {
       if (task[field] && !labels.has(task[field])) labels.set(task[field], {label:task[field], color:null});
     }
@@ -439,14 +436,13 @@ window.Kanban = (() => {
   const sprintItems = () => state.sprints.map(sprint => ({value:sprint.id, label:`${sprint.name}${sprint.isCurrent ? ' (atual)' : sprint.completedAt ? ' (encerrada)' : ''}`}));
   const userName = id => (state.options?.users || []).find(user => user.id === Number(id))?.name;
 
-  /** Valores possíveis de uma coluna nos filtros (opções do quadro, pessoas, sprints, épicos ou opções personalizadas). */
+  /** Valores possíveis de uma coluna nos filtros (opções do catálogo, pessoas, sprints, épicos ou opções personalizadas). */
   function valueItems(column) {
     switch (column.type) {
       case 'status': case 'option': {
         if (column.option) return viewFieldOptions(column.option).map(option => ({value:option.label, label:option.label}));
         return (column.options || []).map(option => typeof option === 'string' ? {value:option, label:option} : {value:option.label ?? option.value, label:option.label ?? option.value});
       }
-      case 'board': return (state.options?.boards || []).map(board => ({value:board.value, label:board.label}));
       case 'people': case 'person': return [{value:'me', label:'Eu (quem está logado)'}, ...userItems()];
       case 'sprint': return [{value:'current', label:'Sprint atual'}, ...sprintItems()];
       case 'epic': return epicItems();
@@ -458,7 +454,7 @@ window.Kanban = (() => {
   function renderToolbar() {
     const options = state.options;
     if (!options) return;
-    Columns().useOptions(options, allBoards());
+    Columns().useOptions(options);
     el('kb-f-search').value = state.config.search;
     el('kb-f-archived').checked = state.config.archived;
     const automation = el('kb-automations');
@@ -488,16 +484,25 @@ window.Kanban = (() => {
     const view = currentView();
     const dirty = isDirty();
     const save = el('kb-view-save');
-    if (view) {
+    const restore = el('kb-view-restore');
+    if (view && view.can?.edit) {
       save.textContent = 'Salvar a esta visualização';
-      save.hidden = !(dirty && view.can?.edit);
-      save.title = view.shared ? 'Grava na aba compartilhada: todos do quadro passam a ver assim.' : 'Grava na sua aba pessoal.';
+      save.title = view.shared ? 'Grava na visão padrão: toda a equipe passa a ver assim.' : 'Grava na sua visão pessoal.';
+    } else if (view) {
+      save.textContent = 'Salvar como visão pessoal';
+      save.title = 'A visão padrão é da equipe: guarde estes ajustes numa visão só sua.';
     } else {
       save.textContent = 'Salvar como nova visualização';
-      save.hidden = !dirty;
       save.title = 'Cria uma aba com o que está na tela.';
     }
-    document.querySelectorAll('#kb-view-tabs [data-view-tab]').forEach(tab => tab.classList.toggle('dirty', dirty && tab.getAttribute('aria-selected') === 'true'));
+    save.hidden = !dirty;
+    if (restore) restore.hidden = !(dirty && view);
+    document.querySelectorAll('#kb-view-tabs [data-view-tab]').forEach(tab => {
+      const marked = dirty && tab.getAttribute('aria-selected') === 'true';
+      tab.classList.toggle('dirty', marked);
+      if (marked) tab.title = 'Com ajustes não salvos (só seus). Use Restaurar visão ou Salvar.';
+    });
+    scheduleDraftSave();
   }
 
   function setTool(id, label, active) {
@@ -509,50 +514,100 @@ window.Kanban = (() => {
   // ── Abas de visualização ────────────────────────────────────────────────────
   function renderTabs() {
     const modeIcon = mode => mode === 'board' ? '▦' : '☰';
-    const main = primaryView();
-    const tab = (id, label, attrs = '', draggable = false, board = '') => {
-      const selected = String(id) === String(state.viewId);
-      return `<div class="kb-tab-wrap ${selected ? 'active' : ''}"${draggable ? ` draggable="true" data-drag-view="${escape(id)}" data-view-board="${escape(board)}"` : ''}>
-          <button type="button" role="tab" class="kb-tab" data-view-tab="${escape(id)}" aria-selected="${selected}" ${attrs}>${label}</button>
-          ${selected && id !== '' && id !== main?.id ? `<button type="button" class="kb-tab-menu" data-kb-pop="tab-menu" aria-label="Opções da visualização">⋯</button>` : ''}
+    const tab = view => {
+      const selected = String(view.id) === String(state.viewId);
+      const draggable = Boolean(view.can?.edit);
+      const title = view.shared
+        ? `Visão padrão da equipe${view.owner ? ` — criada por ${view.owner.name}` : ''}${draggable ? ' · arraste para mudar a ordem' : ''}`
+        : `Visão pessoal: só você vê${draggable ? ' · arraste para mudar a ordem' : ''}`;
+      const label = `${modeIcon(view.mode)} ${escape(view.name)}${view.shared ? '' : ' <span class="kb-tab-own" aria-label="pessoal">👤</span>'}${isPinned(view) ? ' <span class="kb-tab-own" aria-label="abre sempre nesta visão" title="Abre sempre nesta visão">📌</span>' : ''}`;
+      return `<div class="kb-tab-wrap ${selected ? 'active' : ''}"${draggable ? ` draggable="true" data-drag-view="${escape(view.id)}" data-view-group="${view.shared ? 'shared' : 'personal'}"` : ''}>
+          <button type="button" role="tab" class="kb-tab" data-view-tab="${escape(view.id)}" aria-selected="${selected}" title="${escape(title)}">${label}</button>
+          ${selected ? '<button type="button" class="kb-tab-menu" data-kb-pop="tab-menu" aria-label="Opções da visualização">⋯</button>' : ''}
         </div>`;
     };
-    const shared = state.views.filter(view => view.shared && view !== main)
-      .sort((a, b) => Number(b.board === state.primaryBoard) - Number(a.board === state.primaryBoard) || a.position - b.position);
-    const personal = state.views.filter(view => !view.shared);
     el('kb-view-tabs').innerHTML = [
-      tab(main?.id ?? '', `☰ ${PRIMARY_VIEW}`, 'title="Visualização principal"'),
-      ...shared.map(view => tab(view.id, `${modeIcon(view.mode)} ${escape(view.name)}`, `title="Compartilhada com o quadro${view.owner ? ` — criada por ${escape(view.owner.name)}` : ''}${view.can?.edit ? ' · arraste para mudar a ordem' : ''}"`, Boolean(view.can?.edit), view.board)),
-      ...personal.map(view => tab(view.id, `${modeIcon(view.mode)} ${escape(view.name)} <span class="kb-tab-own" aria-label="pessoal">👤</span>`, 'title="Visualização pessoal: só você vê"')),
+      ...sortedViews().map(tab),
       '<button type="button" class="kb-tab kb-tab-add" data-kb-pop="new-view" aria-label="Nova visualização" title="Nova visualização">+</button>',
     ].join('');
   }
 
+  /** Troca de aba pela pessoa: guarda já os ajustes pendentes da aba que sai e lembra a nova como última usada. */
   function chooseView(id) {
     closePop();
-    if (id === '') {
-      applyView(primaryView());
-      return;
-    }
     const view = state.views.find(item => String(item.id) === String(id));
-    if (view) applyView(view);
+    if (!view || String(view.id) === String(state.viewId)) return;
+    persistDraft();
+    applyView(view);
+    rememberLastView(view);
   }
 
+  /** Aplica a aba salva e, por cima, os ajustes não salvos que a pessoa deixou nela. */
   function applyView(view, reload = true) {
-    const main = !view || view === primaryView();
-    useViewBoard(view?.board ?? state.primaryBoard);
+    if (state.options) Columns().useOptions(state.options);
     state.viewId = String(view?.id ?? '');
-    state.config = view ? configFromView(view) : unifiedConfig();
-    if (main) {
-      state.config.allBoards = true;
-      if (!Object.hasOwn(view?.config || {}, 'groupBy')) state.config.groupBy = 'status';
-    }
+    state.config = view ? configFromView(view) : defaultConfig({hidden:false, groupBy:'status'});
     state.mode = view?.mode === 'board' ? 'board' : 'list';
     state.baseline = snapshot();
+    const draft = view ? state.drafts.get(String(view.id)) : null;
+    if (draft) {
+      state.config = configFromView({config:draft.config});
+      state.mode = draft.mode === 'board' ? 'board' : 'list';
+    }
+    state.draftSig = snapshot();
     state.selected.clear();
     if (!reload) return;
     renderToolbar();
     loadTasks();
+  }
+
+  function rememberLastView(view) {
+    if (String(state.preferences.lastViewId) === String(view.id)) return;
+    state.preferences.lastViewId = view.id;
+    request('/api/task-view-preferences', 'PUT', {lastViewId:view.id}).catch(() => {});
+  }
+
+  // ── Ajustes não salvos (rascunho por pessoa e visão, no servidor) ───────────
+  /** Cada mudança na tela agenda a gravação; só grava quando a tela difere do que já está no servidor. */
+  function scheduleDraftSave() {
+    if (!currentView() || snapshot() === state.draftSig) return;
+    clearTimeout(state.draftTimer);
+    state.draftTimer = setTimeout(persistDraft, DRAFT_DELAY);
+  }
+
+  /** Grava agora os ajustes da aba atual (ou apaga o rascunho, se a tela voltou a ser igual à visão salva). */
+  async function persistDraft() {
+    clearTimeout(state.draftTimer);
+    state.draftTimer = null;
+    const view = currentView();
+    const sig = snapshot();
+    if (!view || sig === state.draftSig) return;
+    const id = String(view.id);
+    state.draftSig = sig;
+    try {
+      if (sig === state.baseline) {
+        state.drafts.delete(id);
+        await request(`/api/task-saved-views/${id}/draft`, 'DELETE');
+        return;
+      }
+      const draft = {mode:state.mode, config:clone({...configPayload(), filter:cleanFilter(state.config.filter)})};
+      state.drafts.set(id, {viewId:view.id, ...draft});
+      await request(`/api/task-saved-views/${id}/draft`, 'PUT', draft);
+    } catch (error) { toast(`Não foi possível guardar os ajustes da visão: ${error.message}`, 'error'); }
+  }
+
+  /** "Restaurar visão": descarta os ajustes da pessoa e volta ao que está salvo na aba. */
+  async function restoreView() {
+    const view = currentView();
+    if (!view) return;
+    closePop();
+    clearTimeout(state.draftTimer);
+    state.drafts.delete(String(view.id));
+    applyView(view);
+    try {
+      await request(`/api/task-saved-views/${view.id}/draft`, 'DELETE');
+      toast(`Visão "${view.name}" restaurada.`, 'success');
+    } catch (error) { toast(error.message, 'error'); }
   }
 
   async function createView(form) {
@@ -560,27 +615,40 @@ window.Kanban = (() => {
     const name = String(data.get('name') || '').trim();
     if (!name) { form.querySelector('.kb-error').textContent = 'Dê um nome para a visualização.'; return; }
     const mode = data.get('mode') === 'board' ? 'board' : 'list';
+    const previous = currentView();
+    const leftDraft = previous && isDirty();
     try {
-      const result = await request('/api/task-saved-views', 'POST', {name, board:state.board, mode, shared:data.get('shared') === '1', config:configPayload()});
-      state.views = [...state.views, result.view].sort((a, b) => Number(b.shared) - Number(a.shared) || a.position - b.position || a.name.localeCompare(b.name, 'pt-BR'));
+      const result = await request('/api/task-saved-views', 'POST', {name, mode, shared:data.get('shared') === '1', config:configPayload()});
+      // Os ajustes viraram a visão nova: a aba de onde vieram volta a ficar como está salva.
+      if (leftDraft) {
+        clearTimeout(state.draftTimer);
+        state.drafts.delete(String(previous.id));
+        request(`/api/task-saved-views/${previous.id}/draft`, 'DELETE').catch(() => {});
+      }
+      state.views = [...state.views, result.view];
       state.mode = mode;
       applyView(result.view, false);
+      rememberLastView(result.view);
       closePop();
       renderToolbar();
       renderBody();
-      toast(`Visualização "${result.view.name}" criada${result.view.shared ? ' e compartilhada com o quadro' : ''}.`, 'success');
+      toast(`Visualização "${result.view.name}" criada${result.view.shared ? ' como visão padrão da equipe' : ' (só você vê)'}.`, 'success');
     } catch (error) { form.querySelector('.kb-error').textContent = error.message; }
   }
 
+  /** Grava os ajustes na aba (pessoal, ou padrão para quem gerencia); sem poder alterar a aba, cria uma pessoal. */
   async function saveToView() {
     const view = currentView();
-    if (!view) { openPop('new-view', el('kb-view-save')); return; }
+    if (!view || !view.can?.edit) { openPop('new-view', el('kb-view-save')); return; }
     try {
       const result = await request(`/api/task-saved-views/${view.id}`, 'PATCH', {mode:state.mode, config:configPayload()});
+      clearTimeout(state.draftTimer);
+      state.drafts.delete(String(view.id));
       state.views = state.views.map(item => item.id === view.id ? result.view : item);
       state.baseline = snapshot();
+      state.draftSig = state.baseline;
       renderToolbarState();
-      toast(`Visualização "${view.name}" salva.`, 'success');
+      toast(`Visualização "${view.name}" salva${view.shared ? ' para toda a equipe' : ''}.`, 'success');
     } catch (error) { toast(error.message, 'error'); }
   }
 
@@ -589,57 +657,77 @@ window.Kanban = (() => {
     if (!view) return;
     closePop();
     try {
-      if (action === 'rename') {
+      if (action === 'restore') { await restoreView(); return; }
+      if (action === 'save') { await saveToView(); return; }
+      if (action === 'save-personal') { openPop('new-view', el('kb-view-save')); return; }
+      if (action === 'pin' || action === 'unpin') {
+        const defaultViewId = action === 'pin' ? view.id : null;
+        await request('/api/task-view-preferences', 'PUT', {defaultViewId});
+        state.preferences.defaultViewId = defaultViewId;
+        toast(action === 'pin' ? `A tela Tarefas vai abrir sempre em "${view.name}".` : 'A tela Tarefas volta a abrir na última visão usada.', 'success');
+      } else if (action === 'duplicate') {
+        const result = await request(`/api/task-saved-views/${view.id}/duplicate`, 'POST');
+        state.views = [...state.views, result.view];
+        persistDraft();
+        applyView(result.view);
+        rememberLastView(result.view);
+        toast(`Cópia pessoal "${result.view.name}" criada (só você vê).`, 'success');
+        return;
+      } else if (action === 'rename') {
         const name = prompt('Novo nome da visualização', view.name);
         if (!name || !name.trim() || name.trim() === view.name) return;
         const result = await request(`/api/task-saved-views/${view.id}`, 'PATCH', {name:name.trim()});
         state.views = state.views.map(item => item.id === view.id ? result.view : item);
         toast('Visualização renomeada.', 'success');
       } else if (action === 'share') {
-        if (!confirm(`Compartilhar "${view.name}" com todos que veem este quadro? Depois disso, quem edita o quadro também pode alterá-la.`)) return;
+        if (!confirm(`Tornar "${view.name}" uma visão padrão? Toda a equipe passa a vê-la, e quem gerencia as visões padrão também pode alterá-la.`)) return;
         const result = await request(`/api/task-saved-views/${view.id}`, 'PATCH', {shared:true});
         state.views = state.views.map(item => item.id === view.id ? result.view : item);
-        toast('Visualização compartilhada com o quadro.', 'success');
+        toast('Visualização agora é uma visão padrão da equipe.', 'success');
       } else if (action === 'delete') {
-        if (!confirm(`Excluir a visualização "${view.name}"${view.shared ? ' para todos do quadro' : ''}?`)) return;
+        if (!confirm(`Excluir a visualização "${view.name}"${view.shared ? ' para toda a equipe' : ''}?`)) return;
         await request(`/api/task-saved-views/${view.id}`, 'DELETE');
+        clearTimeout(state.draftTimer);
+        state.drafts.delete(String(view.id));
         state.views = state.views.filter(item => item.id !== view.id);
+        if (isPinned(view)) state.preferences.defaultViewId = null;
+        if (String(state.preferences.lastViewId) === String(view.id)) state.preferences.lastViewId = null;
         toast('Visualização excluída.', 'success');
-        chooseView('');
+        applyView(firstDefaultView());
         return;
       } else if (action === 'left' || action === 'right') {
-        const shared = reorderableViews(view.board);
-        const index = shared.findIndex(item => item.id === view.id);
+        const siblings = reorderableViews(view.shared);
+        const index = siblings.findIndex(item => item.id === view.id);
         const target = index + (action === 'left' ? -1 : 1);
-        if (index === -1 || target < 0 || target >= shared.length) return;
-        [shared[index], shared[target]] = [shared[target], shared[index]];
-        await saveTabOrder(shared);
+        if (index === -1 || target < 0 || target >= siblings.length) return;
+        [siblings[index], siblings[target]] = [siblings[target], siblings[index]];
+        await saveTabOrder(siblings);
       }
       renderTabs();
       renderToolbarState();
     } catch (error) { toast(error.message, 'error'); }
   }
 
-  /** Grava a nova ordem das abas compartilhadas (POST /api/task-saved-views/reorder) e a aplica na tela. */
-  const reorderableViews = board => state.views.filter(view => view.board === board && view.shared && view !== primaryView())
-    .sort((a, b) => a.position - b.position);
+  /** Abas que mudam de ordem entre si: as visões padrão, ou as pessoais. */
+  const reorderableViews = shared => state.views.filter(view => view.shared === shared).sort(viewOrder);
 
-  async function saveTabOrder(shared) {
-    const board = shared[0].board;
-    const main = primaryView();
-    const ordered = main?.board === board ? [main, ...shared] : shared;
-    await request('/api/task-saved-views/reorder', 'POST', {board, ids:ordered.map(item => item.id)});
+  /** Grava a nova ordem (POST /api/task-saved-views/reorder) e a aplica na tela. */
+  async function saveTabOrder(ordered) {
+    await request('/api/task-saved-views/reorder', 'POST', {ids:ordered.map(item => item.id)});
     ordered.forEach((item, position) => { item.position = position; });
   }
 
-  /** Arrastar uma aba compartilhada (quem edita o quadro) e soltar sobre outra: ela passa a ficar no lugar da outra. */
+  /**
+   * Arrastar uma aba e soltar sobre outra do mesmo grupo (padrão, para quem gerencia; ou pessoal, a própria): ela passa
+   * a ficar no lugar da outra.
+   */
   function bindTabDrag(tabs) {
     let dragged = null;
     const clear = () => tabs.querySelectorAll('.kb-tab-wrap.drop-before, .kb-tab-wrap.drop-after').forEach(item => item.classList.remove('drop-before', 'drop-after'));
     const targetOf = event => {
       const wrap = event.target.closest?.('[data-drag-view]');
       if (!wrap || dragged === null || wrap.dataset.dragView === dragged) return null;
-      if (wrap.dataset.viewBoard !== state.views.find(view => String(view.id) === dragged)?.board) return null;
+      if (wrap.dataset.viewGroup !== tabs.querySelector(`[data-drag-view="${CSS.escape(dragged)}"]`)?.dataset.viewGroup) return null;
       const box = wrap.getBoundingClientRect();
       return {wrap, after:event.clientX > box.left + box.width / 2};
     };
@@ -666,13 +754,13 @@ window.Kanban = (() => {
       dragged = null;
       if (!target) return;
       event.preventDefault();
-      const shared = reorderableViews(target.wrap.dataset.viewBoard);
-      const moving = shared.find(item => String(item.id) === id);
+      const siblings = reorderableViews(target.wrap.dataset.viewGroup === 'shared');
+      const moving = siblings.find(item => String(item.id) === id);
       if (!moving) return;
-      const rest = shared.filter(item => item !== moving);
+      const rest = siblings.filter(item => item !== moving);
       const index = rest.findIndex(item => String(item.id) === target.wrap.dataset.dragView);
       rest.splice(index + (target.after ? 1 : 0), 0, moving);
-      if (rest.every((item, position) => item === shared[position])) return;
+      if (rest.every((item, position) => item === siblings[position])) return;
       try {
         await saveTabOrder(rest);
         renderTabs();
@@ -727,7 +815,6 @@ window.Kanban = (() => {
 
   function columnSelect(rule) {
     const columns = Columns().all().filter(column => column.filterable !== false);
-    if (rule.column === 'board') columns.push(Columns().get('board'));
     return `<select class="kb-select" data-part="column" aria-label="Coluna">${optionsHtml(columns.map(column => ({value:column.key, label:column.label})), 'Coluna', rule.column)}</select>`;
   }
 
@@ -781,7 +868,7 @@ window.Kanban = (() => {
         <button type="button" class="kb-chip" data-pop-action="quick-mine">Minhas tasks</button>
         <button type="button" class="kb-chip" data-pop-action="quick-no-owner">Sem responsável</button>
       </div>
-      <div class="kb-rules">${rows || '<p class="tv-muted">Nenhuma condição. Adicione uma para filtrar as tasks do quadro.</p>'}</div>
+      <div class="kb-rules">${rows || '<p class="tv-muted">Nenhuma condição. Adicione uma para filtrar as tasks.</p>'}</div>
       <div class="kb-filter-actions">
         <button type="button" class="kb-btn" data-pop-action="add-rule">+ Nova condição</button>
         <button type="button" class="kb-btn" data-pop-action="add-group">+ Novo grupo</button>
@@ -794,7 +881,7 @@ window.Kanban = (() => {
     const sort = state.config.sort;
     return `<h4>Classificar por</h4>
       <div class="kb-pop-row">
-        <select class="kb-select" data-pop-field="sort-key" aria-label="Coluna">${optionsHtml([{value:'position', label:'Ordem do quadro (manual)'}, ...columns.map(column => ({value:column.key, label:column.label}))], null, sort.key)}</select>
+        <select class="kb-select" data-pop-field="sort-key" aria-label="Coluna">${optionsHtml([{value:'position', label:'Ordem manual'}, ...columns.map(column => ({value:column.key, label:column.label}))], null, sort.key)}</select>
         <select class="kb-select" data-pop-field="sort-direction" aria-label="Direção" ${sort.key === 'position' ? 'disabled' : ''}>${optionsHtml([{value:'asc', label:'Crescente'}, {value:'desc', label:'Decrescente'}], null, sort.direction)}</select>
       </div>`;
   }
@@ -825,7 +912,7 @@ window.Kanban = (() => {
           <label><input type="radio" name="mode" value="list" ${state.mode === 'list' ? 'checked' : ''}> ☰ Tabela</label>
           <label><input type="radio" name="mode" value="board" ${state.mode === 'board' ? 'checked' : ''}> ▦ Kanban</label>
         </div>
-        ${can('edit') ? '<label class="tv-check"><input type="checkbox" name="shared" value="1" checked> Compartilhar com todos do quadro</label>' : '<p class="tv-muted">Ela fica só para você: abas compartilhadas dependem da permissão de editar o quadro.</p>'}
+        ${state.canManageDefaultViews ? '<label class="tv-check"><input type="checkbox" name="shared" value="1"> Visão padrão da equipe (todos veem)</label><p class="tv-muted">Desmarcada, a visão fica só para você.</p>' : '<p class="tv-muted">Ela fica só para você (visão pessoal).</p>'}
         <p class="kb-error" role="alert"></p>
         <div class="kb-form-actions"><button type="button" class="kb-btn" data-pop-action="close">Cancelar</button><button type="submit" class="kb-btn kb-primary">Criar visualização</button></div>
       </form>`;
@@ -834,17 +921,24 @@ window.Kanban = (() => {
   function popTabMenu() {
     const view = currentView();
     if (!view) return '';
-    const sharedCount = reorderableViews(view.board).length;
+    const dirty = isDirty();
+    const siblings = reorderableViews(view.shared).length;
     const items = [
+      dirty ? ['restore', 'Restaurar visão (descartar os seus ajustes)'] : null,
+      dirty && view.can?.edit ? ['save', view.shared ? 'Salvar na visão padrão (para todos)' : 'Salvar'] : null,
+      dirty ? ['save-personal', 'Salvar como visão pessoal'] : null,
+      isPinned(view) ? ['unpin', '📌 Deixar de abrir sempre nesta visão'] : ['pin', '📌 Abrir sempre nesta visão'],
+      ['duplicate', 'Duplicar como pessoal'],
       view.can?.edit ? ['rename', 'Renomear'] : null,
-      !view.shared && view.can?.edit && can('edit') ? ['share', 'Compartilhar com o quadro'] : null,
-      view.shared && view.can?.edit && sharedCount > 1 ? ['left', '◀ Mover para a esquerda'] : null,
-      view.shared && view.can?.edit && sharedCount > 1 ? ['right', 'Mover para a direita ▶'] : null,
+      !view.shared && state.canManageDefaultViews ? ['share', 'Tornar visão padrão da equipe'] : null,
+      view.can?.edit && siblings > 1 ? ['left', '◀ Mover para a esquerda'] : null,
+      view.can?.edit && siblings > 1 ? ['right', 'Mover para a direita ▶'] : null,
       view.can?.delete ? ['delete', 'Excluir'] : null,
     ].filter(Boolean);
+    const about = view.shared ? `Visão padrão da equipe${view.owner ? ` · criada por ${escape(view.owner.name)}` : ''}` : 'Pessoal: só você vê';
     return `<h4>${escape(view.name)}</h4>
-      <p class="tv-muted">${view.shared ? `Compartilhada com o quadro${view.owner ? ` · criada por ${escape(view.owner.name)}` : ''}` : 'Pessoal: só você vê'}</p>
-      <div class="kb-menu">${items.map(([action, label]) => `<button type="button" class="kb-menu-item ${action === 'delete' ? 'kb-danger' : ''}" data-view-action="${action}">${label}</button>`).join('') || '<span class="tv-muted">Só quem edita o quadro altera esta visualização.</span>'}</div>`;
+      <p class="tv-muted">${about}${dirty ? ' · com ajustes não salvos (só seus)' : ''}</p>
+      <div class="kb-menu">${items.map(([action, label]) => `<button type="button" class="kb-menu-item ${action === 'delete' ? 'kb-danger' : ''}" data-view-action="${action}">${label}</button>`).join('')}</div>`;
   }
 
   // ── Colunas na própria tabela (cabeçalho: arrastar, "+", menu ⋯) ────────────
@@ -866,8 +960,10 @@ window.Kanban = (() => {
   ];
   const TYPE_NAMES = Object.fromEntries(NEW_COLUMN_TYPES.filter(item => item.id !== 'priority').map(item => [item.type, item.label]));
   /** Fixas que não viram coluna personalizada (sem campo simples na task). */
-  const NOT_DUPLICABLE = ['id', 'assignees', 'sprints', 'epic', 'demand'];
-  const canManageColumns = () => !allBoards() && Boolean(state.options?.canManageColumns);
+  const NOT_DUPLICABLE = ['id', 'assignees', 'sprints', 'epic'];
+  /** Colunas formam um conjunto só: fixas e personalizadas pedem a mesma permissão de gerenciar colunas. */
+  const canManageColumns = () => Boolean(state.options?.canManageColumns);
+  const canManageColumn = column => Boolean(column.id) && canManageColumns();
 
   /** Todas as colunas na ordem da visualização (config.columnOrder); as que não estão na lista ficam depois da anterior. */
   function orderedColumns() {
@@ -882,13 +978,13 @@ window.Kanban = (() => {
     }).sort((a, b) => a.rank - b.rank || a.index - b.index).map(item => item.column);
   }
 
-  /** Recarrega as colunas e opções do quadro (depois de criar, renomear, excluir ou mudar etiquetas). */
+  /** Recarrega as colunas e opções (depois de criar, renomear, excluir ou mudar etiquetas). */
   async function reloadColumns() {
-    const board = state.board;
-    const options = await request(`/api/task-field-options?include_boards=1&board=${encodeURIComponent(board)}`);
-    if (board !== state.board) return;
-    setBoardOptions(options);
-    Columns().useOptions(options, allBoards());
+    const ticket = ++state.optionsRequest;
+    const options = await request('/api/task-field-options');
+    if (ticket !== state.optionsRequest) return;
+    setOptions(options);
+    Columns().useOptions(options);
     renderToolbarState();
     renderBody();
   }
@@ -896,7 +992,7 @@ window.Kanban = (() => {
   function popColumnMenu() {
     const column = Columns().get(state.pop.key);
     if (!column) return '';
-    const manage = canManageColumns() && Boolean(column.id);
+    const manage = canManageColumn(column);
     const item = (action, label, extra = '') => `<button type="button" class="kb-menu-item ${extra}" data-col-action="${action}">${label}</button>`;
     if (state.pop.view === 'duplicate') {
       return `<h4>Duplicar "${escape(column.label)}"</h4><div class="kb-menu">${item('duplicate-structure', 'Só a estrutura (nome, tipo e opções)')}${item('duplicate-values', 'Estrutura e valores')}${item('back', '◀ Voltar')}</div>`;
@@ -950,7 +1046,7 @@ window.Kanban = (() => {
     const after = state.pop?.after || '';
     closePop();
     try {
-      const result = await request('/api/board-columns', 'POST', {board:state.board, label:item.label, type:item.type, ...(item.options ? {options:item.options} : {})});
+      const result = await request('/api/board-columns', 'POST', {label:item.label, type:item.type, ...(item.options ? {options:item.options} : {})});
       if (after) placeAfter(result.column.key, after);
       await reloadColumns();
       toast(`Coluna "${result.column.label}" criada. Dê um nome a ela.`, 'success');
@@ -970,7 +1066,7 @@ window.Kanban = (() => {
         state.pop.view = 'type';
         state.columnAdmin = null;
         renderPop();
-        try { state.columnAdmin = await request(`/api/board-columns?board=${encodeURIComponent(state.board)}`); } catch (error) { toast(error.message, 'error'); closePop(); return; }
+        try { state.columnAdmin = await request('/api/board-columns'); } catch (error) { toast(error.message, 'error'); closePop(); return; }
         renderPop();
         return;
       case 'add-right': state.pop = {...state.pop, name:'col-add', after:key}; renderPop(); el('kb-pop').querySelector('input')?.focus(); return;
@@ -1008,7 +1104,7 @@ window.Kanban = (() => {
         await loadTasks();
         toast(`"${column.label}" agora é do tipo ${TYPE_NAMES[button.dataset.colType] || button.dataset.colType}.`, 'success');
       } else if (action === 'delete') {
-        if (!confirm(`Excluir a coluna "${column.label}" do quadro para todos? Os valores ficam guardados e a coluna pode ser restaurada em Configurações.`)) return;
+        if (!confirm(`Excluir a coluna "${column.label}" para todos? Os valores ficam guardados e a coluna pode ser restaurada em Configurações.`)) return;
         await request(`/api/board-columns/${column.id}/archive`, 'POST', {archived:true});
         config.columnOrder = (config.columnOrder || []).filter(each => each !== key);
         await reloadColumns();
@@ -1287,10 +1383,6 @@ window.Kanban = (() => {
   }
 
   function cellHtml(task, column) {
-    if (column.sourceBoard && column.sourceBoard !== task.board) return '';
-    if (column.key === 'demand') {
-      return task.demandId ? `<button type="button" class="kb-link" data-open="${Number(task.demandId)}">#${Number(task.demandId)}</button>` : '';
-    }
     if (typeof window.BoardCells?.render === 'function') {
       try {
         const html = window.BoardCells.render(task, column, {editable:Boolean(task.can?.edit) && !column.readonly && !task.archivedAt});
@@ -1301,7 +1393,7 @@ window.Kanban = (() => {
   }
 
   function card(task) {
-    const draggable = !task.archivedAt && (task.can?.edit || (!allBoards() && task.can?.move));
+    const draggable = !task.archivedAt && Boolean(task.can?.edit);
     const meta = [
       task.type ? `<span class="b bo">${escape(task.type)}</span>` : '',
       priority(task.priority),
@@ -1326,7 +1418,7 @@ window.Kanban = (() => {
     const column = Columns().get(key);
     const value = Columns().value(task, key);
     if (column?.option) {
-      const order = fieldOptions(column.option, task.board).map(option => option.label);
+      const order = fieldOptions(column.option).map(option => option.label);
       const index = order.indexOf(value);
       return index === -1 ? order.length : index;
     }
@@ -1366,7 +1458,7 @@ window.Kanban = (() => {
     }
   }
 
-  /** Sprints na ordem do quadro, independentemente de estarem abertas ou encerradas. */
+  /** Sprints da mais nova para a mais antiga, independentemente de estarem abertas ou encerradas. */
   function orderedSprints() {
     return [...state.sprints].sort((a, b) => b.number - a.number);
   }
@@ -1376,7 +1468,6 @@ window.Kanban = (() => {
     const column = Columns().get(by);
     if (column?.option) return viewFieldOptions(column.option).map(option => ({key:option.label, label:option.label, color:option.color}));
     switch (by) {
-      case 'board': return (state.options?.boards || []).map(board => ({key:board.value, label:board.label}));
       case 'assignees': case 'createdBy': return (state.options?.users || []).map(user => ({key:String(user.id), label:user.name, person:user}));
       case 'sprints': return orderedSprints().map(sprint => ({key:String(sprint.id), label:sprint.name, sprint}));
       case 'epic': return (state.options?.epics || []).map(epic => ({key:String(epic.id), label:epic.name}));
@@ -1542,7 +1633,7 @@ window.Kanban = (() => {
       const person = group.person ? avatar(group.person) : '';
       const colSpan = columns.length + 1 + (addColumn ? 1 : 0);
       const collapseBtn = key => `<button type="button" class="kb-collapse" data-collapse="${escape(key)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Abrir' : 'Recolher'} o grupo">${collapsed ? '▸' : '▾'}</button>`;
-      const headTitle = `${person}<h3 title="${escape(group.label)}${group.outdated ? ' (fora das opções do quadro)' : ''}">${escape(group.label)}</h3>
+      const headTitle = `${person}<h3 title="${escape(group.label)}${group.outdated ? ' (fora das opções)' : ''}">${escape(group.label)}</h3>
             ${count === null ? '' : `<span class="kb-group-count">${countLabel(count)}</span>`}
             ${extra}`;
       const lines = collapsed
@@ -1570,7 +1661,7 @@ window.Kanban = (() => {
   }
 
   // ── Kanban ──────────────────────────────────────────────────────────────────
-  /** Colunas do quadro: os status configurados, mais "Sem status" e os status antigos que ainda têm tasks. */
+  /** Colunas do Kanban: os status configurados, mais "Sem status" e os status antigos que ainda têm tasks. */
   function columns() {
     const configured = viewFieldOptions('status').map(option => ({key:option.label, label:option.label, color:option.color || '#94a3b8'}));
     const known = new Set(configured.map(column => column.key));
@@ -1583,18 +1674,15 @@ window.Kanban = (() => {
   const columnOf = task => task.status || NO_STATUS;
 
   function renderBoard() {
-    const hint = allBoards() ? 'Arraste um cartão para um status disponível no seu quadro de origem.'
-      : !canDrag() ? 'Você pode ver este quadro; mover cartões depende da permissão de editar ou mover no quadro.'
-      : !can('edit') ? 'Arraste para mudar a ordem dentro da coluna. Mudar o status depende da permissão de editar.'
-      : !can('move') ? 'Arraste para outra coluna para mudar o status. Mudar a ordem depende da permissão de mover.'
-      : 'Arraste para outra coluna para mudar o status, ou dentro da coluna para mudar a ordem.';
+    const hint = can('edit') ? 'Arraste um cartão para outra coluna para mudar o status.'
+      : 'Você pode ver as tasks; mudar o status pelo Kanban depende da permissão de editar.';
     const list = columns();
     const sorted = sortTasks(state.tasks);
     return `<div class="tv-toolbar"><span class="tv-muted">${hint}</span></div>
       <div class="tv-board kb-board">${list.map(column => {
         const tasks = sorted.filter(task => columnOf(task) === column.key);
         return `<section class="tv-column" data-column="${escape(column.key)}" style="--stage:${escape(column.color)}">
-          <header><span class="tv-dot" style="background:${escape(column.color)}"></span><h3 title="${escape(column.label)}${column.outdated ? ' (fora das opções do quadro)' : ''}">${escape(column.label)}</h3><span class="tv-count">${tasks.length}</span></header>
+          <header><span class="tv-dot" style="background:${escape(column.color)}"></span><h3 title="${escape(column.label)}${column.outdated ? ' (fora das opções)' : ''}">${escape(column.label)}</h3><span class="tv-count">${tasks.length}</span></header>
           <div class="tv-cards">${tasks.map(card).join('') || '<div class="tv-empty">Nenhuma task</div>'}</div>
         </section>`;
       }).join('')}</div>`;
@@ -1626,7 +1714,7 @@ window.Kanban = (() => {
         if (index === -1) return;
         const previous = state.tasks[index];
         state.tasks[index] = {...previous, ...saved};
-        if (allBoards() && (hasFilters() || previous.status !== saved.status)) {
+        if (hasFilters() || previous.status !== saved.status) {
           rememberLocal(saved.id, saved);
           loadTasks();
         } else if (state.mode === 'list') updateSavedTask(previous, state.tasks[index]);
@@ -1651,50 +1739,16 @@ window.Kanban = (() => {
       <select class="kb-select" id="kb-bulk-status" aria-label="Mudar status das selecionadas" ${statusOptions.length ? '' : 'disabled'}>${optionsHtml(statusOptions, 'Mudar status…', '')}</select>
       <button type="button" class="kb-btn" data-bulk="archive" ${archivable ? '' : 'disabled'}>Arquivar (${archivable})</button>
       <button type="button" class="kb-btn" data-bulk="field" ${selected.some(task => task.can?.edit) ? '' : 'disabled'} aria-expanded="${Boolean(state.bulkEdit)}">Alterar campo</button>
-      ${moveButton(selected)}
       <button type="button" class="kb-btn" data-bulk="clear">Limpar seleção</button>`;
-  }
-
-  /** Quadro de origem das selecionadas (na Visão 360° elas podem vir de quadros diferentes: aí devolve null). */
-  function selectionBoard(selected) {
-    const boards = [...new Set(selected.map(task => task.board || state.board))];
-    return boards.length === 1 ? boards[0] : null;
-  }
-
-  const canMoveFrom = board => board === state.board && !allBoards() ? can('move') : Boolean((state.options?.boards || []).find(item => item.value === board)?.can?.move);
-
-  /** "Mover para outro quadro" (public/move-board.js): só para quem pode mover no quadro de origem. */
-  function moveButton(selected) {
-    if (typeof window.MoveBoard?.open !== 'function') return '';
-    const board = selectionBoard(selected);
-    if (board === null) {
-      return '<button type="button" class="kb-btn" data-bulk="move" disabled title="A seleção mistura quadros: selecione tasks de um quadro só para mover (agrupe por Quadro para separar).">Mover para outro quadro</button>';
-    }
-    return canMoveFrom(board) ? '<button type="button" class="kb-btn" data-bulk="move">Mover para outro quadro</button>' : '';
-  }
-
-  async function bulkMove() {
-    const selected = state.tasks.filter(task => state.selected.has(task.id));
-    const board = selectionBoard(selected);
-    if (!selected.length || board === null || !canMoveFrom(board)) return;
-    const result = await window.MoveBoard.open(selected.map(task => task.id), board);
-    if (!result) return;
-    const moved = result.summary?.moved ?? result.moved?.length ?? 0;
-    const skipped = result.summary?.skipped ?? result.skipped?.length ?? 0;
-    state.selected.clear();
-    // As movidas saem da tabela na hora; a recarga confirma com o servidor por trás.
-    if (!allBoards()) removeLocally((result.moved || []).map(task => task.id));
-    toast(`${moved === 1 ? '1 task movida' : `${moved} tasks movidas`}${skipped ? `; ${skipped} ${skipped === 1 ? 'pulada' : 'puladas'}` : ''}.`, skipped ? 'error' : 'success');
-    loadTasks();
   }
 
   // ── Alterar campo em massa (POST /api/tasks/bulk-update) ────────────────────
   /** Tipos de coluna com várias escolhas: o valor é uma lista e dá para substituir, adicionar ou remover. */
   const LIST_TYPES = ['people', 'sprint', 'tags'];
   const bulkColumns = () => Columns().all().filter(column => column.editable !== false && !column.readonly && !['id', 'name'].includes(column.key)
-    && !['board', 'timeline', 'datetime', 'person', 'readonly'].includes(column.type) && column.key !== window.BoardCells?.TIME_TRACKING_COLUMN?.key);
+    && !['timeline', 'datetime', 'person', 'readonly'].includes(column.type) && column.key !== window.BoardCells?.TIME_TRACKING_COLUMN?.key);
 
-  /** Opções de uma coluna de escolha (status/etiquetas), com as cores do quadro. */
+  /** Opções de uma coluna de escolha (status/etiquetas), com as cores do catálogo. */
   function choiceItems(column) {
     if (column.option || ['status', 'priority', 'type', 'planned'].includes(column.key)) {
       return viewFieldOptions(column.option || column.key).map(option => ({value:option.label, label:option.label, color:option.color}));
@@ -1743,7 +1797,6 @@ window.Kanban = (() => {
       case 'epic': return `<select class="kb-select" name="value">${optionsHtml(epicItems(), null, '')}</select>`;
       case 'date': return '<input class="tsrch" name="value" type="date">';
       case 'number': return '<input class="tsrch" name="value" type="number" step="any" min="0">';
-      case 'demand': return '<input class="tsrch" name="value" type="number" min="1" placeholder="Código da demanda">';
       case 'checkbox': return '<select class="kb-select" name="value"><option value="1">Sim (marcar)</option><option value="0">Não (desmarcar)</option></select>';
       case 'long_text': return '<textarea class="tsrch" name="value" rows="3"></textarea>';
       default: return `<input class="tsrch" name="value" type="${{link:'url', email:'email', phone:'tel'}[column.type] || 'text'}" maxlength="2000">`;
@@ -1760,7 +1813,7 @@ window.Kanban = (() => {
         <select class="kb-select" name="field" aria-label="Campo">${columns.map(item => `<option value="${escape(item.key)}" ${item.key === field ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select>
         ${column ? bulkEditor(column) : ''}
         <label class="tv-check"><input type="checkbox" name="clear"> Limpar campo</label>
-        ${allBoards() ? '<p class="tv-muted">As opções e permissões são conferidas para cada tarefa selecionada.</p>' : ''}
+        <p class="tv-muted">As permissões são conferidas para cada tarefa selecionada.</p>
         <p class="kb-error" role="alert"></p>
         <div class="kb-filter-actions"><button type="button" class="kb-btn kb-primary" data-bulk-apply>Aplicar</button><button type="button" class="kb-btn" data-bulk-cancel>Cancelar</button></div>
       </form>`;
@@ -1776,7 +1829,7 @@ window.Kanban = (() => {
       case 'people': case 'sprint': return checked.map(Number);
       case 'tags': return checked;
       case 'status': case 'option': return form.querySelector('input[name=value][type=radio]') ? (checked[0] ?? null) : (single || null);
-      case 'epic': case 'demand': return single === '' ? null : Number(single);
+      case 'epic': return single === '' ? null : Number(single);
       case 'number': return single === '' ? null : Number(single);
       case 'checkbox': return single === '1';
       default: return single === '' ? null : single;
@@ -1788,7 +1841,7 @@ window.Kanban = (() => {
     const column = Columns().get(form.elements.field.value);
     if (!column) return;
     const value = bulkValue(form, column);
-    const ids = state.tasks.filter(task => state.selected.has(task.id) && task.can?.edit && (!column.sourceBoard || column.sourceBoard === task.board)).map(task => task.id);
+    const ids = state.tasks.filter(task => state.selected.has(task.id) && task.can?.edit).map(task => task.id);
     const skippedHere = state.selected.size - ids.length;
     if (!ids.length) {
       form.querySelector('.kb-error').textContent = 'Nenhuma tarefa selecionada pode receber esse campo.';
@@ -1797,8 +1850,7 @@ window.Kanban = (() => {
     const button = form.querySelector('[data-bulk-apply]');
     button.disabled = true;
     try {
-      const field = column.sourceBoard ? `custom:${column.customKey}` : column.key;
-      const result = await request('/api/tasks/bulk-update', 'POST', {ids, field, value, mode:form.elements.mode?.value || 'replace'});
+      const result = await request('/api/tasks/bulk-update', 'POST', {ids, field:column.key, value, mode:form.elements.mode?.value || 'replace'});
       const skipped = result.summary.skipped + skippedHere;
       const reasons = result.skipped.slice(0, 3).map(item => `#${item.id}: ${item.message}`).join('; ');
       toast(`${column.label}: ${result.summary.updated} task(s) atualizada(s)${skipped ? `; ${skipped} pulada(s)${reasons ? ` — ${reasons}` : ''}` : ''}.`, skipped ? 'error' : 'success');
@@ -1886,8 +1938,7 @@ window.Kanban = (() => {
     if (!column) return null;
     const task = state.tasks.find(item => item.id === state.dragging);
     const status = column.dataset.column === NO_STATUS ? null : column.dataset.column;
-    if (!task || ((task.status || null) !== status && !canSetStatus(task, status))) return null;
-    if (allBoards() && (task.status || null) === status) return null;
+    if (!task || (task.status || null) === status || !canSetStatus(task, status)) return null;
     const cards = [...column.querySelectorAll('.tv-card[data-task]')].filter(item => item.dataset.task !== String(state.dragging));
     const before = cards.find(item => { const box = item.getBoundingClientRect(); return event.clientY < box.top + box.height / 2; });
     return {column, before:before ? Number(before.dataset.task) : null};
@@ -1908,54 +1959,29 @@ window.Kanban = (() => {
     list.insertBefore(marker, before);
   }
 
-  /** Nova ordem das tasks carregadas: a arrastada sai do lugar e entra antes de `beforeId` (ou no fim da coluna). */
-  function reordered(task, status, beforeId) {
-    const ordered = [...state.tasks].sort(byPosition).filter(item => item.id !== task.id);
-    let index;
-    if (beforeId !== null) {
-      index = ordered.findIndex(item => item.id === beforeId);
-    } else {
-      const lastInColumn = ordered.map(item => (item.status || NO_STATUS) === (status || NO_STATUS)).lastIndexOf(true);
-      index = lastInColumn === -1 ? ordered.length : lastInColumn + 1;
-    }
-    ordered.splice(index === -1 ? ordered.length : index, 0, task);
-    return ordered;
-  }
-
+  /** Soltar o cartão em outra coluna muda o status da task (PATCH). */
   async function drop(taskId, target) {
     const task = state.tasks.find(item => item.id === taskId);
     if (!task) return;
     const status = target.column.dataset.column === NO_STATUS ? null : target.column.dataset.column;
-    const statusChanged = (task.status || null) !== status;
-    if (statusChanged && !canSetStatus(task, status)) { toast('Este status não está disponível para esta tarefa.', 'error'); return; }
-    // A nova ordem vai inteira ao servidor: só com a lista completa (não durante a carga das páginas).
-    const reorder = task.can?.move && state.config.sort.key === 'position' && !allBoards() && !state.loading;
-    if (!statusChanged && !reorder) return;
+    if ((task.status || null) === status) return;
+    if (!canSetStatus(task, status)) { toast('Este status não está disponível para esta tarefa.', 'error'); return; }
 
     const snapshotTasks = state.tasks.map(item => ({...item}));
-    const board = state.board;
-    const order = reorder ? reordered(task, status, target.before) : null;
     task.status = status;
-    if (order) order.forEach((item, index) => { item.position = index; });
     renderBody();
 
     try {
-      if (statusChanged) {
-        const result = await request(`/api/tasks/${task.id}`, 'PATCH', {status});
-        rememberLocal(task.id, {...result.task, position:task.position});
-      }
-      if (order) {
-        await request('/api/tasks/reorder', 'POST', {board, ids:order.map(item => item.id)});
-        order.forEach(item => rememberLocal(item.id, {position:item.position}));
-      }
+      const result = await request(`/api/tasks/${task.id}`, 'PATCH', {status});
+      rememberLocal(task.id, {...result.task, position:task.position});
       // Uma carga que estava em andamento pode ter trocado a lista: a tela segue o que foi gravado.
       state.tasks = applyLocal(state.tasks);
-      if (statusChanged) toast(`Status alterado para "${status || 'Sem status'}".`, 'success');
+      toast(`Status alterado para "${status || 'Sem status'}".`, 'success');
     } catch (error) {
       state.tasks = snapshotTasks;
       toast(error.message, 'error');
     }
-    if (statusChanged && hasFilters()) await loadTasks(); else renderBody();
+    if (hasFilters()) await loadTasks(); else renderBody();
   }
 
   // ── Detalhe ─────────────────────────────────────────────────────────────────
@@ -1972,7 +1998,7 @@ window.Kanban = (() => {
     if (state.active && state.started) return;
     state.active = true;
     state.started = true;
-    loadBoard();
+    loadScreen();
   }
 
   function leave() { state.active = false; closePop(); }
@@ -1980,12 +2006,12 @@ window.Kanban = (() => {
   function bind() {
     const page = document.querySelector('.kb-page');
     if (!page || !window.BoardColumns) return;
-    // Mudança feita no modal da task (ItemDetail.openTask): o quadro aberto se atualiza sem recarregar a página.
-    // A task que veio no aviso já entra na tela (ou sai, se foi excluída ou levada a outro quadro), sem esperar a carga.
+    // Mudança feita no modal da task (ItemDetail.openTask): a lista se atualiza sem recarregar a página.
+    // A task que veio no aviso já entra na tela (ou sai, se foi excluída ou arquivada), sem esperar a carga.
     document.addEventListener('metrics:task-changed', event => {
       const changed = event.detail?.task;
       if (changed?.id && state.started) {
-        const gone = event.detail.deleted || (!allBoards() && changed.board && changed.board !== state.board) || ('archivedAt' in changed && Boolean(changed.archivedAt) !== Boolean(state.config.archived));
+        const gone = event.detail.deleted || ('archivedAt' in changed && Boolean(changed.archivedAt) !== Boolean(state.config.archived));
         if (gone) removeLocally([changed.id]);
         else if (state.tasks.some(task => task.id === changed.id)) { rememberLocal(changed.id, changed); state.tasks = applyLocal(state.tasks); renderBody(); }
       }
@@ -1993,20 +2019,16 @@ window.Kanban = (() => {
     });
     // Etiquetas editadas na célula (BoardCells): as opções mudam e os valores renomeados nas tasks também.
     document.addEventListener('metrics:board-labels-changed', event => {
-      const board = event.detail?.board;
-      if (!state.active || (!allBoards() && board !== state.board)) return;
+      if (!state.active) return;
       // Mostra os nomes novos na hora; depois confirma com o servidor (opções e tasks).
       const renames = event.detail.renames || {};
       const key = event.detail.column;
       if (key && Object.keys(renames).length) {
         const rename = value => Array.isArray(value) ? value.map(item => renames[item] ?? item) : (renames[value] ?? value);
         const customKey = Columns().get(key)?.customKey ?? key.slice(7);
-        state.tasks = state.tasks.map(task => {
-          if (task.board !== board) return task;
-          return Columns().isCustom(key)
-            ? {...task, custom:{...(task.custom || {}), [customKey]: rename(task.custom?.[customKey] ?? null)}}
-            : {...task, [key]: rename(task[key] ?? null)};
-        });
+        state.tasks = state.tasks.map(task => Columns().isCustom(key)
+          ? {...task, custom:{...(task.custom || {}), [customKey]: rename(task.custom?.[customKey] ?? null)}}
+          : {...task, [key]: rename(task[key] ?? null)});
       }
       reloadColumns().then(loadTasks).catch(error => toast(error.message, 'error'));
     });
@@ -2052,7 +2074,6 @@ window.Kanban = (() => {
       if (bulk) {
         if (bulk.dataset.bulk === 'clear') { state.selected.clear(); renderBody(); }
         if (bulk.dataset.bulk === 'archive') bulkArchive();
-        if (bulk.dataset.bulk === 'move') bulkMove().catch(error => toast(error.message, 'error'));
         if (bulk.dataset.bulk === 'field') { if (state.bulkEdit) closeBulkEdit(); else { renderBulkEdit(); bulk.setAttribute('aria-expanded', 'true'); } }
         return;
       }
@@ -2080,8 +2101,9 @@ window.Kanban = (() => {
       scheduleLoad(0);
     });
     el('kb-view-save').addEventListener('click', saveToView);
+    el('kb-view-restore')?.addEventListener('click', restoreView);
     el('kb-automations').addEventListener('click', () => {
-      window.BoardAutomations?.open?.(state.board, state.options?.boards || []);
+      window.BoardAutomations?.open?.();
     });
     el('kb-complete-form').addEventListener('submit', confirmCompleteSprint);
     el('kb-complete-cancel').addEventListener('click', () => { el('kb-complete-dialog').close(); state.completing = null; });

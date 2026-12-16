@@ -91,7 +91,7 @@ class TaskBulkUpdater
     {
         if (str_starts_with($field, BoardColumn::CUSTOM_PREFIX)) {
             $key = substr($field, strlen(BoardColumn::CUSTOM_PREFIX));
-            if (! $this->columns->customColumns($task->board)->get($key)?->type->isList()) {
+            if (! $this->columns->customColumns()->get($key)?->type->isList()) {
                 return ['custom' => [$key => $value]];
             }
             $current = $this->columns->valuesOf($task)[$key] ?? null;

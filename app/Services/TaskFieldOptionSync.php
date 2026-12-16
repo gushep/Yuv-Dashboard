@@ -4,14 +4,14 @@ namespace App\Services;
 
 use App\Models\MondayConnection;
 use App\Models\TaskFieldOption;
-use App\TaskBoard;
 use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
- * Copia do Monday as opções (rótulo, cor e ordem) das colunas Status, Tipo, Prioridade e Planejada dos quadros Funil, Backlog e
- * Tarefas para task_field_options, por quadro. Só lê do Monday. É idempotente: rodar de novo só atualiza cor e posição;
- * rótulos desativados no Monday ficam de fora, e opções criadas ou arquivadas no Metrics não são mexidas.
+ * Copia do Monday as opções (rótulo e cor) das colunas Status, Tipo, Prioridade e Planejada dos quadros Funil, Backlog e
+ * Tarefas para o catálogo global de task_field_options (vale para todos os quadros), no fim da lista. Só lê do Monday. É
+ * idempotente: rótulo que já existe no catálogo não muda; rótulos desativados no Monday ficam de fora, e opções criadas ou
+ * arquivadas no Metrics não são mexidas.
  */
 class TaskFieldOptionSync
 {
@@ -58,11 +58,15 @@ class TaskFieldOptionSync
             foreach (self::COLUMNS as $field => $match) {
                 $column = $this->column($columns, $match['titles'], $mapped[$match['map']] ?? null);
                 $options = $column ? $this->monday->statusOptions($column) : [];
-                foreach ($options as $position => $option) {
-                    TaskFieldOption::query()->updateOrCreate(
-                        ['field' => $field, 'board' => TaskBoard::from($board)->value, 'label' => mb_substr($option['label'], 0, 80)],
-                        ['color' => $option['color'], 'position' => $position],
-                    );
+                foreach ($options as $option) {
+                    $label = mb_substr($option['label'], 0, 80);
+                    if (TaskFieldOption::query()->global()->where('field', $field)->where('label', $label)->exists()) {
+                        continue;
+                    }
+                    TaskFieldOption::query()->create([
+                        'field' => $field, 'board' => null, 'label' => $label, 'color' => $option['color'],
+                        'position' => (int) TaskFieldOption::query()->global()->where('field', $field)->max('position') + 1,
+                    ]);
                 }
                 $result[$board][$field] = count($options);
             }

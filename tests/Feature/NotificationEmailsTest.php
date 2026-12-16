@@ -49,7 +49,7 @@ class NotificationEmailsTest extends TestCase
             'comments' => [['item_name' => 'Grid de mídias', 'item_url' => '', 'count' => 2, 'authors' => 'Ana']],
             'actions' => [['label' => 'Vence hoje', 'description' => 'Atualizar a documentação', 'context' => 'Retro da Sprint 19', 'late' => false]],
         ]), '[Metrics] Resumo de ontem (01/12): 1 task mudou de status',
-            ['Mudanças de status', 'QA - Testes', '2 mudanças no período', 'Outras alterações', 'prioridade Média → Alta', 'Comentários', 'Suas ações da Daily e da Retro', 'Vence hoje', 'Todas as tasks do quadro Tarefas']);
+            ['Mudanças de status', 'QA - Testes', '2 mudanças no período', 'Outras alterações', 'prioridade Média → Alta', 'Comentários', 'Suas ações da Daily e da Retro', 'Vence hoje', 'Todas as tasks do time']);
     }
 
     public function test_reset_password_email_has_the_link_and_the_validity(): void

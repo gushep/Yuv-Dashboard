@@ -6,7 +6,6 @@ use App\Http\Requests\EpicRequest;
 use App\Models\Epic;
 use App\Models\Task;
 use App\TaskAction;
-use App\TaskBoard;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -131,10 +130,10 @@ class EpicController extends Controller
      */
     private function visibleTaskRelations(): array
     {
-        $visibleBoards = array_filter(TaskBoard::cases(), fn (TaskBoard $board): bool => Gate::allows('task-action', [$board, TaskAction::View]));
+        $canViewTasks = Gate::allows('task-action', TaskAction::View);
 
         return ['tasks' => fn ($query) => $query->select(self::TASK_COLUMNS)
-            ->whereIn('board', array_map(fn (TaskBoard $board): string => $board->value, $visibleBoards))
+            ->when(! $canViewTasks, fn ($hidden) => $hidden->whereRaw('1 = 0'))
             ->orderBy('position')->orderBy('id')];
     }
 

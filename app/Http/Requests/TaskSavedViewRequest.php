@@ -4,24 +4,24 @@ namespace App\Http\Requests;
 
 use App\Models\TaskSavedView;
 use App\Support\TaskFilter;
-use App\TaskBoard;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * Criação e edição de uma visualização (aba) da tela Quadros. O nome é único por pessoa e quadro e, nas compartilhadas,
- * também entre as abas compartilhadas do quadro. Os filtros simples são os mesmos da tela; "config" guarda o filtro
- * avançado (App\Support\TaskFilter), as pessoas, a busca, as colunas ocultas, a ordem e as recolhidas, o agrupamento, a
- * ordenação, os grupos vazios e se a aba mostra todos os quadros juntos (allBoards, a Visão 360°).
+ * Criação e edição de uma visão (aba) da lista única da tela Tarefas. O nome é único entre as visões padrão e, nas
+ * pessoais, entre as da mesma pessoa. Os filtros simples são os mesmos da tela; "config" guarda o filtro avançado
+ * (App\Support\TaskFilter, que também filtra pelo quadro), as pessoas, a busca, as colunas ocultas, a ordem e as
+ * recolhidas, o agrupamento, a ordenação e os grupos vazios. "allBoards" fica só por compatibilidade com as visões
+ * antigas: toda visão mostra a lista inteira.
  */
 class TaskSavedViewRequest extends FormRequest
 {
     /** Filtros que a visão guarda. */
     public const FILTERS = ['assignee', 'type', 'priority', 'sprint', 'epic', 'search', 'archived', 'sort', 'direction'];
 
-    /** Partes da configuração do quadro que a visão guarda. */
+    /** Partes da configuração da tela que a visão guarda. */
     public const CONFIG = ['filter', 'people', 'search', 'hiddenColumns', 'groupBy', 'sort', 'showEmptyGroups', 'archived', 'columnOrder', 'collapsedColumns', 'allBoards'];
 
     public function authorize(): bool
@@ -37,17 +37,13 @@ class TaskSavedViewRequest extends FormRequest
         $view = $this->editedView();
         $presence = $view ? 'sometimes' : 'required';
         $shared = $this->has('shared') ? $this->boolean('shared') : (bool) $view?->shared;
-        $nameRules = [$presence, 'string', 'max:80', Rule::unique('task_saved_views', 'name')
-            ->where('user_id', $view?->user_id ?? $this->user()->id)
-            ->where('board', $this->targetBoard())
-            ->ignore($view)];
-        if ($shared) {
-            $nameRules[] = Rule::unique('task_saved_views', 'name')->where('board', $this->targetBoard())->where('shared', true)->ignore($view);
+        $unique = Rule::unique('task_saved_views', 'name')->where('shared', (int) $shared)->ignore($view);
+        if (! $shared) {
+            $unique->where('user_id', $view?->user_id ?? $this->user()->id);
         }
 
         return [
-            'name' => $nameRules,
-            'board' => [$presence, Rule::enum(TaskBoard::class)],
+            'name' => [$presence, 'string', 'max:80', $unique],
             'shared' => ['sometimes', 'boolean'],
             'mode' => ['sometimes', Rule::in(TaskSavedView::MODES)],
             'filters' => ['sometimes', 'array:'.implode(',', self::FILTERS)],
@@ -60,8 +56,20 @@ class TaskSavedViewRequest extends FormRequest
             'filters.archived' => ['nullable', 'boolean'],
             'filters.sort' => ['nullable', 'string', 'max:30'],
             'filters.direction' => ['nullable', Rule::in(['asc', 'desc'])],
-            'config' => ['sometimes', 'nullable', 'array:'.implode(',', self::CONFIG)],
-            'config.filter' => ['nullable', 'array', $this->filterRule()],
+            ...self::configRules(),
+        ];
+    }
+
+    /**
+     * Regras da configuração da tela, as mesmas para a visão e para os ajustes não salvos de cada pessoa.
+     *
+     * @return array<string, array<mixed>>
+     */
+    public static function configRules(string $presence = 'sometimes'): array
+    {
+        return [
+            'config' => [$presence, ...($presence === 'sometimes' ? ['nullable'] : []), 'array:'.implode(',', self::CONFIG)],
+            'config.filter' => ['nullable', 'array', self::filterRule()],
             'config.people' => ['nullable', 'array', 'max:100'],
             'config.people.*' => ['integer'],
             'config.search' => ['nullable', 'string', 'max:200'],
@@ -89,9 +97,7 @@ class TaskSavedViewRequest extends FormRequest
         return [
             'name.required' => 'Dê um nome para a visão.',
             'name.max' => 'O nome da visão deve ter no máximo :max caracteres.',
-            'name.unique' => 'Já existe uma visão com esse nome neste quadro.',
-            'board.required' => 'Informe o quadro.',
-            'board.enum' => 'Quadro inválido.',
+            'name.unique' => 'Já existe uma visão com esse nome.',
             'mode.in' => 'Modo inválido: use Kanban ou tabela.',
             'filters.array' => 'Filtro desconhecido na visão.',
             'config.array' => 'Configuração desconhecida na visão.',
@@ -99,7 +105,7 @@ class TaskSavedViewRequest extends FormRequest
     }
 
     /** Filtro avançado guardado na visão: mesmas regras do filtro de /api/tasks. */
-    private function filterRule(): Closure
+    private static function filterRule(): Closure
     {
         return function (string $attribute, mixed $value, Closure $fail): void {
             $error = TaskFilter::error($value);
@@ -107,16 +113,6 @@ class TaskSavedViewRequest extends FormRequest
                 $fail($error);
             }
         };
-    }
-
-    /** Quadro em que a visão vai ficar: o informado, ou o atual na edição. */
-    private function targetBoard(): ?string
-    {
-        if ($this->has('board')) {
-            return (string) $this->input('board');
-        }
-
-        return $this->editedView()?->board->value;
     }
 
     private function editedView(): ?TaskSavedView

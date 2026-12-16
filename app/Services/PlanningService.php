@@ -393,7 +393,7 @@ class PlanningService
         }
         $card = collect($this->backlog($connection)['items'])->firstWhere('Id', $itemId)
             ?? ($previous ? ['Id' => $this->roundItemId($previous), 'Nome' => $previous->item_name, 'Url' => $previous->item_url, 'Responsavel' => $previous->item_owner] : null)
-            ?? throw new RuntimeException('Este card não está no Backlog do quadro Tarefas (sem sprint e não iniciado).');
+            ?? throw new RuntimeException('Este card não está no Backlog (sem sprint e não iniciado).');
         if ($ownTask !== null) {
             $card['Url'] = app(CeremonyTasks::class)->link($ownTask);
         }

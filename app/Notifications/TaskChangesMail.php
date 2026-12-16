@@ -43,10 +43,10 @@ class TaskChangesMail extends Notification
                 'user' => $notifiable,
                 'item' => $this->item,
                 'changes' => array_map(fn (array $change): array => [...$change, 'title' => TaskActivityNotification::title($change)], $this->changes),
-                'intro' => $this->involved ? 'Uma task em que você está envolvido foi alterada.' : 'Uma task do quadro Tarefas foi alterada.',
+                'intro' => $this->involved ? 'Uma task em que você está envolvido foi alterada.' : 'Uma task do time foi alterada.',
                 'footer' => $this->involved
                     ? 'Você recebe este e-mail porque escolheu “A cada alteração”.'
-                    : 'Você recebe este e-mail porque escolheu “Todas as tasks do quadro Tarefas” e “A cada alteração”.',
+                    : 'Você recebe este e-mail porque escolheu “Todas as tasks do time” e “A cada alteração”.',
                 ...$this->preferenceLinks($notifiable),
             ]);
     }

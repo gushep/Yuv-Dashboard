@@ -40,12 +40,26 @@ class TaskAttachmentController extends Controller
         return response()->json(['attachment' => $this->attachments->payload($attachment)], 201);
     }
 
-    public function show(TaskAttachment $attachment): Response|RedirectResponse
+    /**
+     * Abre ou baixa o anexo; com `?download=1` sempre baixa (o botão Baixar do visualizador).
+     */
+    public function show(Request $request, TaskAttachment $attachment): Response|RedirectResponse
     {
         abort_unless($this->attachments->isVisible($attachment), 404);
         Gate::authorize('view', $attachment->task);
 
-        return $this->attachments->response($attachment);
+        return $this->attachments->response($attachment, $request->boolean('download'));
+    }
+
+    /**
+     * O arquivo para o visualizador na tela, com a mesma permissão do link normal.
+     */
+    public function preview(TaskAttachment $attachment): Response|RedirectResponse
+    {
+        abort_unless($this->attachments->isVisible($attachment), 404);
+        Gate::authorize('view', $attachment->task);
+
+        return $this->attachments->previewResponse($attachment);
     }
 
     public function destroy(Request $request, TaskAttachment $attachment): JsonResponse

@@ -139,7 +139,7 @@ class TaskCommentApiTest extends TestCase
     public function test_reader_with_only_view_permission_sees_comments_but_cannot_write(): void
     {
         $comment = TaskComment::factory()->create(['body' => 'Olá']);
-        $this->actingAs(User::factory()->withScreens(Screen::RawData)->withBoardPermissions(['tarefas' => ['view']])->create());
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)->withTaskPermissions(['view'])->create());
 
         $this->getJson("/api/tasks/{$comment->task_id}/comments")->assertOk()->assertJsonPath('comments.0.body', 'Olá')->assertJsonPath('comments.0.canDelete', false);
         $this->postJson("/api/tasks/{$comment->task_id}/comments", ['body' => 'Novo'])->assertForbidden();

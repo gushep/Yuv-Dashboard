@@ -48,8 +48,10 @@ class MondayColumnSync
 
     /**
      * Sincroniza as colunas de um quadro. Fixas: liga a coluna do Monday e, na primeira vez, usa o título e a posição de
-     * lá. Personalizadas: cria as que faltam e acrescenta as opções novas do Monday; nome, tipo, ordem e opções editados
-     * no Metrics ficam. Devolve as colunas personalizadas ativas por id da coluna do Monday.
+     * lá; coluna que o mapeador usa sem coluna fixa nas telas (a demanda de origem) não vira coluna. Personalizadas são globais (guardadas em Tarefas, BoardColumns::CUSTOM_BOARD): reaproveita a coluna ligada à
+     * do Monday ou, senão, a de mesmo tipo e mesmo rótulo; cria as que faltam e acrescenta as opções novas do Monday;
+     * nome, tipo, ordem e opções editados no Metrics ficam. Devolve as colunas personalizadas ativas por id da coluna
+     * do Monday.
      *
      * @param  list<array<string, mixed>>  $mondayColumns
      * @return array<string, BoardColumn>
@@ -57,9 +59,9 @@ class MondayColumnSync
     public function sync(TaskBoard $board, array $mondayColumns, MondayItemMapper $mapper, ImportReport $report, bool $quiet = false): array
     {
         $this->columns->ensureSystem($board);
-        $existing = BoardColumn::query()->where('board', $board->value)->get();
-        $byMonday = $existing->whereNotNull('monday_column_id')->keyBy('monday_column_id');
-        $system = $existing->where('is_system', true)->keyBy('key');
+        $system = BoardColumn::query()->where('board', $board->value)->where('is_system', true)->get()->keyBy('key');
+        $global = BoardColumn::query()->where('board', BoardColumns::CUSTOM_BOARD->value)->where('is_system', false)->orderBy('position')->orderBy('id')->get();
+        $byMonday = $global->whereNotNull('monday_column_id')->keyBy('monday_column_id');
         $mapped = $mapper->mappedColumns();
         $custom = [];
         foreach (array_values($mondayColumns) as $index => $mondayColumn) {
@@ -68,8 +70,8 @@ class MondayColumnSync
             $mondayType = (string) ($mondayColumn['type'] ?? '');
             $position = ($index + 1) * 10;
             $systemKey = isset($mapped[$id]) ? (BoardColumns::MAPPED_FIELDS[$mapped[$id]] ?? null) : null;
-            if ($systemKey !== null) {
-                $column = $system->get($systemKey);
+            if (isset($mapped[$id])) {
+                $column = $systemKey !== null ? $system->get($systemKey) : null;
                 if ($column !== null && $column->monday_column_id === null) {
                     $column->update(['monday_column_id' => $id, 'label' => $title, 'position' => $position]);
                     $report->add('columns', 'updated');
@@ -87,13 +89,16 @@ class MondayColumnSync
                 continue;
             }
             $options = BoardColumnType::from($type)->hasOptions() ? $this->options($mondayColumn) : null;
-            $column = $byMonday->get($id);
+            $column = $byMonday->get($id) ?? $global->first(fn (BoardColumn $candidate): bool => $candidate->archived_at === null
+                && $candidate->type->value === $type && BoardColumns::normalizeLabel($candidate->label) === BoardColumns::normalizeLabel($title));
             if ($column === null) {
                 $column = BoardColumn::query()->create([
-                    'board' => $board->value, 'key' => $this->columns->uniqueKey($board, $title), 'label' => $title, 'type' => $type,
+                    'board' => BoardColumns::CUSTOM_BOARD->value, 'key' => $this->columns->uniqueKey($title), 'label' => $title, 'type' => $type,
                     'settings' => array_filter(['options' => $options, 'monday_type' => $mondayType], fn (mixed $value): bool => $value !== null),
-                    'position' => $position, 'monday_column_id' => $id,
+                    'position' => $board === BoardColumns::CUSTOM_BOARD ? $position : (int) BoardColumn::query()->where('board', BoardColumns::CUSTOM_BOARD->value)->max('position') + 10, 'monday_column_id' => $id,
                 ]);
+                $global->push($column);
+                $byMonday->put($id, $column);
                 $report->add('columns', 'created');
             } elseif (! $column->is_system && $options !== null && $column->type->hasOptions()) {
                 $known = array_column($column->options(), 'label');

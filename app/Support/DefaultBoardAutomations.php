@@ -13,7 +13,11 @@ use App\TaskBoard;
  * - as automações dos quadros do Monday lidas pela API (board_automations, só leitura) em 03/12/2026, com o mesmo estado
  *   (ligada/desligada) que tinham lá. As do Monday que as fixas já cobrem (datas e status inicial do Funil) não se
  *   repetem; as que dependem de colunas apagadas no Monday (Backlog) e a "Data do registro" (no Metrics é a data de
- *   criação da task) ficaram de fora.
+ *   criação da task) ficaram de fora. A "Demanda validada vira item do Backlog" (desligada, criava uma cópia) saiu em
+ *   15/12/2026 com o quadro único; nas bases antigas a migration 2026_12_15_142000 a desativa e tira a ação.
+ *
+ * As regras de datas repetidas em cada quadro ficam desligadas no Funil e no Backlog desde o quadro único (valem as de
+ * Tarefas para todas as tasks), pela mesma migration.
  *
  * @phpstan-type DefaultRule array{board: TaskBoard, name: string, enabled: bool, trigger: array<string, mixed>, conditions: list<array<string, mixed>>, actions: list<array<string, mixed>>}
  */
@@ -109,14 +113,6 @@ class DefaultBoardAutomations
                 'trigger' => ['type' => 'task_created'],
                 'conditions' => [],
                 'actions' => [['type' => 'comment', 'text' => self::TASK_TEMPLATE]],
-            ],
-            [
-                'board' => TaskBoard::Funnel,
-                'name' => 'Demanda validada vira item do Backlog',
-                'enabled' => false,
-                'trigger' => $statusTo('Validado'),
-                'conditions' => [],
-                'actions' => [['type' => 'derive', 'board' => TaskBoard::Backlog->value]],
             ],
         ];
     }

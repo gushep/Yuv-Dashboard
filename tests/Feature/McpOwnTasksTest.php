@@ -9,7 +9,6 @@ use App\Mcp\Tools\CreateTaskTool;
 use App\Mcp\Tools\GenerateTaskTool;
 use App\Mcp\Tools\ListTasksTool;
 use App\Mcp\Tools\MondayCardTool;
-use App\Mcp\Tools\MoveTaskTool;
 use App\Mcp\Tools\OpenImpedimentTool;
 use App\Mcp\Tools\PublishScopeTool;
 use App\Mcp\Tools\ResolveImpedimentTool;
@@ -40,7 +39,7 @@ class McpOwnTasksTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const OWN_ONLY_TOOLS = [ListTasksTool::class, MoveTaskTool::class, GenerateTaskTool::class, TaskChecklistTool::class];
+    private const OWN_ONLY_TOOLS = [ListTasksTool::class, GenerateTaskTool::class, TaskChecklistTool::class];
 
     protected function setUp(): void
     {
@@ -50,10 +49,10 @@ class McpOwnTasksTest extends TestCase
         Http::preventStrayRequests();
         Notification::fake();
         foreach (['Backlog', 'Em andamento', 'Ag. Validação'] as $position => $label) {
-            TaskFieldOption::create(['field' => 'status', 'board' => TaskBoard::Tasks->value, 'label' => $label, 'position' => $position]);
+            TaskFieldOption::create(['field' => 'status', 'board' => null, 'label' => $label, 'position' => $position]);
         }
         foreach (['Planejada', 'Não Planejado'] as $position => $label) {
-            TaskFieldOption::create(['field' => 'planned', 'label' => $label, 'position' => $position]);
+            TaskFieldOption::query()->firstOrCreate(['field' => 'planned', 'board' => null, 'label' => $label], ['position' => $position]);
         }
     }
 
@@ -65,11 +64,11 @@ class McpOwnTasksTest extends TestCase
         OwnTasksTestServer::actingAs($this->editor())->tool(ListTasksTool::class)->assertHasErrors();
     }
 
-    public function test_tools_are_listed_by_the_board_permissions(): void
+    public function test_tools_are_listed_by_the_task_permissions(): void
     {
         OwnTasksTestServer::actingAs($this->editor())->tools()->assertRegistered([...self::OWN_ONLY_TOOLS, CreateTaskTool::class, UpdateTaskTool::class, ArchiveTaskTool::class]);
         OwnTasksTestServer::actingAs($this->viewer())->tools()
-            ->assertRegistered([ListTasksTool::class, CommentTaskTool::class, MoveTaskTool::class])
+            ->assertRegistered([ListTasksTool::class, CommentTaskTool::class])
             ->assertNotRegistered([CreateTaskTool::class, UpdateTaskTool::class, ArchiveTaskTool::class, GenerateTaskTool::class]);
     }
 
@@ -86,28 +85,28 @@ class McpOwnTasksTest extends TestCase
         OwnTasksTestServer::actingAs($editor)->tool(CardDetailsTool::class, ['item' => '555'])->assertHasErrors(['Task não encontrada no Metrics.']);
     }
 
-    public function test_reading_a_task_of_a_hidden_board_is_refused(): void
+    public function test_reading_a_task_without_the_view_permission_is_refused(): void
     {
         $task = Task::factory()->inBoard(TaskBoard::Funnel)->create();
-        $reader = User::factory()->withScreens(Screen::RawData)->withBoardPermissions(['tarefas' => ['view']])->create();
+        $reader = User::factory()->withScreens(Screen::RawData)->withTaskPermissions([])->create();
 
         OwnTasksTestServer::actingAs($reader)->tool(CardDetailsTool::class, ['task_id' => $task->id])
-            ->assertHasErrors(['Sua conta não tem permissão para ver tasks no quadro Funil de Demandas do Metrics.']);
+            ->assertHasErrors(['Sua conta não tem permissão para ver tasks do Metrics.']);
     }
 
-    public function test_list_tasks_filters_and_hides_boards_the_person_cannot_see(): void
+    public function test_list_tasks_filters_by_sprint_and_board(): void
     {
         $sprint = Sprint::factory()->create(['number' => 20]);
         $listed = Task::factory()->create(['name' => 'Relatório de jornada']);
         $listed->sprints()->attach($sprint);
         Task::factory()->create(['name' => 'Outra sprint']);
-        Task::factory()->inBoard(TaskBoard::Funnel)->create(['name' => 'Demanda escondida']);
-        $reader = User::factory()->withScreens(Screen::RawData)->withBoardPermissions(['tarefas' => ['view']])->create();
+        Task::factory()->inBoard(TaskBoard::Funnel)->create(['name' => 'Demanda do funil']);
+        $reader = User::factory()->withScreens(Screen::RawData)->withTaskPermissions(['view'])->create();
 
         OwnTasksTestServer::actingAs($reader)->tool(ListTasksTool::class, ['sprint' => 20])->assertOk()
-            ->assertSee(['"total":1', '"taskId":'.$listed->id, 'Relatório de jornada'])->assertDontSee(['Outra sprint', 'Demanda escondida']);
-        OwnTasksTestServer::actingAs($reader)->tool(ListTasksTool::class, ['board' => 'funil'])
-            ->assertHasErrors(['Sua conta não tem permissão para ver tasks no quadro Funil de Demandas do Metrics.']);
+            ->assertSee(['"total":1', '"taskId":'.$listed->id, 'Relatório de jornada'])->assertDontSee(['Outra sprint', 'Demanda do funil']);
+        OwnTasksTestServer::actingAs($reader)->tool(ListTasksTool::class, ['board' => 'funil'])->assertOk()
+            ->assertSee(['"total":1', 'Demanda do funil']);
     }
 
     public function test_task_options_bring_the_board_labels_people_and_open_sprints(): void
@@ -134,14 +133,11 @@ class McpOwnTasksTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_create_task_is_refused_on_a_board_without_create_permission_or_with_invalid_options(): void
+    public function test_create_task_is_refused_without_create_permission_or_with_invalid_options(): void
     {
-        $limited = User::factory()->withScreens(Screen::RawData)->withBoardPermissions(['funil' => ['create']])->create();
-
-        OwnTasksTestServer::actingAs($limited)->tool(CreateTaskTool::class, ['name' => 'Nova', 'board' => 'tarefas'])
-            ->assertHasErrors(['Sua conta não tem permissão para criar tasks no quadro Tarefas do Metrics.']);
+        OwnTasksTestServer::actingAs($this->viewer())->tool(CreateTaskTool::class, ['name' => 'Nova', 'board' => 'tarefas'])->assertHasErrors();
         OwnTasksTestServer::actingAs($this->editor())->tool(CreateTaskTool::class, ['name' => 'Nova', 'fields' => ['Status' => 'Pronto']])
-            ->assertHasErrors(['O status "Pronto" não existe no quadro Tarefas.']);
+            ->assertHasErrors(['O status "Pronto" não é uma opção válida.']);
         OwnTasksTestServer::actingAs($this->editor())->tool(CreateTaskTool::class, ['name' => 'Nova', 'fields' => ['Cor favorita' => 'azul']])
             ->assertHasErrors(['Campo não encontrado nas tasks do Metrics: Cor favorita.']);
         $this->assertSame(0, Task::query()->count());
@@ -169,8 +165,7 @@ class McpOwnTasksTest extends TestCase
         $task = Task::factory()->create();
 
         OwnTasksTestServer::actingAs($this->viewer())->tool(UpdateTaskTool::class, ['task_id' => $task->id, 'fields' => ['Status' => 'Em andamento']])->assertHasErrors();
-        OwnTasksTestServer::actingAs($this->limitedEditor())->tool(UpdateTaskTool::class, ['task_id' => $task->id, 'fields' => ['Status' => 'Em andamento']])
-            ->assertHasErrors(['Sua conta não tem permissão para editar tasks no quadro Tarefas do Metrics.']);
+        OwnTasksTestServer::actingAs($this->limitedEditor())->tool(UpdateTaskTool::class, ['task_id' => $task->id, 'fields' => ['Status' => 'Em andamento']])->assertHasErrors();
 
         $this->assertSame('Backlog', $task->fresh()->status);
         $this->assertSame(0, TaskEvent::query()->where('field', 'status')->count());
@@ -187,9 +182,7 @@ class McpOwnTasksTest extends TestCase
         $this->assertSame([$viewer->id, 'Validado em homologação.'], [$comment->user_id, $comment->body]);
         $this->assertSame($viewer->id, $task->events()->where('field', 'comment')->value('user_id'));
 
-        $funnel = Task::factory()->inBoard(TaskBoard::Funnel)->create();
-        OwnTasksTestServer::actingAs($viewer)->tool(CommentTaskTool::class, ['task_id' => $funnel->id, 'text' => 'Sem permissão'])
-            ->assertHasErrors(['Sua conta não tem permissão para comentar tasks no quadro Funil de Demandas do Metrics.']);
+        OwnTasksTestServer::actingAs($this->limitedEditor())->tool(CommentTaskTool::class, ['task_id' => $task->id, 'text' => 'Sem permissão'])->assertHasErrors();
         $this->assertSame(1, TaskComment::query()->count());
     }
 
@@ -198,8 +191,7 @@ class McpOwnTasksTest extends TestCase
         $editor = $this->editor();
         $task = Task::factory()->create();
 
-        OwnTasksTestServer::actingAs($this->limitedEditor())->tool(ArchiveTaskTool::class, ['task_id' => $task->id])
-            ->assertHasErrors(['Sua conta não tem permissão para arquivar tasks no quadro Tarefas do Metrics.']);
+        OwnTasksTestServer::actingAs($this->limitedEditor())->tool(ArchiveTaskTool::class, ['task_id' => $task->id])->assertHasErrors();
         $this->assertNull($task->fresh()->archived_at);
 
         OwnTasksTestServer::actingAs($editor)->tool(ArchiveTaskTool::class, ['task_id' => $task->id])->assertOk()->assertSee('"archived":true');
@@ -207,37 +199,18 @@ class McpOwnTasksTest extends TestCase
         $this->assertSame($editor->id, $task->events()->where('field', 'archived_at')->value('user_id'));
     }
 
-    public function test_move_task_needs_move_on_the_origin_and_create_on_the_target(): void
-    {
-        $task = Task::factory()->inBoard(TaskBoard::Funnel)->create(['status' => null]);
-        $viewer = $this->viewer();
-
-        OwnTasksTestServer::actingAs($viewer)->tool(MoveTaskTool::class, ['task_id' => $task->id, 'board' => 'backlog'])
-            ->assertHasErrors(['Sua conta não tem permissão para mover tasks no quadro Backlog do Metrics.']);
-        $this->assertSame(TaskBoard::Funnel, $task->fresh()->board);
-
-        $editor = $this->editor();
-        OwnTasksTestServer::actingAs($editor)->tool(MoveTaskTool::class, ['task_id' => $task->id, 'board' => 'tarefas', 'status' => 'Pronto'])
-            ->assertHasErrors(['O status "Pronto" não existe no quadro Tarefas.']);
-        OwnTasksTestServer::actingAs($editor)->tool(MoveTaskTool::class, ['task_id' => $task->id, 'board' => 'tarefas', 'status' => 'Backlog'])
-            ->assertOk()->assertSee(['"moved":true', '"board":"tarefas"']);
-        $event = $task->events()->where('field', 'board')->sole();
-        $this->assertSame(['funil', 'tarefas', $editor->id], [$event->from_value, $event->to_value, $event->user_id]);
-    }
-
-    public function test_generate_task_creates_the_linked_task_in_tarefas_only_from_demands(): void
+    public function test_generate_task_moves_the_demand_itself_to_tarefas_only_from_demands(): void
     {
         $editor = $this->editor();
         $demand = Task::factory()->inBoard(TaskBoard::Backlog)->create(['name' => 'Exportar jornada', 'client' => 'ACME']);
 
         OwnTasksTestServer::actingAs($editor)->tool(GenerateTaskTool::class, ['task_id' => $demand->id, 'status' => 'Backlog'])
-            ->assertOk()->assertSee(['"created":true', '"board":"tarefas"']);
-        $generated = Task::query()->where('demand_id', $demand->id)->sole();
-        $this->assertSame([TaskBoard::Tasks, 'Exportar jornada', 'ACME', $editor->id], [$generated->board, $generated->name, $generated->client, $generated->created_by]);
-        $this->assertSame($editor->id, $generated->events()->where('field', 'created')->value('user_id'));
+            ->assertOk()->assertSee(['"moved":true', '"board":"tarefas"']);
+        $this->assertSame([TaskBoard::Tasks, 'Exportar jornada', 'ACME'], [$demand->fresh()->board, $demand->fresh()->name, $demand->fresh()->client]);
+        $this->assertSame(1, Task::query()->count());
 
-        OwnTasksTestServer::actingAs($editor)->tool(GenerateTaskTool::class, ['task_id' => $generated->id])
-            ->assertHasErrors(['Só demandas do Funil ou do Backlog geram tasks em Tarefas.']);
+        OwnTasksTestServer::actingAs($editor)->tool(GenerateTaskTool::class, ['task_id' => $demand->id])
+            ->assertHasErrors(['Esta task já está em execução.']);
     }
 
     public function test_task_checklist_adds_and_checks_items_with_the_actor_and_needs_edit_to_change(): void
@@ -255,7 +228,7 @@ class McpOwnTasksTest extends TestCase
 
         OwnTasksTestServer::actingAs($this->viewer())->tool(TaskChecklistTool::class, ['task_id' => $task->id])->assertOk()->assertSee('Revisar PR');
         OwnTasksTestServer::actingAs($this->viewer())->tool(TaskChecklistTool::class, ['task_id' => $task->id, 'action' => 'remove', 'item_id' => $item->id])
-            ->assertHasErrors(['Sua conta não tem permissão para editar tasks no quadro Tarefas do Metrics.']);
+            ->assertHasErrors(['Sua conta não tem permissão para editar tasks do Metrics.']);
         $this->assertSame(1, $task->checklistItems()->count());
     }
 
@@ -335,16 +308,16 @@ class McpOwnTasksTest extends TestCase
         return User::factory()->withScreens(Screen::RawData)->canUpdateItems()->create(['name' => 'Carla Editora']);
     }
 
-    /** Vê os quadros e comenta só em Tarefas; move no Funil, mas não cria em nenhum quadro. */
+    /** Vê, comenta e reordena as tasks, mas não cria nem edita. */
     private function viewer(): User
     {
-        return User::factory()->withScreens(Screen::RawData)->withBoardPermissions(['funil' => ['view', 'move'], 'backlog' => ['view'], 'tarefas' => ['view', 'comment']])->create();
+        return User::factory()->withScreens(Screen::RawData)->withTaskPermissions(['view', 'move', 'comment'])->create();
     }
 
-    /** Edita e arquiva só no Funil; em Tarefas cria e move, mas não edita nem arquiva. */
+    /** Cria e reordena as tasks, mas não edita, não arquiva e não comenta. */
     private function limitedEditor(): User
     {
-        return User::factory()->withScreens(Screen::RawData)->withBoardPermissions(['funil' => ['edit', 'archive'], 'tarefas' => ['view', 'create', 'move']])->create();
+        return User::factory()->withScreens(Screen::RawData)->withTaskPermissions(['view', 'create', 'move'])->create();
     }
 }
 
@@ -352,7 +325,7 @@ class OwnTasksTestServer extends Server
 {
     protected array $tools = [
         TaskOptionsTool::class, CreateTaskTool::class, UpdateTaskTool::class, CommentTaskTool::class, ArchiveTaskTool::class,
-        ListTasksTool::class, MoveTaskTool::class, GenerateTaskTool::class, TaskChecklistTool::class,
+        ListTasksTool::class, GenerateTaskTool::class, TaskChecklistTool::class,
         CardDetailsTool::class, MondayCardTool::class, PublishScopeTool::class, OpenImpedimentTool::class, ResolveImpedimentTool::class,
     ];
 }

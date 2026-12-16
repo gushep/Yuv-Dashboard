@@ -25,7 +25,7 @@
     <div id="pp-controls" class="pp-controls"></div>
     <section id="pp-load" class="pp-load" hidden></section>
     <section id="pp-hand-section" class="pp-hand-section" hidden>
-      <div class="pp-hand-head"><h2>Sua mão · Backlog do quadro Tarefas</h2><input type="search" id="pp-hand-search" placeholder="Buscar carta..." aria-label="Buscar carta da mão"></div>
+      <div class="pp-hand-head"><h2>Sua mão · Backlog</h2><input type="search" id="pp-hand-search" placeholder="Buscar carta..." aria-label="Buscar carta da mão"></div>
       <div id="pp-hand" class="pp-hand"></div>
     </section>
     <section id="pp-estimated" class="pp-estimated" hidden></section>

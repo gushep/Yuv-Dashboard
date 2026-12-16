@@ -86,14 +86,14 @@ class UserFactory extends Factory
     }
 
     /**
-     * Permissões próprias nos quadros de tasks, no lugar do padrão do perfil.
+     * Permissões próprias nas tasks (conjunto único, sem quadro), no lugar do padrão do perfil.
      *
-     * @param  array<string, list<string>>  $permissions  ações por quadro, ex.: ['funil' => ['view', 'create']]
+     * @param  list<string>  $actions  ex.: ['view', 'create']
      */
-    public function withBoardPermissions(array $permissions): static
+    public function withTaskPermissions(array $actions): static
     {
         return $this->state(fn (array $attributes) => [
-            'board_permissions' => $permissions,
+            'task_permissions' => $actions,
         ]);
     }
 
@@ -104,6 +104,16 @@ class UserFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'can_use_mcp' => true,
+        ]);
+    }
+
+    /**
+     * Gerenciar visões padrão: cria, altera, reordena e exclui as visões da equipe na tela Tarefas.
+     */
+    public function managesDefaultViews(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'can_manage_default_views' => true,
         ]);
     }
 

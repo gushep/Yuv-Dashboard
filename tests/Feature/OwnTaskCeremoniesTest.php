@@ -101,7 +101,7 @@ class OwnTaskCeremoniesTest extends TestCase
         Http::preventStrayRequests();
         $this->travelTo(now()->setDate(2026, 12, 2)->setTime(15, 0));
         Sprint::factory()->create(['number' => 16, 'starts_on' => '2026-11-16', 'ends_on' => '2026-11-30', 'completed_at' => now()->subDay()]);
-        $user = User::factory()->scrumMaster()->withBoardPermissions(['funil' => ['create']])->create();
+        $user = User::factory()->scrumMaster()->withTaskPermissions(['view', 'create'])->create();
         $this->actingAs($user)->postJson('/api/review/reviews', ['sprint' => 16])->assertOk();
         $review = SprintReview::query()->sole();
         $this->postJson("/api/review/reviews/{$review->id}/feedbacks", ['type' => 'improvement', 'text' => 'Filtrar as entregas por filial.'])->assertOk();
@@ -126,7 +126,7 @@ class OwnTaskCeremoniesTest extends TestCase
         Http::preventStrayRequests();
         $this->travelTo(now()->setDate(2026, 12, 2)->setTime(15, 0));
         Sprint::factory()->create(['number' => 16, 'starts_on' => '2026-11-16', 'ends_on' => '2026-11-30', 'completed_at' => now()->subDay()]);
-        $user = User::factory()->scrumMaster()->canUpdateItems()->withBoardPermissions(['funil' => ['view']])->create();
+        $user = User::factory()->scrumMaster()->canUpdateItems()->withTaskPermissions(['view'])->create();
         $this->actingAs($user)->postJson('/api/review/reviews', ['sprint' => 16])->assertOk();
         $review = SprintReview::query()->sole();
         $this->postJson("/api/review/reviews/{$review->id}/feedbacks", ['type' => 'idea', 'text' => 'Melhorar a busca.'])->assertOk();
@@ -147,11 +147,11 @@ class OwnTaskCeremoniesTest extends TestCase
         $sprint = Sprint::factory()->create(['number' => 17, 'starts_on' => '2026-12-01', 'ends_on' => '2026-12-14']);
         $task = Task::factory()->create();
         $task->syncSprints([$sprint->id]);
-        $user = User::factory()->withBoardPermissions(['tarefas' => ['comment']])->create();
+        $user = User::factory()->withTaskPermissions(['view', 'comment'])->create();
         $this->actingAs($user)->postJson('/api/daily/actions', ['sprint' => 17, 'description' => 'Acesso.', 'task_id' => $task->id])->assertOk();
         $action = DailyAction::query()->sole();
         $this->assertSame(1, $task->comments()->count());
-        $user->update(['board_permissions' => ['tarefas' => ['view']]]);
+        $user->update(['task_permissions' => ['view']]);
 
         $this->postJson("/api/daily/actions/{$action->id}/complete", ['resolution' => 'Resolvido.', 'publish' => true])->assertForbidden();
 
@@ -188,7 +188,7 @@ class OwnTaskCeremoniesTest extends TestCase
         Http::preventStrayRequests();
         $this->travelTo(now()->setDate(2026, 12, 2)->setTime(15, 0));
         Sprint::factory()->create(['number' => 17, 'starts_on' => '2026-12-01', 'ends_on' => '2026-12-14']);
-        $user = User::factory()->scrumMaster()->withBoardPermissions(['tarefas' => ['view']])->create();
+        $user = User::factory()->scrumMaster()->withTaskPermissions(['view'])->create();
         $task = Task::factory()->create(['estimate_hours' => 4]);
         $this->actingAs($user)->postJson('/api/planning/sessions', ['sprint' => 17])->assertOk();
         $session = PlanningSession::query()->sole();

@@ -52,7 +52,7 @@ class ListTasksTool extends OwnTaskTool
         if (isset($filters['board'])) {
             OwnTasks::authorize($user, 'viewAny', [Task::class, TaskBoard::from($filters['board'])]);
         }
-        $visible = array_map(fn (TaskBoard $board): string => $board->value, array_filter(TaskBoard::cases(), fn (TaskBoard $board): bool => $user->can('task-action', [$board, TaskAction::View])));
+        $visible = $user->can('task-action', TaskAction::View) ? TaskBoard::values() : [];
         $sprintId = isset($filters['sprint']) ? (Sprint::query()->where('number', $filters['sprint'])->value('id') ?? 0) : null;
 
         $query = Task::query()

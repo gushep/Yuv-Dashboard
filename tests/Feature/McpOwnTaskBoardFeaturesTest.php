@@ -6,13 +6,11 @@ use App\Mcp\Tools\BoardAutomationsTool;
 use App\Mcp\Tools\CardDetailsTool;
 use App\Mcp\Tools\CreateTaskTool;
 use App\Mcp\Tools\MondayCardTool;
-use App\Mcp\Tools\MoveTaskTool;
 use App\Mcp\Tools\TaskOptionsTool;
 use App\Mcp\Tools\TaskTimeTool;
 use App\Mcp\Tools\UpdateTaskTool;
 use App\Models\BoardAutomation;
 use App\Models\BoardColumn;
-use App\Models\BoardFieldMapping;
 use App\Models\Task;
 use App\Models\TaskAutomationRun;
 use App\Models\TaskFieldOption;
@@ -29,7 +27,7 @@ use Tests\TestCase;
 
 /**
  * Recursos da Fase 7 nas ferramentas do MCP com as tasks próprias (METRICS_TASKS_SOURCE=metrics): colunas
- * personalizadas, rastreamento de tempo, mover com mapeamento e automações, com a permissão do quadro pela TaskPolicy.
+ * personalizadas, rastreamento de tempo e automações, com a permissão do quadro pela TaskPolicy.
  */
 class McpOwnTaskBoardFeaturesTest extends TestCase
 {
@@ -73,7 +71,7 @@ class McpOwnTaskBoardFeaturesTest extends TestCase
         OwnTaskBoardTestServer::actingAs($editor)->tool(UpdateTaskTool::class, ['task_id' => $task->id, 'fields' => ['custom:ambiente' => 'Staging']])
             ->assertHasErrors(['Ambiente: a opção "Staging" não existe nesta coluna.']);
         OwnTaskBoardTestServer::actingAs($editor)->tool(UpdateTaskTool::class, ['task_id' => $task->id, 'fields' => ['custom:inexistente' => 'x']])
-            ->assertHasErrors(['A coluna "inexistente" não existe no quadro Tarefas.']);
+            ->assertHasErrors(['A coluna "inexistente" não existe.']);
         $this->assertSame(['ambiente' => 'Homologação'], app(BoardColumns::class)->valuesOf($task->fresh()));
     }
 
@@ -114,66 +112,27 @@ class McpOwnTaskBoardFeaturesTest extends TestCase
     public function test_task_time_reads_with_view_and_needs_edit_to_record(): void
     {
         $task = Task::factory()->create();
-        $viewer = User::factory()->withScreens(Screen::RawData)->withBoardPermissions(['tarefas' => ['view']])->create();
+        $viewer = User::factory()->withScreens(Screen::RawData)->withTaskPermissions(['view'])->create();
 
         OwnTaskBoardTestServer::actingAs($viewer)->tool(TaskTimeTool::class, ['task_id' => $task->id])->assertOk()->assertSee('"totalSeconds":0');
         OwnTaskBoardTestServer::actingAs($viewer)->tool(TaskTimeTool::class, ['task_id' => $task->id, 'action' => 'add', 'minutes' => 30, 'date' => '2026-11-12'])
-            ->assertHasErrors(['Sua conta não tem permissão para editar tasks no quadro Tarefas do Metrics.']);
+            ->assertHasErrors(['Sua conta não tem permissão para editar tasks do Metrics.']);
         $this->assertSame(0, $task->timeEntries()->count());
     }
 
-    public function test_move_task_previews_and_moves_with_the_saved_mapping_reporting_what_had_no_match(): void
-    {
-        $editor = $this->editor();
-        TaskFieldOption::create(['field' => 'status', 'board' => TaskBoard::Backlog->value, 'label' => 'A fazer', 'position' => 0]);
-        TaskFieldOption::create(['field' => 'type', 'board' => TaskBoard::Backlog->value, 'label' => 'Bug', 'position' => 0]);
-        TaskFieldOption::create(['field' => 'type', 'board' => TaskBoard::Tasks->value, 'label' => 'Bug de produção', 'position' => 0]);
-        BoardFieldMapping::create(['from_board' => 'backlog', 'to_board' => 'tarefas', 'field' => 'status', 'from_value' => 'A fazer', 'to_value' => 'Em andamento']);
-        $task = Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'A fazer', 'type' => 'Bug']);
-
-        OwnTaskBoardTestServer::actingAs($editor)->tool(MoveTaskTool::class, ['task_id' => $task->id, 'board' => 'tarefas', 'preview' => true])->assertOk()
-            ->assertSee(['"preview":true', '"de":"A fazer","para":"Em andamento","como":"saved"', '"valor":"Bug","sugestao":"Bug de produção","resultado":"limpo"']);
-        $this->assertSame(TaskBoard::Backlog, $task->fresh()->board);
-
-        OwnTaskBoardTestServer::actingAs($editor)->tool(MoveTaskTool::class, ['task_id' => $task->id, 'board' => 'tarefas', 'mapping' => ['type' => ['Bug' => 'Bug de produção']]])
-            ->assertOk()->assertSee(['"moved":true', '"de":"Bug","para":"Bug de produção"', '"semCorrespondencia":[]']);
-        $task->refresh();
-        $this->assertSame([TaskBoard::Tasks, 'Em andamento', 'Bug de produção'], [$task->board, $task->status, $task->type]);
-        $this->assertSame($editor->id, $task->events()->where('field', 'board')->value('user_id'));
-    }
-
-    public function test_move_task_keeps_or_clears_values_without_match_and_rejects_invalid_mapping(): void
-    {
-        $editor = $this->editor();
-        TaskFieldOption::create(['field' => 'type', 'board' => TaskBoard::Tasks->value, 'label' => 'Melhoria', 'position' => 0]);
-        $kept = Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'Backlog', 'type' => 'Pesquisa']);
-        $cleared = Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'Backlog', 'type' => 'Pesquisa']);
-
-        OwnTaskBoardTestServer::actingAs($editor)->tool(MoveTaskTool::class, ['task_id' => $kept->id, 'board' => 'tarefas', 'mapping' => ['type' => ['Pesquisa' => 'Inexistente']]])
-            ->assertHasErrors(['Tipo "Inexistente" não existe no quadro Tarefas.']);
-        OwnTaskBoardTestServer::actingAs($editor)->tool(MoveTaskTool::class, ['task_id' => $kept->id, 'board' => 'tarefas', 'mapping' => ['client' => ['A' => 'B']]])
-            ->assertHasErrors();
-        $this->assertSame(TaskBoard::Backlog, $kept->fresh()->board);
-
-        OwnTaskBoardTestServer::actingAs($editor)->tool(MoveTaskTool::class, ['task_id' => $kept->id, 'board' => 'tarefas', 'keep_unmapped' => true])
-            ->assertOk()->assertSee('"resultado":"mantido"');
-        OwnTaskBoardTestServer::actingAs($editor)->tool(MoveTaskTool::class, ['task_id' => $cleared->id, 'board' => 'tarefas'])
-            ->assertOk()->assertSee('"resultado":"limpo"');
-        $this->assertSame(['Pesquisa', null], [$kept->fresh()->type, $cleared->fresh()->type]);
-    }
-
-    public function test_board_automations_lists_the_automations_and_recent_runs_of_a_visible_board(): void
+    public function test_board_automations_lists_every_rule_with_recent_runs_and_the_creation_stage(): void
     {
         $task = Task::factory()->create(['name' => 'Exportar']);
         $automation = BoardAutomation::factory()->create(['name' => 'Prioriza QA', 'runs_count' => 2]);
         $automation->runs()->create(['task_id' => $task->id, 'status' => TaskAutomationRun::ERROR, 'message' => 'Opção inexistente', 'ran_at' => now()]);
-        BoardAutomation::factory()->inBoard(TaskBoard::Funnel)->create(['name' => 'Do funil']);
-        $reader = User::factory()->withScreens(Screen::RawData)->withBoardPermissions(['tarefas' => ['view']])->create();
+        $demand = BoardAutomation::factory()->inBoard(TaskBoard::Funnel)->create(['name' => 'Demanda nova chega', 'trigger' => ['type' => 'task_created']]);
+        $reader = User::factory()->withScreens(Screen::RawData)->withTaskPermissions(['view'])->create();
 
         OwnTaskBoardTestServer::actingAs($reader)->tool(BoardAutomationsTool::class)->assertOk()
-            ->assertSee(['"total":'.BoardAutomation::query()->where('board', 'tarefas')->count(), 'Prioriza QA', '"status_changed"', '"status":"erro"', 'Opção inexistente', '"taskId":'.$task->id])->assertDontSee('Do funil');
-        OwnTaskBoardTestServer::actingAs($reader)->tool(BoardAutomationsTool::class, ['board' => 'funil'])
-            ->assertHasErrors(['Sua conta não tem permissão para ver tasks no quadro Funil de Demandas do Metrics.']);
+            ->assertSee(['"total":'.BoardAutomation::query()->count(), 'Prioriza QA', '"status_changed"', '"status":"erro"', 'Opção inexistente', '"taskId":'.$task->id, 'Demanda nova chega'])
+            ->assertDontSee('"quadro"');
+        OwnTaskBoardTestServer::actingAs($reader)->tool(BoardAutomationsTool::class, ['automation_id' => $demand->id])->assertOk()
+            ->assertSee(['"total":1', '"type":"task_created","stage":"funil"']);
     }
 
     public function test_with_the_monday_source_the_new_tools_stay_hidden(): void
@@ -183,9 +142,9 @@ class McpOwnTaskBoardFeaturesTest extends TestCase
         OwnTaskBoardTestServer::actingAs($this->editor())->tools()->assertNotRegistered([TaskTimeTool::class, BoardAutomationsTool::class]);
     }
 
-    private function customColumn(TaskBoard $board = TaskBoard::Tasks): BoardColumn
+    private function customColumn(): BoardColumn
     {
-        return app(BoardColumns::class)->create($board, ['label' => 'Ambiente', 'type' => 'status', 'options' => [['label' => 'Homologação'], ['label' => 'Produção']]]);
+        return app(BoardColumns::class)->create(['label' => 'Ambiente', 'type' => 'status', 'options' => [['label' => 'Homologação'], ['label' => 'Produção']]]);
     }
 
     private function editor(): User
@@ -198,6 +157,6 @@ class OwnTaskBoardTestServer extends Server
 {
     protected array $tools = [
         TaskOptionsTool::class, CreateTaskTool::class, UpdateTaskTool::class, CardDetailsTool::class, MondayCardTool::class,
-        TaskTimeTool::class, MoveTaskTool::class, BoardAutomationsTool::class,
+        TaskTimeTool::class, BoardAutomationsTool::class,
     ];
 }

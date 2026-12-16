@@ -32,21 +32,20 @@ class TaskModalApiTest extends TestCase
                 'edit' => true, 'move' => true, 'archive' => true, 'delete' => true, 'comment' => true,
                 'duplicate' => true, 'generate' => true, 'approve' => true, 'reject' => true, 'plan' => false,
             ])
-            ->assertJsonPath('task.moveTargets.*.value', ['backlog', 'tarefas']);
+            ->assertJsonMissingPath('task.moveTargets');
         $this->getJson('/api/tasks?board=funil')->assertOk()->assertJsonPath('tasks.0.can.edit', true);
     }
 
-    public function test_task_json_follows_the_board_permissions_of_the_viewer(): void
+    public function test_task_json_follows_the_task_permissions_of_the_viewer(): void
     {
-        $this->actingAs(User::factory()->withScreens(Screen::RawData)->withBoardPermissions(['tarefas' => ['view', 'comment']])->create());
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)->withTaskPermissions(['view', 'comment'])->create());
         $task = Task::factory()->create(['board' => TaskBoard::Tasks]);
 
         $this->getJson("/api/tasks/{$task->id}")->assertOk()
             ->assertJsonPath('task.can', [
                 'edit' => false, 'move' => false, 'archive' => false, 'delete' => false, 'comment' => true,
                 'duplicate' => false, 'generate' => false, 'approve' => false, 'reject' => false, 'plan' => false,
-            ])
-            ->assertJsonPath('task.moveTargets', []);
+            ]);
     }
 
     public function test_full_history_is_paginated_from_the_newest(): void
@@ -76,7 +75,7 @@ class TaskModalApiTest extends TestCase
         $item = Task::factory()->inBoard(TaskBoard::Backlog)->create();
         $item->syncAssignees([$user->id], $user);
         $item->update(['epic_id' => $epic->id]);
-        $this->postJson("/api/tasks/{$item->id}/plan", ['sprint_id' => $sprint->id])->assertCreated();
+        $this->postJson("/api/tasks/{$item->id}/plan", ['sprint_id' => $sprint->id])->assertOk();
         $item->syncAssignees([], $user);
         $copyId = $this->postJson("/api/tasks/{$item->id}/duplicate")->assertCreated()->json('task.id');
 
@@ -90,14 +89,14 @@ class TaskModalApiTest extends TestCase
     public function test_history_requires_seeing_the_task(): void
     {
         $task = Task::factory()->create(['board' => TaskBoard::Funnel]);
-        $this->actingAs(User::factory()->withScreens(Screen::RawData)->withBoardPermissions(['tarefas' => ['view']])->create());
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)->withTaskPermissions([])->create());
 
         $this->getJson("/api/tasks/{$task->id}/events")->assertForbidden();
     }
 
     public function test_field_options_open_for_the_tasks_screen_without_the_boards_screen(): void
     {
-        TaskFieldOption::factory()->create(['field' => 'status', 'board' => 'tarefas', 'label' => 'Em andamento', 'color' => '#2563eb']);
+        TaskFieldOption::factory()->create(['field' => 'status', 'board' => null, 'label' => 'Em andamento', 'color' => '#2563eb']);
         $this->actingAs(User::factory()->withScreens(Screen::RawData)->create());
 
         $this->getJson('/api/task-field-options?board=tarefas')->assertOk()

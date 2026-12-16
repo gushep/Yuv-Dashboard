@@ -48,7 +48,7 @@ class OwnTasksWithoutMondayTest extends TestCase
     public function test_monday_card_id_of_a_task_the_user_cannot_see_is_forbidden(): void
     {
         Task::factory()->inBoard(TaskBoard::Funnel)->create(['monday_item_id' => '555']);
-        $this->actingAs(User::factory()->withScreens(Screen::RawData)->withBoardPermissions(['tarefas' => ['view']])->create());
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)->withTaskPermissions([])->create());
 
         $this->getJson('/api/items/555')->assertForbidden();
     }
@@ -69,7 +69,7 @@ class OwnTasksWithoutMondayTest extends TestCase
     public function test_status_change_without_edit_permission_on_the_board_is_refused(): void
     {
         $task = Task::factory()->inBoard(TaskBoard::Tasks)->create(['status' => 'Backlog']);
-        $reader = User::factory()->withScreens(Screen::RawData)->canUpdateItems()->withBoardPermissions(['tarefas' => ['view']])->create();
+        $reader = User::factory()->withScreens(Screen::RawData)->canUpdateItems()->withTaskPermissions(['view'])->create();
 
         $this->actingAs($reader)->postJson("/api/items/{$task->id}/status", ['status' => 'Em progresso'])
             ->assertUnprocessable()->assertJsonValidationErrors(['item' => 'Sem permissão para editar esta task.']);

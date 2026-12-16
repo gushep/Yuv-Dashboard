@@ -1,5 +1,5 @@
 /* Planning poker como mesa de jogo. Entrada: últimas sprints com horas planejadas e executadas e o botão Planejar nova sprint
- * (Maestro Scrum). Mesa: o Maestro joga no centro uma carta da mão (Backlog do quadro Tarefas), o time lê o escopo, cada
+ * (Maestro Scrum). Mesa: o Maestro joga no centro uma carta da mão (tasks do Backlog), o time lê o escopo, cada
  * pessoa joga a carta com as horas virada para baixo, o Maestro revela e escolhe entre a estimativa da IA e a média do time.
  * As regras ficam no servidor (PlanningService); a tela consulta a mesa a cada poucos segundos enquanto está aberta. */
 window.Planning = (() => {
@@ -377,7 +377,7 @@ window.Planning = (() => {
     // Com uma carta na mesa, a mão continua liberada: jogar outra interrompe a estimativa atual (com confirmação).
     const title = data.round ? `Interromper a estimativa de "${data.round.item.name}" e jogar esta carta` : 'Jogar esta carta na mesa';
     el('pp-hand').innerHTML = !hand.available
-      ? (sourceName() === 'Metrics' ? '<p class="pp-muted">Não há cartas no Backlog: prepare as tasks no quadro Backlog.</p>' : '<p class="pp-muted">As cartas do Backlog aparecem depois da próxima atualização dos dados do Monday (a cada 15 minutos).</p>')
+      ? (sourceName() === 'Metrics' ? '<p class="pp-muted">Não há cartas no Backlog: prepare as tasks do backlog na tela Tarefas.</p>' : '<p class="pp-muted">As cartas do Backlog aparecem depois da próxima atualização dos dados do Monday (a cada 15 minutos).</p>')
       : cards.length ? cards.map(card => `<button type="button" class="pp-hand-card" data-play="${escape(card.Id)}" data-name="${escape(card.Nome)}" ${state.busy ? 'disabled' : ''} title="${escape(title)}">
           <span class="pp-hand-top"><span>${escape(card.Tipo || 'Card')}</span><span class="pp-prio">${escape(card.Prioridade || '')}</span></span>
           <strong>${escape(card.Nome)}</strong>

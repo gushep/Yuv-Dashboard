@@ -63,9 +63,9 @@ class KanbanScreenTest extends TestCase
 
     public function test_options_bring_the_board_statuses_as_columns_and_the_people_and_epics_for_filters(): void
     {
-        TaskFieldOption::factory()->create(['board' => 'funil', 'label' => 'Aguardando revisão', 'color' => '#fdab3d', 'position' => 1]);
-        TaskFieldOption::factory()->create(['board' => 'funil', 'label' => 'Nova demanda', 'position' => 0]);
-        TaskFieldOption::factory()->create(['label' => 'Em progresso']);
+        TaskFieldOption::factory()->create(['label' => 'Aguardando revisão', 'color' => '#fdab3d', 'position' => 1]);
+        TaskFieldOption::factory()->create(['label' => 'Nova demanda', 'position' => 0]);
+        TaskFieldOption::factory()->create(['board' => 'tarefas', 'label' => 'Antiga de Tarefas']);
         TaskFieldOption::factory()->create(['field' => 'priority', 'label' => 'Alta']);
         $epic = Epic::factory()->create(['name' => 'Portal do cliente']);
         Epic::factory()->create(['name' => 'Épico arquivado', 'archived_at' => now()]);
@@ -80,18 +80,20 @@ class KanbanScreenTest extends TestCase
             ->assertJsonPath('epics', [['id' => $epic->id, 'name' => 'Portal do cliente']]);
     }
 
-    public function test_options_tell_what_the_user_can_do_on_each_visible_board(): void
+    public function test_options_send_the_same_single_set_of_permissions_for_every_board(): void
     {
-        $user = User::factory()->withBoardPermissions(['backlog' => ['view', 'move'], 'tarefas' => ['view', 'create', 'edit']])->create();
+        $user = User::factory()->withTaskPermissions(['view', 'move'])->create();
 
         $response = $this->actingAs($user)->getJson('/api/task-field-options?board=backlog')->assertOk()
             ->assertJsonPath('can.view', true)->assertJsonPath('can.move', true)
             ->assertJsonPath('can.edit', false)->assertJsonPath('can.create', false)
             ->assertJsonPath('canManageSprints', false);
 
-        $this->assertSame(['backlog', 'tarefas'], array_column($response->json('boards'), 'value'));
-        $this->assertTrue($response->json('boards.1.can.create'));
-        $this->getJson('/api/task-field-options?board=funil')->assertForbidden();
+        $this->assertSame(['funil', 'backlog', 'tarefas'], array_column($response->json('boards'), 'value'));
+        foreach ($response->json('boards') as $board) {
+            $this->assertSame($response->json('can'), $board['can'], $board['value']);
+        }
+        $this->actingAs(User::factory()->withTaskPermissions([])->create())->getJson('/api/task-field-options?board=funil')->assertForbidden();
     }
 
     public function test_user_who_updates_cards_manages_sprints_and_does_everything_on_the_board(): void

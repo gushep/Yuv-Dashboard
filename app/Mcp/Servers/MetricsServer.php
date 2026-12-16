@@ -29,7 +29,6 @@ use App\Mcp\Tools\GenerateTaskTool;
 use App\Mcp\Tools\HourConsumptionTool;
 use App\Mcp\Tools\ListTasksTool;
 use App\Mcp\Tools\MondayCardTool;
-use App\Mcp\Tools\MoveTaskTool;
 use App\Mcp\Tools\OkrsTool;
 use App\Mcp\Tools\OpenImpedimentTool;
 use App\Mcp\Tools\PlanningTool;
@@ -61,7 +60,7 @@ use Laravel\Mcp\Server\Attributes\Version;
  */
 #[Name('Yuv Sprint Metrics')]
 #[Version('1.2.0')]
-#[Instructions('Dados de gestão ágil do time de desenvolvimento da YUV (sprints, cerimônias, capacity e indicadores), vindos do Monday e das cerimônias registradas no Yuv Sprint Metrics. Responda em português do Brasil. Use os números exatamente como as ferramentas retornam e cite a sprint e o período a que se referem. Comece pela ferramenta current-account para saber quais telas a pessoa pode consultar. As ferramentas que alteram dados (create-ticket, create-task, update-task, comment-task, archive-task, move-task, generate-task, task-checklist, task-time, publish-scope e os impedimentos) gravam direto no Monday (ou nas tasks próprias do Metrics, quando ligadas) ou na Daily: mostre antes exatamente o que será feito e só chame depois que a pessoa confirmar.')]
+#[Instructions('Dados de gestão ágil do time de desenvolvimento da YUV (sprints, cerimônias, capacity e indicadores), vindos do Monday e das cerimônias registradas no Yuv Sprint Metrics. Responda em português do Brasil. Use os números exatamente como as ferramentas retornam e cite a sprint e o período a que se referem. Comece pela ferramenta current-account para saber quais telas a pessoa pode consultar. As ferramentas que alteram dados (create-ticket, create-task, update-task, comment-task, archive-task, generate-task, task-checklist, task-time, publish-scope e os impedimentos) gravam direto no Monday (ou nas tasks próprias do Metrics, quando ligadas) ou na Daily: mostre antes exatamente o que será feito e só chame depois que a pessoa confirmar.')]
 class MetricsServer extends Server
 {
     public int $defaultPaginationLength = 50;
@@ -78,7 +77,7 @@ class MetricsServer extends Server
         BoardsTool::class, BoardItemsTool::class, BoardSummaryTool::class, ClientReportTool::class,
         TicketOptionsTool::class, CreateTicketTool::class,
         TaskOptionsTool::class, CreateTaskTool::class, UpdateTaskTool::class, CommentTaskTool::class, ArchiveTaskTool::class,
-        ListTasksTool::class, MoveTaskTool::class, GenerateTaskTool::class, TaskChecklistTool::class, TaskTimeTool::class, BoardAutomationsTool::class,
+        ListTasksTool::class, GenerateTaskTool::class, TaskChecklistTool::class, TaskTimeTool::class, BoardAutomationsTool::class,
         OpenImpedimentTool::class, ResolveImpedimentTool::class, ReopenImpedimentTool::class,
     ];
 

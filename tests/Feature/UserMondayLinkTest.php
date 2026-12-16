@@ -79,11 +79,11 @@ class UserMondayLinkTest extends TestCase
         config(['metrics.tasks_source' => 'metrics']);
         $admin = User::factory()->withScreens(Screen::Users)->create();
 
-        $this->actingAs($admin)->postJson('/api/users', ['name' => 'Pessoa local', 'email' => 'local@example.test', 'password' => 'senha-segura-123', 'screens' => ['raw'], 'board_permissions' => ['tarefas' => ['view', 'comment']]])
-            ->assertCreated()->assertJsonPath('user.boardPermissions.tarefas', ['view', 'comment']);
+        $this->actingAs($admin)->postJson('/api/users', ['name' => 'Pessoa local', 'email' => 'local@example.test', 'password' => 'senha-segura-123', 'screens' => ['raw'], 'task_permissions' => ['view', 'comment']])
+            ->assertCreated()->assertJsonPath('user.taskPermissions', ['view', 'comment']);
 
         $user = User::query()->where('email', 'local@example.test')->sole();
         $this->assertNull($user->monday_user_id);
-        $this->assertSame([], $user->boardPermissionMap()['funil']);
+        $this->assertSame(['view', 'comment'], $user->taskPermissionList());
     }
 }

@@ -1,7 +1,7 @@
 /*
  * Sprint Review. Tela inicial: resultado das reviews (aceite das entregas, feedbacks, objetivo), a review em andamento e
  * as últimas sprints. Sala: o Maestro Scrum conduz seis etapas com cronômetro; na demonstração escolhe a entrega da vez
- * (todos veem a mesma) e marca o aceite; qualquer participante registra feedback, que vira demanda no Funil de Demandas
+ * (todos veem a mesma) e marca o aceite; qualquer participante registra feedback, que vira demanda nova
  * só quando alguém pede. Olhinho: a review encerrada só para leitura (ou as entregas, quando foi feita fora do app).
  * Regras no servidor (SprintReviewService); a sala é consultada a cada poucos segundos.
  */
@@ -111,7 +111,7 @@ window.Review = (() => {
       card('blue', 'Reviews', k.reviews, 'encerradas no app'),
       card('green', 'Aceite das entregas', k.rate === null ? '—' : `${k.rate}%`, `${k.accepted} de ${k.presented} apresentadas aceitas`, k.rate ?? 0),
       card('', 'Com ajustes', k.adjust, `${k.rejected} não aceita(s)`),
-      card('violet', 'Feedbacks', k.feedbacks, `${k.demands} virou(aram) demanda no Funil`),
+      card('violet', 'Feedbacks', k.feedbacks, `${k.demands} virou(aram) demanda`),
       card('', 'Objetivo da sprint', k.goalDecided ? `${k.goalHit} de ${k.goalDecided}` : '—', 'sprints com o objetivo atingido'),
     ].join('');
     el('rv-history').innerHTML = data.sprints.length ? data.sprints.map(sprint => historyRow(sprint, data)).join('') : '<p class="pp-muted">Nenhuma sprint iniciada no cronograma.</p>';
@@ -135,7 +135,7 @@ window.Review = (() => {
       `<span class="rt-chip green">${v.accepted} aceita(s)</span>`, v.adjust ? `<span class="rt-chip yellow">${v.adjust} com ajustes</span>` : '', v.rejected ? `<span class="rt-chip red">${v.rejected} não aceita(s)</span>` : '',
     ].join('') : sprint.current ? '<span class="rt-chip blue">Sprint em andamento</span>' : '<span class="rt-chip">Review ainda não feita</span>';
     const progress = review?.status === 'open' ? `<span class="rt-chip blue">● Em andamento</span><small> · etapa ${review.step + 1} de 6 (${escape(review.stepName)})</small>`
-      : review ? `<small><b>${review.feedbacks} feedback(s)</b>${review.demands ? ` · ${review.demands} virou(aram) demanda no Funil` : ''}</small>` : '<small>—</small>';
+      : review ? `<small><b>${review.feedbacks} feedback(s)</b>${review.demands ? ` · ${review.demands} virou(aram) demanda` : ''}</small>` : '<small>—</small>';
     return `<article class="rt-row ${review ? '' : 'none'}">
       <div><h3>${escape(sprint.name)}</h3><div class="rt-when">${day(sprint.start)} – ${day(sprint.end)}${review ? ` · review ${day(review.date)}` : ''}</div>
         ${review && window.Ceremony ? `<div class="rt-attendance">${Ceremony.attendanceHtml(review.attendees || [], review.durationSeconds, {live: review.status === 'open'})}</div>` : ''}</div>
@@ -279,15 +279,15 @@ window.Review = (() => {
     const rows = review.feedbacks.map(feedback => {
       const demand = feedback.demand;
       const status = demand.status === 'created' ? `<span class="rt-chip violet">Virou demanda${demand.id ? ` #${escape(demand.id)}` : ''}</span>${demand.id && window.ItemDetail?.canOpen() ? ` <button type="button" class="td-card-link" data-item-detail="${escape(demand.id)}">Ver</button>` : ''}`
-        : demand.status === 'failed' ? '<span class="rt-chip red">Falha ao criar no Funil</span>' : demand.status === 'sending' ? '<span class="rt-chip">Criando...</span>' : '<span class="rt-chip">Só registrado</span>';
+        : demand.status === 'failed' ? '<span class="rt-chip red">Falha ao criar a demanda</span>' : demand.status === 'sending' ? '<span class="rt-chip">Criando...</span>' : '<span class="rt-chip">Só registrado</span>';
       const canDemand = review.canCreateDemands && [null, 'failed'].includes(demand.status);
       return `<div class="rv-feedback"><div><b>${escape(feedback.text)}</b><small>${escape(feedback.givenBy || feedback.author || '—')} · ${escape(feedback.typeLabel)}${feedback.item ? ` · entrega: ${escape(feedback.item.name)}` : ''}</small></div>
         <div>${status}</div>
-        <div class="rt-row-buttons">${canDemand ? `<button type="button" class="pp-primary rt-small" data-demand="${feedback.id}" ${state.busy ? 'disabled' : ''} title="Cria a demanda no Funil de Demandas do Monday">Criar demanda no Funil</button>` : ''}
+        <div class="rt-row-buttons">${canDemand ? `<button type="button" class="pp-primary rt-small" data-demand="${feedback.id}" ${state.busy ? 'disabled' : ''} title="Cria uma demanda nova com este feedback">Criar demanda</button>` : ''}
           ${!readOnly && feedback.canDelete ? `<button type="button" class="pp-ghost rt-small" data-delete-feedback="${feedback.id}">Apagar</button>` : ''}</div></div>`;
     }).join('');
     const items = delivered(review);
-    return `${head('Feedbacks', 'Cada feedback pode virar demanda no Funil de Demandas, só quando alguém pedir')}
+    return `${head('Feedbacks', 'Cada feedback pode virar uma demanda nova, só quando alguém pedir')}
       ${rows ? `<div>${rows}</div>` : '<p class="rt-empty">Nenhum feedback registrado.</p>'}
       ${readOnly ? '' : `<div class="rv-feedback-form">
         <label class="rt-field">Feedback<input type="text" id="rv-fb-text" data-draft maxlength="2000" placeholder="O que foi dito" value="${draft('rv-fb-text', '')}"></label>
@@ -296,7 +296,7 @@ window.Review = (() => {
         <label class="rt-field">Entrega (opcional)<select id="rv-fb-item" data-draft><option value="">—</option>${items.map(item => `<option value="${item.id}" ${String(state.drafts['rv-fb-item'] ?? '') === item.id ? 'selected' : ''}>${escape(item.name)}</option>`).join('')}</select></label>
         <button type="button" class="pp-primary" data-add-feedback ${state.busy ? 'disabled' : ''}>Registrar</button>
       </div>
-      ${review.canCreateDemands ? '' : '<p class="rt-note">Criar demanda no Funil exige a permissão "Atualizar cards".</p>'}`}`;
+      ${review.canCreateDemands ? '' : '<p class="rt-note">Criar demanda exige a permissão "Atualizar cards".</p>'}`}`;
   }
 
   function nextStep(review) {
@@ -308,7 +308,7 @@ window.Review = (() => {
       <div class="rt-goal neutral"><span>Resumo da review</span><p>${items.length} entrega(s) · ${count('accepted')} aceita(s), ${count('adjust')} com ajustes, ${count('rejected')} não aceita(s)${review.goalResult ? ` · ${GOAL[review.goalResult][1].toLowerCase()}` : ''} · ${review.feedbacks.length} feedback(s), ${demands.length} virou(aram) demanda</p></div>
       <div class="rt-grid2">
         <div class="rt-panel"><b>Voltam na próxima sprint</b>${next.length ? `<ul>${next.map(item => `<li>${link(item)}</li>`).join('')}</ul>` : '<p class="rt-empty">Nenhum planejado marcado para a próxima sprint.</p>'}</div>
-        <div class="rt-panel"><b>Demandas criadas no Funil</b>${demands.length ? `<ul>${demands.map(feedback => `<li>${escape(feedback.text)}${feedback.demand.id ? ` · #${escape(feedback.demand.id)}` : ''}</li>`).join('')}</ul>` : '<p class="rt-empty">Nenhum feedback virou demanda.</p>'}</div>
+        <div class="rt-panel"><b>Demandas criadas</b>${demands.length ? `<ul>${demands.map(feedback => `<li>${escape(feedback.text)}${feedback.demand.id ? ` · #${escape(feedback.demand.id)}` : ''}</li>`).join('')}</ul>` : '<p class="rt-empty">Nenhum feedback virou demanda.</p>'}</div>
       </div>
       ${review.status === 'open' ? '<p class="rt-note">Encerrar congela o resultado e a lista de entregas; o aceite também aparece na etapa Dados da retrospectiva.</p>' : ''}`;
   }

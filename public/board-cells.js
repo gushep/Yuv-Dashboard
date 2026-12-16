@@ -1,4 +1,4 @@
-/* Células editáveis da tabela do quadro, como no Monday: clicar na célula abre o editor do tipo dela e salvar grava
+/* Células editáveis da tabela de tasks, como no Monday: clicar na célula abre o editor do tipo dela e salvar grava
  * na hora (PATCH /api/tasks/{id}); Esc cancela, Enter ou sair do campo salva, e um erro de validação volta o valor e
  * aparece num aviso. Só edita quem pode editar a task (task.can.edit). A coluna "Rastreamento de tempo" mostra o total
  * e o botão ▶/■ do cronômetro, com o tempo correndo ao vivo (POST /api/tasks/{id}/timer/start|stop).
@@ -40,14 +40,15 @@ window.BoardCells = (() => {
   };
   /** Coluna do rastreamento de tempo, no formato de window.BoardColumns, para a tabela incluir na lista dela. */
   const TIME_TRACKING_COLUMN = {key:'timeTracking', label:'Rastreamento de tempo', type:'time_tracking', width:150, sortable:false, filterable:false, groupable:false, readonly:false};
-  /** Colunas da tabela: window.BoardColumns.all() (public/board-columns.js, da tela Quadros) ou uma lista simples. */
+  /** Colunas da tabela: window.BoardColumns.all() (public/board-columns.js, da tela Tarefas) ou uma lista simples. */
   const columnList = () => (typeof window.BoardColumns?.all === 'function' ? window.BoardColumns.all() : Array.isArray(window.BoardColumns) ? window.BoardColumns : []);
   const INLINE = ['text', 'longtext', 'number', 'hours', 'date', 'link', 'email', 'phone'];
 
   const tasks = new Map();
   const columns = new Map();
-  const contexts = new Map();
-  const pending = new Map();
+  /** Catálogo único das tasks (/api/task-field-options): opções dos campos, pessoas, épicos e permissão de colunas. */
+  let catalog = null;
+  let pending = null;
   let sprintsPromise = null;
   let sprints = null;
   let editing = null;
@@ -72,27 +73,27 @@ window.BoardCells = (() => {
     return result;
   }
 
-  /** Opções do quadro já carregadas por quem usa as células (ex.: a tela Quadros), para não buscar de novo. */
-  function setOptions(board, data) {
-    if (!board || !data) return;
-    const first = !contexts.has(board);
-    contexts.set(board, data);
-    pending.delete(board);
-    if (first) refreshBoard(board);
+  /** Catálogo já carregado por quem usa as células (ex.: a tela Tarefas), para não buscar de novo. */
+  function setOptions(data) {
+    if (!data) return;
+    const first = catalog === null;
+    catalog = data;
+    pending = null;
+    if (first) refreshOptionCells();
   }
 
-  /** Busca (uma vez) as opções do quadro e as sprints; as células do quadro são redesenhadas com as cores. */
-  function preload(board) {
+  /** Busca (uma vez) o catálogo único (opções, pessoas, épicos) e as sprints; as células são redesenhadas com as cores. */
+  function preload() {
     const jobs = [loadSprints()];
-    if (board && !contexts.has(board)) {
-      if (!pending.has(board)) {
-        pending.set(board, request(`/api/task-field-options?board=${encodeURIComponent(board)}`)
-          .then(data => { setOptions(board, data); return data; })
-          .catch(error => { pending.delete(board); throw error; }));
+    if (catalog === null) {
+      if (!pending) {
+        pending = request('/api/task-field-options')
+          .then(data => { setOptions(data); return data; })
+          .catch(error => { pending = null; throw error; });
       }
-      jobs.push(pending.get(board));
+      jobs.push(pending);
     }
-    return Promise.all(jobs).then(() => contexts.get(board) || null);
+    return Promise.all(jobs).then(() => catalog);
   }
 
   function loadSprints() {
@@ -103,13 +104,12 @@ window.BoardCells = (() => {
     return sprintsPromise;
   }
 
-  const context = board => contexts.get(board) || null;
-  const anyUsers = () => [...contexts.values()].find(data => data.users?.length)?.users || [];
+  const users = () => catalog?.users || [];
 
   // ── Colunas e valores ───────────────────────────────────────────────────────
   /**
    * Como a célula mostra e edita a coluna. Da coluna usa: key, type, field (campo do PATCH), option (campo das opções
-   * do quadro), unit ("h" = horas), readonly e, nas personalizadas (custom:<chave>), options.
+   * do catálogo), unit ("h" = horas), readonly e, nas personalizadas (custom:<chave>), options.
    */
   function specOf(column) {
     const key = String(column?.key ?? '');
@@ -126,9 +126,9 @@ window.BoardCells = (() => {
     return task[spec.prop] ?? null;
   }
 
-  /** Opções de um campo com cor: as do quadro (campos fixos) ou as da coluna personalizada. */
+  /** Opções de um campo com cor: as do catálogo (campos fixos) ou as da coluna personalizada. */
   function optionsOf(task, spec, column) {
-    const list = spec.custom !== undefined ? (column.options || []) : (context(task.board)?.fields?.[spec.field] || []);
+    const list = spec.custom !== undefined ? (column.options || []) : (catalog?.fields?.[spec.field] || []);
     return list.map(option => (typeof option === 'string' ? {label:option, color:null} : {label:option.label ?? option.name ?? String(option.value ?? ''), color:option.color || null}));
   }
 
@@ -145,10 +145,9 @@ window.BoardCells = (() => {
 
   /** Pessoas da célula: objetos {id, name} ou ids (colunas personalizadas), resolvidos pela lista de pessoas. */
   function peopleOf(task, value) {
-    const users = context(task.board)?.users || anyUsers();
     return (Array.isArray(value) ? value : []).map(entry => {
       const id = typeof entry === 'object' && entry !== null ? entry.id : entry;
-      const known = users.find(user => String(user.id) === String(id));
+      const known = users().find(user => String(user.id) === String(id));
       return {id:Number(id), name:known?.name || entry?.name || `#${id}`, avatarUrl:known?.avatarUrl || null};
     });
   }
@@ -272,8 +271,8 @@ window.BoardCells = (() => {
     columns.set(String(column.key), column);
     const spec = specOf(column);
     const canEdit = editable !== false && Boolean(task.can?.edit) && !task.deletedAt && !spec.readonly && !['id', 'readonly', 'timer'].includes(spec.kind);
-    if (task.board && !contexts.has(task.board) && ['option', 'people'].includes(spec.kind) && spec.custom === undefined) preload(task.board).catch(() => {});
-    return `<div class="bc-cell bc-${spec.kind} ${canEdit ? 'bc-editable' : ''}" data-bc-task="${escape(task.id)}" data-bc-col="${escape(column.key)}" data-bc-board="${escape(task.board || '')}" data-bc-editable="${editable === false ? '0' : '1'}"${canEdit ? ` tabindex="0" title="${escape(column.label || '')}: clique para alterar"` : ''}>${display(task, spec, column)}</div>`;
+    if (catalog === null && ['option', 'people'].includes(spec.kind) && spec.custom === undefined) preload().catch(() => {});
+    return `<div class="bc-cell bc-${spec.kind} ${canEdit ? 'bc-editable' : ''}" data-bc-task="${escape(task.id)}" data-bc-col="${escape(column.key)}" data-bc-editable="${editable === false ? '0' : '1'}"${canEdit ? ` tabindex="0" title="${escape(column.label || '')}: clique para alterar"` : ''}>${display(task, spec, column)}</div>`;
   }
 
   function rerender(cell, task = tasks.get(cell.dataset.bcTask)) {
@@ -292,8 +291,8 @@ window.BoardCells = (() => {
     document.querySelectorAll(`.bc-cell[data-bc-task="${CSS.escape(String(task.id))}"]`).forEach(cell => { if (editing?.cell !== cell) rerender(cell, task); });
   }
 
-  function refreshBoard(board) {
-    document.querySelectorAll(`.bc-cell[data-bc-board="${CSS.escape(String(board))}"]`).forEach(cell => {
+  function refreshOptionCells() {
+    document.querySelectorAll('.bc-cell').forEach(cell => {
       if (editing?.cell !== cell && (cell.classList.contains('bc-option') || cell.classList.contains('bc-people'))) rerender(cell);
     });
   }
@@ -330,7 +329,7 @@ window.BoardCells = (() => {
     const body = spec.custom !== undefined ? {custom:{[spec.custom]: value}} : {[spec.api]: value};
     // Mostra o novo valor enquanto grava; se o servidor recusar, volta o anterior.
     const preview = spec.custom !== undefined ? {...task, custom:{...(task.custom || {}), [spec.custom]: value}}
-      : {...task, [spec.prop]: spec.kind === 'people' ? peopleOf(task, value) : spec.kind === 'epic' ? (context(task.board)?.epics || []).find(epic => epic.id === value) || null
+      : {...task, [spec.prop]: spec.kind === 'people' ? peopleOf(task, value) : spec.kind === 'epic' ? (catalog?.epics || []).find(epic => epic.id === value) || null
         : spec.kind === 'sprints' ? (sprints || []).filter(sprint => value.includes(sprint.id)) : value};
     const shown = rerender(cell, preview);
     shown?.classList.add('bc-saving');
@@ -462,7 +461,7 @@ window.BoardCells = (() => {
       popover.querySelectorAll('[data-bc-person]').forEach(row => { row.hidden = !normalize(row.textContent).includes(query); });
     });
     try {
-      if (spec.custom === undefined || spec.kind === 'people') await preload(task.board);
+      if (spec.custom === undefined || spec.kind === 'people') await preload();
       else if (spec.kind === 'sprints') await loadSprints();
     } catch (error) {
       if (editing === state) { closeEditor(); toast(error.message, 'error'); }
@@ -485,9 +484,8 @@ window.BoardCells = (() => {
       }
       case 'people': {
         state.selection = new Set(peopleIds(value));
-        const users = context(task.board)?.users || anyUsers();
         return `<input class="bc-input" type="search" placeholder="Buscar pessoa" aria-label="Buscar pessoa" data-bc-search>
-          <div class="bc-person-list">${users.map(user => `<label class="bc-person" data-bc-person><input type="checkbox" value="${escape(user.id)}" ${state.selection.has(Number(user.id)) ? 'checked' : ''}>${avatar(user)}<span>${escape(user.name)}</span></label>`).join('') || '<div class="bc-pop-note">Nenhuma pessoa.</div>'}</div>
+          <div class="bc-person-list">${users().map(user => `<label class="bc-person" data-bc-person><input type="checkbox" value="${escape(user.id)}" ${state.selection.has(Number(user.id)) ? 'checked' : ''}>${avatar(user)}<span>${escape(user.name)}</span></label>`).join('') || '<div class="bc-pop-note">Nenhuma pessoa.</div>'}</div>
           <div class="bc-pop-actions"><button type="button" class="bc-pop-save" data-bc-save>Salvar</button><button type="button" class="bc-pop-clear" data-bc-cancel>Cancelar</button></div>`;
       }
       case 'sprints': {
@@ -497,7 +495,7 @@ window.BoardCells = (() => {
           <div class="bc-pop-actions"><button type="button" class="bc-pop-save" data-bc-save>Salvar</button><button type="button" class="bc-pop-clear" data-bc-cancel>Cancelar</button></div>`;
       }
       case 'epic': {
-        const epics = [...(context(task.board)?.epics || [])];
+        const epics = [...(catalog?.epics || [])];
         if (value && typeof value === 'object' && !epics.some(epic => epic.id === value.id)) epics.unshift(value);
         const current = value && typeof value === 'object' ? value.id : value;
         return `<div class="bc-options" role="listbox">${epics.map(epic => `<button type="button" role="option" class="bc-option-btn bc-option-plain" data-bc-pick="${escape(epic.id)}" aria-selected="${epic.id === current}">◈ ${escape(epic.name)}</button>`).join('') || '<div class="bc-pop-note">Nenhum épico.</div>'}</div>
@@ -527,9 +525,9 @@ window.BoardCells = (() => {
     '#a25ddc', '#0086c0', '#579bfc', '#66ccff', '#037f4c', '#bb3354', '#7f5347', '#401694', '#5559df', '#c4c4c4', '#808080', '#333333'];
   const LABEL_FIELDS = ['status', 'type', 'priority', 'planned'];
 
-  /** Quem gerencia as colunas do quadro edita as etiquetas: das fixas com opções (status, tipo, prioridade, planejada) e das personalizadas de status/etiquetas. */
+  /** Quem gerencia as colunas edita as etiquetas: das fixas com opções (status, tipo, prioridade, planejada) e das personalizadas de status/etiquetas. */
   function canEditLabels(task, spec, column) {
-    if (!column?.id || column.unified || !context(task.board)?.canManageColumns) return false;
+    if (!column?.id || !catalog?.canManageColumns) return false;
     return spec.custom !== undefined ? ['status', 'tags'].includes(column.type) : LABEL_FIELDS.includes(spec.field);
   }
 
@@ -547,7 +545,7 @@ window.BoardCells = (() => {
           <button type="button" class="bc-label-btn" data-bc-remove="${index}" aria-label="Remover etiqueta" title="Remover (as tasks mantêm o valor)">✕</button>
         </div>${state.paletteFor === index ? `<div class="bc-palette">${PALETTE.map(color => `<button type="button" class="bc-swatch" data-bc-swatch="${color}" style="--bc:${color}" aria-label="Cor ${color}"></button>`).join('')}</div>` : ''}`).join('')}</div>
       <button type="button" class="bc-pop-clear bc-label-add" data-bc-add-label>+ Nova etiqueta</button>
-      <div class="bc-pop-note">Renomear troca também o valor nas tasks deste quadro.</div>
+      <div class="bc-pop-note">Renomear troca também o valor em todas as tasks.</div>
       <div class="bc-pop-actions"><button type="button" class="bc-pop-save" data-bc-apply>Aplicar</button><button type="button" class="bc-pop-clear" data-bc-cancel>Cancelar</button></div>`;
   }
 
@@ -560,18 +558,17 @@ window.BoardCells = (() => {
 
   /** Grava a lista (POST /api/board-columns/{id}/labels) e avisa a tela para recarregar opções e tasks. */
   async function applyLabels(state) {
-    const task = tasks.get(state.cell.dataset.bcTask);
     const column = columns.get(state.cell.dataset.bcCol);
     const options = state.labels.map(label => ({label:label.label.trim(), color:label.color || null, from:label.from || null})).filter(label => label.label);
     state.popover.querySelector('[data-bc-apply]')?.setAttribute('disabled', '');
     try {
       const result = await request(`/api/board-columns/${encodeURIComponent(column.id)}/labels`, 'POST', {options});
       if (state.spec.custom !== undefined) column.options = result.options;
-      else if (context(task.board)?.fields) context(task.board).fields[state.spec.field] = result.options;
+      else if (catalog?.fields) catalog.fields[state.spec.field] = result.options;
       closeEditor();
       toast('Etiquetas salvas.', 'success');
       const renames = Object.fromEntries(options.filter(label => label.from && label.from !== label.label).map(label => [label.from, label.label]));
-      document.dispatchEvent(new CustomEvent('metrics:board-labels-changed', {detail:{board:task.board, column:column.key, renames}}));
+      document.dispatchEvent(new CustomEvent('metrics:board-labels-changed', {detail:{column:column.key, renames}}));
     } catch (error) {
       state.popover.querySelector('[data-bc-apply]')?.removeAttribute('disabled');
       toast(error.message, 'error');

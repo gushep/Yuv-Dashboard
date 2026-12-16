@@ -123,7 +123,7 @@ window.SprintPanel = (() => {
     el('sp-title').textContent = state.sprint === null ? 'Painel da Sprint' : `Sprint ${state.sprint}`;
     window.rememberScreenSprint?.('sprint-panel', state.sprint);
     el('sp-context').textContent = state.lastSuccess
-      ? `${state.boardName || 'Quadro de tarefas'} · atualização ${state.lastSuccess.toLocaleString('pt-BR')}`
+      ? `${state.boardName || 'Tarefas'} · atualização ${state.lastSuccess.toLocaleString('pt-BR')}`
       : `Aguardando dados do ${sourceName()}...`;
     el('sp-last-sync').textContent = state.lastSuccess
       ? `Última atualização: ${state.lastSuccess.toLocaleString('pt-BR')}${state.stale ? ' · dados desatualizados' : ''}`
@@ -158,7 +158,7 @@ window.SprintPanel = (() => {
       const result = await mondayRequest('/api/sync',{sprintPanel:true,force:manual === true});
       if (!Array.isArray(result.rows)) throw new Error('Resposta sem lista de tarefas.');
       state.rows = filterTasks(result.rows);
-      state.boardName = String(result.boardName || 'Quadro de tarefas');
+      state.boardName = String(result.boardName || 'Tarefas');
       state.lastSuccess = new Date(result.syncedAt);
       state.stale = false;
       state.error = '';

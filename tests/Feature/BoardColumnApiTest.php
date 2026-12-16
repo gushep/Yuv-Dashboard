@@ -54,46 +54,69 @@ class BoardColumnApiTest extends TestCase
         $this->assertSame(count(BoardColumns::SYSTEM) + 1, $columns->count());
     }
 
-    public function test_metrics_column_read_returns_403_for_a_board_the_user_cannot_view(): void
+    public function test_demand_link_is_not_a_screen_column_but_stays_in_the_task_api(): void
     {
         config(['metrics.tasks_source' => 'metrics']);
-        $this->column('restrita', BoardColumnType::Text, board: TaskBoard::Funnel);
-        $this->actingAs(User::factory()->withScreens(Screen::RawData)
-            ->withBoardPermissions(['tarefas' => ['view']])->create());
+        BoardColumn::factory()->create(['board' => TaskBoard::Tasks, 'key' => 'demand', 'label' => 'Conectar quadros', 'type' => BoardColumnType::Demand, 'is_system' => true]);
+        $demand = Task::factory()->inBoard(TaskBoard::Funnel)->create();
+        $task = Task::factory()->create(['board' => TaskBoard::Tasks, 'demand_id' => $demand->id]);
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)->withTaskPermissions(['view'])->create());
 
-        $this->getJson('/api/board-columns?board=tarefas')->assertOk()->assertJsonPath('canEdit', false);
+        $columns = collect($this->getJson('/api/task-field-options?board=tarefas')->assertOk()->json('columns'));
+
+        $this->assertNotContains('demand', $columns->pluck('key')->all());
+        $this->assertNotContains('Conectar quadros', $columns->pluck('label')->all());
+        $this->getJson("/api/tasks/{$task->id}")->assertOk()->assertJsonPath('task.demandId', $demand->id);
+    }
+
+    public function test_metrics_column_read_ignores_the_board_and_lists_the_single_set_of_columns(): void
+    {
+        config(['metrics.tasks_source' => 'metrics']);
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)
+            ->withTaskPermissions(['view'])->create());
+
+        $tasks = $this->getJson('/api/board-columns?board=tarefas')->assertOk()->assertJsonPath('canEdit', false)->json('columns');
+        $this->getJson('/api/board-columns?board=funil')->assertOk()->assertJsonPath('board', 'tarefas')->assertJsonPath('columns', $tasks);
+        $this->assertSame(0, BoardColumn::query()->where('board', '!=', 'tarefas')->count());
+    }
+
+    public function test_metrics_column_read_returns_403_for_a_user_who_cannot_view_tasks(): void
+    {
+        config(['metrics.tasks_source' => 'metrics']);
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)->withTaskPermissions([])->create());
+
         $this->getJson('/api/board-columns?board=funil')->assertForbidden();
     }
 
-    public function test_unified_board_catalog_contains_columns_and_options_only_for_visible_boards(): void
+    public function test_unified_board_catalog_contains_the_same_global_options_and_columns_for_every_board(): void
     {
-        $this->column('origem', BoardColumnType::Text, board: TaskBoard::Funnel);
-        $this->column('origem', BoardColumnType::Number, board: TaskBoard::Backlog);
-        $this->column('restrita', BoardColumnType::Text, board: TaskBoard::Tasks);
-        TaskFieldOption::factory()->create(['board' => 'funil', 'label' => 'Recebido']);
-        TaskFieldOption::factory()->create(['board' => 'backlog', 'label' => 'Em refinamento']);
+        $this->column('origem', BoardColumnType::Text);
+        TaskFieldOption::factory()->create(['board' => null, 'label' => 'Recebido', 'position' => 1]);
+        TaskFieldOption::factory()->create(['board' => null, 'label' => 'Em refinamento', 'position' => 2]);
         $this->actingAs(User::factory()->withScreens(Screen::RawData)
-            ->withBoardPermissions(['funil' => ['view'], 'backlog' => ['view']])->create());
+            ->withTaskPermissions(['view'])->create());
 
         $response = $this->getJson('/api/task-field-options?include_boards=1')
             ->assertOk()
-            ->assertJsonPath('board', 'funil')
-            ->assertJsonPath('boardOptions.funil.fields.status.0.label', 'Recebido')
-            ->assertJsonPath('boardOptions.backlog.fields.status.0.label', 'Em refinamento')
-            ->assertJsonMissingPath('boardOptions.tarefas');
+            ->assertJsonPath('board', 'tarefas')
+            ->assertJsonPath('boardOptions.funil.fields.status.*.label', ['Recebido', 'Em refinamento'])
+            ->assertJsonPath('boardOptions.backlog.fields.status.*.label', ['Recebido', 'Em refinamento'])
+            ->assertJsonPath('boardOptions.tarefas.fields.status.*.label', ['Recebido', 'Em refinamento']);
 
+        $this->assertSame($response->json('boards.0.can'), $response->json('boards.2.can'));
         $this->assertSame('text', collect($response->json('boardOptions.funil.columns'))->firstWhere('key', 'custom:origem')['type']);
-        $this->assertSame('number', collect($response->json('boardOptions.backlog.columns'))->firstWhere('key', 'custom:origem')['type']);
-        $this->getJson('/api/task-field-options?include_boards=1&board=tarefas')->assertForbidden();
+        $this->assertSame('text', collect($response->json('boardOptions.tarefas.columns'))->firstWhere('key', 'custom:origem')['type']);
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)->withTaskPermissions([])->create())
+            ->getJson('/api/task-field-options?include_boards=1&board=tarefas')->assertForbidden();
     }
 
     public function test_metrics_settings_can_read_columns_without_task_board_access(): void
     {
         config(['metrics.tasks_source' => 'metrics']);
-        $this->actingAs(User::factory()->withScreens(Screen::Settings)->withBoardPermissions([])->create());
+        $this->actingAs(User::factory()->withScreens(Screen::Settings)->withTaskPermissions([])->create());
 
         $this->getJson('/api/board-columns?board=funil')->assertOk()
-            ->assertJsonPath('board', 'funil')->assertJsonPath('canEdit', true);
+            ->assertJsonPath('board', 'tarefas')->assertJsonPath('canEdit', true);
         $this->getJson('/api/tasks?board=funil')->assertForbidden();
     }
 
@@ -107,7 +130,8 @@ class BoardColumnApiTest extends TestCase
 
         $this->patchJson("/api/board-columns/{$id}", ['label' => 'Origem', 'hidden' => true, 'options' => [['label' => 'Cliente', 'color' => '#00c875'], ['label' => 'CS', 'color' => '#579bfc']]])
             ->assertOk()->assertJsonPath('column.label', 'Origem')->assertJsonPath('column.hidden', true)->assertJsonPath('column.key', 'custom:origem_da_demanda');
-        $status = BoardColumn::query()->where('board', 'backlog')->where('key', 'status')->value('id');
+        app(BoardColumns::class)->ensureSystem();
+        $status = BoardColumn::query()->where('board', 'tarefas')->where('key', 'status')->value('id');
         $this->postJson('/api/board-columns/reorder', ['board' => 'backlog', 'ids' => [$id, $status]])->assertOk();
         $this->postJson("/api/board-columns/{$id}/archive", ['archived' => true])->assertOk()->assertJsonPath('column.archivedAt', fn (?string $at): bool => $at !== null);
 
@@ -126,7 +150,7 @@ class BoardColumnApiTest extends TestCase
         $this->getJson('/api/board-columns')->assertForbidden();
         $this->postJson('/api/board-columns', ['board' => 'tarefas', 'label' => 'X', 'type' => 'text'])->assertForbidden();
 
-        $viewer = User::factory()->withScreens(Screen::RawData)->withBoardPermissions(['tarefas' => ['view']])->create();
+        $viewer = User::factory()->withScreens(Screen::RawData)->withTaskPermissions(['view'])->create();
         $this->actingAs($viewer)->getJson('/api/task-field-options?board=tarefas')->assertOk()->assertJsonPath('canManageColumns', false);
         $this->postJson('/api/board-columns', ['board' => 'tarefas', 'label' => 'X', 'type' => 'text'])->assertForbidden();
         $this->patchJson("/api/board-columns/{$column->id}", ['label' => 'Y'])->assertForbidden();
@@ -135,15 +159,15 @@ class BoardColumnApiTest extends TestCase
         $this->postJson("/api/board-columns/{$column->id}/labels", ['options' => [['label' => 'CS']]])->assertForbidden();
         $this->assertSame(['Origem', null, ['Cliente']], [$column->fresh()->label, $column->fresh()->archived_at, array_column($column->fresh()->options(), 'label')]);
 
-        $boardEditor = User::factory()->withScreens(Screen::RawData)->withBoardPermissions(['tarefas' => ['view', 'edit']])->create();
+        $boardEditor = User::factory()->withScreens(Screen::RawData)->withTaskPermissions(['view', 'edit'])->create();
         $this->actingAs($boardEditor)->getJson('/api/task-field-options?board=tarefas')->assertJsonPath('canManageColumns', true);
         $this->postJson('/api/board-columns', ['board' => 'tarefas', 'label' => 'Prazo', 'type' => 'date'])->assertCreated();
-        $this->postJson('/api/board-columns', ['board' => 'backlog', 'label' => 'Prazo', 'type' => 'date'])->assertForbidden();
+        $this->postJson('/api/board-columns', ['board' => 'backlog', 'label' => 'Entrega', 'type' => 'date'])->assertCreated()->assertJsonPath('column.board', 'tarefas');
         $this->actingAs(User::factory()->withScreens(Screen::Settings)->create())
             ->patchJson("/api/board-columns/{$column->id}", ['label' => 'Origem da demanda'])->assertOk();
     }
 
-    public function test_cell_label_editor_forks_the_board_options_and_renames_saved_values(): void
+    public function test_cell_label_editor_changes_the_global_options_and_renames_saved_values_on_every_board(): void
     {
         $this->actingAs($this->admin());
         foreach (['A fazer' => '#c4c4c4', 'Fazendo' => '#fdab3d', 'Feito' => '#00c875'] as $label => $color) {
@@ -164,9 +188,10 @@ class BoardColumnApiTest extends TestCase
             ['label' => 'Feito', 'color' => '#037f4c'], ['label' => 'Em andamento', 'color' => '#fdab3d'], ['label' => 'Bloqueado', 'color' => '#e2445c'],
         ]);
 
-        $this->assertSame(['Em andamento', 'Feito', 'Fazendo'], [$doing->fresh()->status, $done->fresh()->status, $otherBoard->fresh()->status]);
+        $this->assertSame(['Em andamento', 'Feito', 'Em andamento'], [$doing->fresh()->status, $done->fresh()->status, $otherBoard->fresh()->status]);
         $this->assertSame($events, $doing->events()->count());
-        $this->assertSame(['A fazer', 'Fazendo', 'Feito'], array_column(TaskFieldOption::labels('status', TaskBoard::Backlog), 'label'));
+        $this->assertSame(['Feito', 'Em andamento', 'Bloqueado'], array_column(TaskFieldOption::labels('status', TaskBoard::Backlog), 'label'));
+        $this->assertSame(0, TaskFieldOption::query()->whereNotNull('board')->where('field', 'status')->count(), 'Não cria opções por quadro.');
 
         // Trocar dois nomes entre si e retirar uma etiqueta (arquivada) na mesma gravação.
         $this->postJson("/api/board-columns/{$status->id}/labels", ['options' => [
@@ -176,7 +201,7 @@ class BoardColumnApiTest extends TestCase
 
         $this->assertSame(['Feito', 'Em andamento'], [$doing->fresh()->status, $done->fresh()->status]);
         $this->assertSame(['Em andamento', 'Feito'], array_column(TaskFieldOption::labels('status', TaskBoard::Tasks), 'label'));
-        $this->assertNotNull(TaskFieldOption::query()->where('board', 'tarefas')->where('label', 'Bloqueado')->value('archived_at'));
+        $this->assertNotNull(TaskFieldOption::query()->whereNull('board')->where('label', 'Bloqueado')->value('archived_at'));
         $this->postJson("/api/board-columns/{$status->id}/labels", ['options' => []])->assertUnprocessable()->assertJsonValidationErrors('options');
         $estimate = BoardColumn::query()->where('board', 'tarefas')->where('key', 'estimateHours')->firstOrFail();
         $this->postJson("/api/board-columns/{$estimate->id}/labels", ['options' => [['label' => 'X']]])->assertUnprocessable()->assertJsonValidationErrors('options');
@@ -279,7 +304,7 @@ class BoardColumnApiTest extends TestCase
         ]])->assertUnprocessable()->assertJsonValidationErrors([
             'custom.origem' => 'a opção "Parceiro" não existe', 'custom.publico' => 'a etiqueta "Outros" não existe', 'custom.pontos' => 'informe um número',
             'custom.entrega' => 'AAAA-MM-DD', 'custom.revisores' => 'pessoa não encontrada', 'custom.aprovado' => 'sim ou não', 'custom.site' => 'http',
-            'custom.contato' => 'e-mail válido', 'custom.fone' => 'telefone', 'custom.periodo' => 'antes do início', 'custom.outro_quadro' => 'não existe no quadro Tarefas',
+            'custom.contato' => 'e-mail válido', 'custom.fone' => 'telefone', 'custom.periodo' => 'antes do início', 'custom.outro_quadro' => 'A coluna "outro_quadro" não existe.',
         ]);
         $this->assertSame(0, TaskCustomValue::query()->count());
 
@@ -321,12 +346,25 @@ class BoardColumnApiTest extends TestCase
         $this->assertSame('guardado', TaskCustomValue::query()->where('board_column_id', $archived->id)->value('value_text'), 'Arquivar guarda os valores.');
     }
 
+    public function test_a_funnel_task_saves_and_reads_a_column_that_only_existed_in_tarefas(): void
+    {
+        $this->column('ambiente', BoardColumnType::Status, ['Homologação', 'Produção']);
+        $demand = Task::factory()->inBoard(TaskBoard::Funnel)->create();
+        $this->actingAs($this->editor());
+
+        $modalColumns = collect($this->getJson('/api/task-field-options?board=funil')->assertOk()->json('columns'))->keyBy('key');
+        $this->assertSame('ambiente', $modalColumns['custom:ambiente']['customKey']);
+        $this->patchJson("/api/tasks/{$demand->id}", ['custom' => ['ambiente' => 'Produção']])->assertOk()->assertJsonPath('task.custom.ambiente', 'Produção');
+
+        $this->getJson("/api/tasks/{$demand->id}")->assertJsonPath('task.custom', ['ambiente' => 'Produção']);
+        $this->assertDatabaseHas('task_events', ['task_id' => $demand->id, 'field' => 'custom:ambiente']);
+    }
+
     public function test_where_custom_filters_tasks_by_custom_column_values(): void
     {
         $this->column('publico', BoardColumnType::Tags, ['Revendas', 'Clientes']);
         $this->column('pontos', BoardColumnType::Number);
         $this->column('cliente_final', BoardColumnType::Text);
-        $this->column('publico', BoardColumnType::Tags, ['Revendas'], TaskBoard::Backlog);
         $columns = app(BoardColumns::class);
         $a = Task::factory()->create(['board' => TaskBoard::Tasks]);
         $b = Task::factory()->create(['board' => TaskBoard::Tasks]);
@@ -352,8 +390,7 @@ class BoardColumnApiTest extends TestCase
         $this->assertSame([$b->id], $filter(['column' => 'custom:pontos', 'operator' => 'gt', 'value' => 5]));
         $unifiedFilter = fn (array $rule): array => collect($this->getJson('/api/tasks?filter='.urlencode(json_encode(['rules' => [$rule]])))
             ->assertOk()->json('tasks'))->pluck('id')->sort()->values()->all();
-        $this->assertSame([$c->id], $unifiedFilter(['column' => 'custom:backlog:publico', 'operator' => 'is', 'value' => ['Revendas']]));
-        $this->assertSame([], $unifiedFilter(['column' => 'custom:backlog:publico', 'operator' => 'is_not', 'value' => ['Revendas']]));
+        $this->assertSame([$a->id, $c->id], $unifiedFilter(['column' => 'custom:backlog:publico', 'operator' => 'is', 'value' => ['Revendas']]), 'O quadro das visões antigas é ignorado: a coluna é global.');
         $this->assertSame([$b->id], $unifiedFilter(['column' => 'custom:tarefas:publico', 'operator' => 'is_not', 'value' => ['Revendas']]));
         $this->expectException(InvalidArgumentException::class);
         $ids('pontos', 'between', 1);

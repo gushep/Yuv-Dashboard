@@ -3,13 +3,13 @@
 <h1>Configurações locais</h1><pre id="results">Executando…</pre>
 <div id="page-settings" data-tasks-source="metrics"></div><div id="legacy-monday-settings"></div>
 <p id="settings-source-description"></p><p id="settings-people-review"></p>
-<form id="task-option-form"><select id="task-option-board"><option value="">Geral</option><option value="tarefas">Tarefas</option></select><select id="task-option-field"><option value="status">Status</option></select><input id="task-option-label"><input id="task-option-color" type="color" value="#579bfc"><input id="task-option-position" type="number" value="0"><button id="task-option-save">Adicionar opção</button><button type="button" id="task-option-cancel" hidden>Cancelar</button></form>
+<form id="task-option-form"><select id="task-option-field"><option value="status">Status</option></select><input id="task-option-label"><input id="task-option-color" type="color" value="#579bfc"><input id="task-option-position" type="number" value="0"><button id="task-option-save">Adicionar opção</button><button type="button" id="task-option-cancel" hidden>Cancelar</button></form>
 <p id="task-option-status"></p><table><tbody id="task-option-rows"></tbody></table>
 <script>
 var currentPage = 'settings', legacyCalls = 0, localCalls = 0;
 function loadTeamUsers() { localCalls++; }
 window.enterMondaySettings = () => { legacyCalls++; };
-const calls = [], options = [{id:1,field:'status',board:'tarefas',label:'<script>inseguro<\/script>',color:'#579bfc',position:0,archivedAt:null}];
+const calls = [], options = [{id:1,field:'status',board:null,label:'<script>inseguro<\/script>',color:'#579bfc',position:0,archivedAt:null}];
 const source = {source:'metrics',showMondayIntegration:false,mirrorEnabled:false,unresolvedPeople:[{name:'Pessoa sem conta'}]};
 window.fetch = async (url, init) => {
   calls.push({url, method:init.method});

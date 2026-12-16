@@ -1,9 +1,9 @@
 {{-- Tela Tarefas com as tasks guardadas no próprio Metrics (METRICS_TASKS_SOURCE=metrics; public/kanban.js): tabela e
-     Kanban dos quadros Funil, Backlog e Tarefas, no formato dos quadros do Monday: abas de visualização (compartilhadas do
-     quadro e pessoais; as antigas abas da tela viraram visualizações compartilhadas), filtro avançado, filtro por pessoa,
-     busca, ocultar colunas, agrupar e classificar, grupos de sprint com "Concluir sprint". As colunas da tabela vêm de
-     public/board-columns.js. Os dados vêm de /api/tasks, /api/task-field-options, /api/task-saved-views e /api/sprints; o
-     que cada pessoa pode fazer vem das permissões do quadro. A gestão das sprints fica na tela Sprints. --}}
+     Kanban da lista única de tasks (demandas, backlog e execução juntas): abas de visualização (padrão da equipe e
+     pessoais), filtro avançado, filtro por pessoa, busca, ocultar colunas, agrupar e classificar, grupos de sprint com
+     "Concluir sprint". As colunas da tabela vêm de public/board-columns.js. Os dados vêm de /api/tasks,
+     /api/task-field-options, /api/task-saved-views e /api/sprints; o que cada pessoa pode fazer vem das permissões das
+     tasks. A gestão das sprints fica na tela Sprints. --}}
 <div class="page kb-page" id="page-raw">
   <section class="tcard" id="kb-tasks">
     <div class="tbar">
@@ -28,6 +28,7 @@
       <button type="button" class="kb-tool kb-table-only" data-kb-pop="group" id="kb-tool-group" aria-haspopup="dialog">▤ Agrupar por</button>
       <label class="tv-check"><input type="checkbox" id="kb-f-archived"> Arquivadas</label>
       <button type="button" class="raw-clear" id="kb-clear" hidden>Limpar filtros</button>
+      <button type="button" class="raw-clear" id="kb-view-restore" hidden title="Descarta os seus ajustes e volta ao que está salvo na visão">Restaurar visão</button>
       <button type="button" class="kb-btn kb-primary" id="kb-view-save" hidden>Salvar a esta visualização</button>
     </div>
     <div class="kb-pop" id="kb-pop" role="dialog" hidden></div>

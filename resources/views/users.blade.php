@@ -43,16 +43,21 @@
         <span class="users-switch-track" aria-hidden="true"></span>
         <span class="users-switch-text"><strong>Acesso ao MCP</strong><small>Autoriza ferramentas de IA (Claude, Gemini, ChatGPT) a consultar o Metrics com o login da pessoa, só nas telas liberadas acima. Desligar corta na hora o acesso das ferramentas já conectadas.</small></span>
       </label>
+      <label class="users-switch">
+        <input type="checkbox" role="switch" id="users-manage-default-views">
+        <span class="users-switch-track" aria-hidden="true"></span>
+        <span class="users-switch-text"><strong>Gerenciar visões padrão</strong><small>Na tela Tarefas: cria, altera, renomeia, reordena e exclui as visões padrão, que valem para toda a equipe. Sem esta marca, a pessoa usa as visões padrão e cria as suas visões pessoais.</small></span>
+      </label>
     </fieldset>
     <fieldset class="users-permissions users-boards">
-      <legend>Quadros de tasks do Metrics</legend>
+      <legend>Tasks do Metrics</legend>
       <label class="users-switch">
         <input type="checkbox" role="switch" id="users-boards-custom">
         <span class="users-switch-track" aria-hidden="true"></span>
-        <span class="users-switch-text"><strong>Permissões próprias por quadro</strong><small>Desligado, vale o padrão: com "Atualizar cards" a pessoa faz tudo no Funil, no Backlog e em Tarefas; sem ela, só vê e comenta. Toda ação exige a tela Tarefas. Marcar qualquer ação num quadro libera também ver esse quadro.</small></span>
+        <span class="users-switch-text"><strong>Permissões próprias nas tasks</strong><small>Desligado, vale o padrão: com "Atualizar cards" a pessoa faz tudo nas tasks; sem ela, só vê e comenta. Toda ação exige a tela Tarefas. Marcar qualquer ação libera também ver as tasks.</small></span>
       </label>
       <div class="tscroll users-boards-grid"><table class="users-boards-table" id="users-boards-table" aria-describedby="users-boards-hint"></table></div>
-      <span class="users-boards-hint" id="users-boards-hint">Mover para outro quadro também exige "Criar" no quadro de destino.</span>
+      <span class="users-boards-hint" id="users-boards-hint">Valem para todas as tasks. "Reordenar" permite arrastar as tasks na lista e no Kanban. Aprovar uma demanda e planejar na sprint exigem "Editar" (ou "Reordenar") e "Criar".</span>
     </fieldset>
     <div class="settings-actions">
       <button type="submit" id="users-save">Cadastrar usuário</button>

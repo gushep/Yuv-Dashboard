@@ -90,7 +90,6 @@ class EpicManagementTest extends TestCase
         $epic = Epic::factory()->create();
         $task = Task::factory()->create(['epic_id' => $previous->id]);
         $editor = $this->boardEditor();
-        Task::factory()->inBoard(TaskBoard::Funnel)->create(['epic_id' => $epic->id]);
         $this->actingAs($editor);
 
         $this->postJson(route('epics.tasks.attach', $epic), ['task_ids' => [$task->id]])->assertOk()->assertJsonCount(1, 'epic.tasks')->assertJsonPath('epic.tasks.0.id', $task->id);
@@ -125,16 +124,16 @@ class EpicManagementTest extends TestCase
         $this->actingAs($this->editor())->get(route('roadmap.own'))->assertOk()->assertSee('Novo épico');
     }
 
-    public function test_listing_only_includes_visible_board_tasks_in_the_relation_and_progress(): void
+    public function test_listing_includes_the_tasks_of_every_board_for_who_can_view_tasks(): void
     {
         $epic = Epic::factory()->create();
-        $visible = Task::factory()->inBoard(TaskBoard::Tasks)->create(['epic_id' => $epic->id, 'status' => 'Implementado', 'estimate_hours' => 8, 'real_hours' => 10]);
+        Task::factory()->inBoard(TaskBoard::Tasks)->create(['epic_id' => $epic->id, 'status' => 'Implementado', 'estimate_hours' => 8, 'real_hours' => 10]);
         Task::factory()->inBoard(TaskBoard::Funnel)->create(['epic_id' => $epic->id, 'status' => 'Em progresso', 'estimate_hours' => 100, 'real_hours' => 40]);
 
         $response = $this->actingAs($this->boardEditor())->getJson(route('epics.index'));
 
-        $response->assertOk()->assertJsonCount(1, 'epics.0.tasks')->assertJsonPath('epics.0.tasks.0.id', $visible->id)
-            ->assertJsonPath('epics.0.progress', ['done' => 1, 'total' => 1, 'percent' => 100, 'estimateHours' => 8, 'realHours' => 10]);
+        $response->assertOk()->assertJsonCount(2, 'epics.0.tasks')
+            ->assertJsonPath('epics.0.progress', ['done' => 1, 'total' => 2, 'percent' => 50, 'estimateHours' => 108, 'realHours' => 50]);
     }
 
     public function test_epics_screen_without_tasks_access_returns_no_task_data_or_totals(): void
@@ -164,39 +163,39 @@ class EpicManagementTest extends TestCase
      * @param  array<string, string>  $payload
      */
     #[DataProvider('epicMutations')]
-    public function test_mutation_responses_only_include_visible_board_tasks_and_progress(string $method, string $action, array $payload): void
+    public function test_mutation_responses_hide_the_tasks_from_who_cannot_view_tasks(string $method, string $action, array $payload): void
     {
         $epic = Epic::factory()->create();
-        $visible = Task::factory()->inBoard(TaskBoard::Tasks)->create(['epic_id' => $epic->id, 'status' => 'Implementado', 'estimate_hours' => 8, 'real_hours' => 10]);
-        Task::factory()->inBoard(TaskBoard::Funnel)->create(['epic_id' => $epic->id, 'status' => 'Em progresso', 'estimate_hours' => 100, 'real_hours' => 40]);
+        $task = Task::factory()->inBoard(TaskBoard::Tasks)->create(['epic_id' => $epic->id, 'status' => 'Implementado', 'estimate_hours' => 8, 'real_hours' => 10]);
+        $withoutTasks = User::factory()->withScreens(Screen::Epics, Screen::RawData)->canUpdateItems()->withTaskPermissions([])->create();
 
-        $response = $this->actingAs($this->boardEditor())->json($method, route('epics.'.$action, $epic), $payload);
+        $response = $this->actingAs($withoutTasks)->json($method, route('epics.'.$action, $epic), $payload);
 
-        $response->assertOk()->assertJsonCount(1, 'epic.tasks')->assertJsonPath('epic.tasks.0.id', $visible->id)
-            ->assertJsonPath('epic.progress', ['done' => 1, 'total' => 1, 'percent' => 100, 'estimateHours' => 8, 'realHours' => 10]);
-        $this->assertDatabaseHas('tasks', ['id' => $visible->id, 'epic_id' => $epic->id]);
+        $response->assertOk()->assertJsonCount(0, 'epic.tasks')
+            ->assertJsonPath('epic.progress', ['done' => 0, 'total' => 0, 'percent' => 0, 'estimateHours' => 0, 'realHours' => 0]);
+        $this->assertDatabaseHas('tasks', ['id' => $task->id, 'epic_id' => $epic->id]);
     }
 
-    public function test_linking_a_batch_with_a_task_without_board_edit_permission_returns_403_without_changes(): void
+    public function test_linking_a_batch_without_edit_permission_returns_403_without_changes(): void
     {
         $previous = Epic::factory()->create();
         $epic = Epic::factory()->create();
-        $allowed = Task::factory()->inBoard(TaskBoard::Tasks)->create(['epic_id' => $previous->id]);
-        $denied = Task::factory()->inBoard(TaskBoard::Backlog)->create(['epic_id' => $previous->id]);
+        $first = Task::factory()->inBoard(TaskBoard::Tasks)->create(['epic_id' => $previous->id]);
+        $second = Task::factory()->inBoard(TaskBoard::Backlog)->create(['epic_id' => $previous->id]);
 
-        $this->actingAs($this->boardEditor())->postJson(route('epics.tasks.attach', $epic), ['task_ids' => [$allowed->id, $denied->id]])->assertForbidden();
+        $this->actingAs($this->viewer())->postJson(route('epics.tasks.attach', $epic), ['task_ids' => [$first->id, $second->id]])->assertForbidden();
 
-        $this->assertDatabaseHas('tasks', ['id' => $allowed->id, 'epic_id' => $previous->id]);
-        $this->assertDatabaseHas('tasks', ['id' => $denied->id, 'epic_id' => $previous->id]);
+        $this->assertDatabaseHas('tasks', ['id' => $first->id, 'epic_id' => $previous->id]);
+        $this->assertDatabaseHas('tasks', ['id' => $second->id, 'epic_id' => $previous->id]);
         $this->assertDatabaseMissing('task_events', ['field' => 'epic_id']);
     }
 
-    public function test_unlinking_a_task_without_board_edit_permission_returns_403_without_changes(): void
+    public function test_unlinking_a_task_without_edit_permission_returns_403_without_changes(): void
     {
         $epic = Epic::factory()->create();
         $task = Task::factory()->inBoard(TaskBoard::Backlog)->create(['epic_id' => $epic->id]);
 
-        $this->actingAs($this->boardEditor())->deleteJson(route('epics.tasks.detach', [$epic, $task]))->assertForbidden();
+        $this->actingAs($this->viewer())->deleteJson(route('epics.tasks.detach', [$epic, $task]))->assertForbidden();
 
         $this->assertDatabaseHas('tasks', ['id' => $task->id, 'epic_id' => $epic->id]);
         $this->assertDatabaseMissing('task_events', ['task_id' => $task->id, 'field' => 'epic_id']);
@@ -211,20 +210,18 @@ class EpicManagementTest extends TestCase
     }
 
     #[DataProvider('deniedTaskStates')]
-    public function test_deleting_an_epic_with_a_task_without_board_edit_permission_returns_403_without_unlinking_any_task(bool $trashed): void
+    public function test_deleting_an_epic_with_tasks_without_edit_permission_returns_403_without_unlinking_any_task(bool $trashed): void
     {
         $epic = Epic::factory()->create();
-        $allowed = Task::factory()->inBoard(TaskBoard::Tasks)->create(['epic_id' => $epic->id]);
-        $denied = Task::factory()->inBoard(TaskBoard::Backlog)->create(['epic_id' => $epic->id]);
+        $task = Task::factory()->inBoard(TaskBoard::Backlog)->create(['epic_id' => $epic->id]);
         if ($trashed) {
-            $denied->delete();
+            $task->delete();
         }
 
-        $this->actingAs($this->boardEditor())->deleteJson(route('epics.destroy', $epic))->assertForbidden();
+        $this->actingAs($this->viewer())->deleteJson(route('epics.destroy', $epic))->assertForbidden();
 
         $this->assertModelExists($epic);
-        $this->assertDatabaseHas('tasks', ['id' => $allowed->id, 'epic_id' => $epic->id]);
-        $this->assertDatabaseHas('tasks', ['id' => $denied->id, 'epic_id' => $epic->id]);
+        $this->assertDatabaseHas('tasks', ['id' => $task->id, 'epic_id' => $epic->id]);
         $this->assertDatabaseMissing('task_events', ['field' => 'epic_id']);
     }
 
@@ -243,7 +240,13 @@ class EpicManagementTest extends TestCase
     private function boardEditor(): User
     {
         return User::factory()->withScreens(Screen::Epics, Screen::RawData)->canUpdateItems()
-            ->withBoardPermissions(['tarefas' => ['view', 'edit'], 'backlog' => ['view'], 'funil' => []])->create();
+            ->withTaskPermissions(['view', 'edit'])->create();
+    }
+
+    private function viewer(): User
+    {
+        return User::factory()->withScreens(Screen::Epics, Screen::RawData)->canUpdateItems()
+            ->withTaskPermissions(['view'])->create();
     }
 
     private function editor(): User

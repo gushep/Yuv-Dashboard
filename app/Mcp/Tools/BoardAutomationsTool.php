@@ -7,11 +7,11 @@ use App\Models\BoardAutomation;
 use App\Models\Task;
 use App\Models\TaskAutomationRun;
 use App\Models\User;
+use App\Support\BoardAutomationCatalog;
 use App\TaskAction;
 use App\TaskBoard;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\JsonSchema\Types\Type;
-use Illuminate\Validation\Rule;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
@@ -19,11 +19,12 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use RuntimeException;
 
 /**
- * Automações de um quadro das tasks próprias (só leitura), como a lista da tela Quadros: gatilho, condições, ações,
- * quantas vezes rodou e as últimas execuções de cada uma (com a task e a mensagem de erro). Exige ver o quadro.
+ * Automações das tasks próprias (só leitura), como a lista da tela Tarefas: todas as regras, que valem para a lista
+ * inteira, com gatilho, condições, ações, quantas vezes rodou e as últimas execuções de cada uma (com a task e a
+ * mensagem de erro). No gatilho "uma task for criada" vem onde a task nasce (`stage`). Exige ver as tasks.
  */
 #[Name('board-automations')]
-#[Description('Lista as automações de um quadro do Metrics (funil, backlog ou tarefas; padrão tarefas), só para leitura: nome, se está ligada, gatilho, condições, ações, quantas vezes rodou e as últimas execuções (ok ou erro, com a task e a mensagem). Informe automation_id para ver só uma, com mais execuções. Criar ou alterar automações é feito na tela Quadros. Exige ver o quadro.')]
+#[Description('Lista as automações das tasks do Metrics, só para leitura: todas as regras (valem para a lista inteira), com nome, se está ligada, gatilho, condições, ações, quantas vezes rodou e as últimas execuções (ok ou erro, com a task e a mensagem). No gatilho task_created, trigger.stage diz onde a task nasce: funil = Nova Demanda / formulário, tarefas = task criada na lista. Informe automation_id para ver só uma, com mais execuções. Criar ou alterar automações é feito na tela Tarefas. Exige ver as tasks.')]
 #[IsReadOnly]
 class BoardAutomationsTool extends OwnTaskTool
 {
@@ -40,25 +41,18 @@ class BoardAutomationsTool extends OwnTaskTool
     protected function run(Request $request, User $user): array
     {
         $data = $request->validate([
-            'board' => ['nullable', Rule::enum(TaskBoard::class)],
             'automation_id' => ['nullable', 'integer', 'min:1'],
-        ], ['board.enum' => 'Informe o quadro: funil, backlog ou tarefas.']);
-        $board = TaskBoard::from($data['board'] ?? TaskBoard::Tasks->value);
+        ]);
         $single = isset($data['automation_id']);
-        if ($single) {
-            $automation = BoardAutomation::query()->find((int) $data['automation_id']);
-            if ($automation === null) {
-                throw new RuntimeException('Automação não encontrada.');
-            }
-            $board = $automation->board;
+        if ($single && ! BoardAutomation::query()->whereKey((int) $data['automation_id'])->exists()) {
+            throw new RuntimeException('Automação não encontrada.');
         }
-        OwnTasks::authorize($user, 'viewAny', [Task::class, $board]);
-        $automations = BoardAutomation::query()->where('board', $board->value)
+        OwnTasks::authorize($user, 'viewAny', [Task::class, TaskBoard::Tasks]);
+        $automations = BoardAutomation::query()
             ->when($single, fn ($query) => $query->whereKey((int) $data['automation_id']))
             ->orderBy('position')->orderBy('id')->get();
 
         return [
-            'quadro' => ['id' => $board->value, 'nome' => $board->label()],
             'total' => $automations->count(),
             'automacoes' => $automations->map(fn (BoardAutomation $automation): array => $this->present($automation, $single ? self::RUNS_SINGLE : self::RUNS_PER_AUTOMATION))->all(),
         ];
@@ -75,7 +69,7 @@ class BoardAutomationsTool extends OwnTaskTool
             'id' => $automation->id,
             'name' => $automation->name,
             'enabled' => $automation->enabled,
-            'trigger' => (object) $automation->trigger,
+            'trigger' => (object) BoardAutomationCatalog::presentTrigger($automation),
             'conditions' => $automation->conditions,
             'actions' => $automation->actions,
             'runsCount' => $automation->runs_count,
@@ -95,7 +89,6 @@ class BoardAutomationsTool extends OwnTaskTool
     public function schema(JsonSchema $schema): array
     {
         return [
-            'board' => $schema->string()->enum(TaskBoard::values())->description('Quadro: funil, backlog ou tarefas (padrão tarefas).'),
             'automation_id' => $schema->integer()->description('Id de uma automação (da lista), para ver só ela com mais execuções.'),
         ];
     }

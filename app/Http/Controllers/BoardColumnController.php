@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
 /**
- * Gestão das colunas de cada quadro (Configurações e a própria tabela da tela Quadros): listar, criar, renomear, mudar
+ * Gestão das colunas (Configurações e a própria tabela da tela Quadros): fixas e personalizadas formam um conjunto
+ * único para todas as tasks, guardado em Tarefas (BoardColumns::CUSTOM_BOARD); o `board` da requisição é ignorado. Listar, criar, renomear, mudar
  * o tipo quando os valores se convertem, opções e cores, etiquetas na célula, duplicar, reordenar, ocultar e arquivar.
  * Alterar exige a tela Configurações ou poder editar as tasks do quadro (gate manage-board-columns). As fixas só mudam
  * nome, ordem, ocultar e as etiquetas (status, tipo, prioridade, planejada).
@@ -44,17 +45,21 @@ class BoardColumnController extends Controller
         ]);
     }
 
+    /**
+     * Cria uma coluna personalizada. Ela é global (guardada em Tarefas, vale para as tasks de todos os quadros), então
+     * a permissão é a de gerenciar as colunas de Tarefas, seja qual for o quadro aberto na tela.
+     */
     public function store(Request $request): JsonResponse
     {
-        $board = $this->board($request, true);
-        Gate::authorize('manage-board-columns', $board);
+        $this->board($request);
+        Gate::authorize('manage-board-columns', BoardColumns::CUSTOM_BOARD);
         $data = $request->validate([
             'label' => ['required', 'string', 'max:120'],
             'type' => ['required', Rule::in(array_column(BoardColumnType::custom(), 'value'))],
             'hidden' => ['sometimes', 'boolean'],
             ...$this->optionRules(),
         ], $this->messages());
-        $column = $this->columns->create($board, $data);
+        $column = $this->columns->create($data);
 
         return response()->json(['column' => $this->columns->admin($column)], 201);
     }
@@ -78,7 +83,7 @@ class BoardColumnController extends Controller
 
     public function reorder(Request $request): JsonResponse
     {
-        $board = $this->board($request, true);
+        $board = $this->board($request);
         Gate::authorize('manage-board-columns', $board);
         $data = $request->validate([
             'ids' => ['required', 'array', 'min:1', 'max:500'],
@@ -130,13 +135,15 @@ class BoardColumnController extends Controller
         return response()->json(['options' => $labels->apply($boardColumn, array_values($data['options']))]);
     }
 
-    private function board(Request $request, bool $required = false): TaskBoard
+    /**
+     * Quadro das colunas: sempre Tarefas (BoardColumns::CUSTOM_BOARD), onde fica o conjunto único. O `board` que
+     * chamadas antigas ainda mandam é conferido, mas não muda nada.
+     */
+    private function board(Request $request): TaskBoard
     {
-        $data = $request->validate(['board' => [$required ? 'required' : 'nullable', Rule::enum(TaskBoard::class)]], [
-            'board.required' => 'Informe o quadro.', 'board.enum' => 'Quadro inválido.',
-        ]);
+        $request->validate(['board' => ['nullable', Rule::enum(TaskBoard::class)]], ['board.enum' => 'Etapa inválida.']);
 
-        return TaskBoard::from($data['board'] ?? TaskBoard::Tasks->value);
+        return BoardColumns::CUSTOM_BOARD;
     }
 
     /**

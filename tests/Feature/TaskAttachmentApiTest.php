@@ -10,6 +10,7 @@ use App\Screen;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -100,6 +101,16 @@ class TaskAttachmentApiTest extends TestCase
         $this->assertSame('png-bytes', $response->getContent());
     }
 
+    public function test_download_button_downloads_even_an_image(): void
+    {
+        $attachment = TaskAttachment::factory()->create(['name' => 'print.png', 'mime' => 'image/png', 'data' => 'png-bytes']);
+        $viewer = User::factory()->withScreens(Screen::RawData)->create();
+
+        $downloadUrl = $this->actingAs($viewer)->getJson("/api/tasks/{$attachment->task_id}/attachments")->json('attachments.0.downloadUrl');
+
+        $this->get($downloadUrl)->assertOk()->assertHeader('Content-Disposition', 'attachment; filename=print.png');
+    }
+
     public function test_other_files_download_as_attachment_with_an_escaped_name(): void
     {
         $attachment = TaskAttachment::factory()->create(['name' => 'relatório "final".svg', 'mime' => 'image/svg+xml', 'data' => '<svg></svg>']);
@@ -109,6 +120,101 @@ class TaskAttachmentApiTest extends TestCase
         $response->assertOk()
             ->assertHeader('Content-Type', 'image/svg+xml')
             ->assertHeader('Content-Disposition', 'attachment; filename="relatorio _final_.svg"; filename*=utf-8\'\'relat%C3%B3rio%20%22final%22.svg');
+    }
+
+    public function test_preview_requires_viewing_tasks(): void
+    {
+        $attachment = TaskAttachment::factory()->create(['name' => 'nota.txt', 'mime' => 'text/plain', 'data' => 'oi']);
+
+        $this->get("/api/task-attachments/{$attachment->id}/preview")->assertUnauthorized();
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)->withTaskPermissions([])->create())
+            ->get("/api/task-attachments/{$attachment->id}/preview")->assertForbidden();
+    }
+
+    public function test_preview_of_a_deleted_comment_attachment_is_not_found(): void
+    {
+        $comment = TaskComment::factory()->create();
+        $attachment = TaskAttachment::factory()->create(['task_id' => $comment->task_id, 'task_comment_id' => $comment->id]);
+        $comment->delete();
+
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)->create())->get("/api/task-attachments/{$attachment->id}/preview")->assertNotFound();
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: string, 3: string}>
+     */
+    public static function previewTypes(): array
+    {
+        return [
+            'texto vira texto puro' => ['notas.md', 'text/plain', 'text', 'text/plain; charset=utf-8'],
+            'json vira texto puro' => ['dados.json', 'application/json', 'text', 'text/plain; charset=utf-8'],
+            'html dentro de .txt continua texto' => ['pagina.txt', 'text/html', 'text', 'text/plain; charset=utf-8'],
+            'svg como imagem' => ['logo.svg', 'image/svg+xml', 'image', 'image/svg+xml'],
+            'pdf' => ['laudo.pdf', 'application/pdf', 'pdf', 'application/pdf'],
+            'vídeo pela extensão quando o tipo é genérico' => ['demo.mov', 'application/octet-stream', 'video', 'video/quicktime'],
+            'áudio' => ['audio.mp3', 'audio/mpeg', 'audio', 'audio/mpeg'],
+        ];
+    }
+
+    #[DataProvider('previewTypes')]
+    public function test_preview_opens_inline_with_the_type_of_its_category(string $name, string $mime, string $preview, string $contentType): void
+    {
+        $attachment = TaskAttachment::factory()->create(['name' => $name, 'mime' => $mime, 'data' => 'conteúdo']);
+        $viewer = User::factory()->withScreens(Screen::RawData)->create();
+
+        $this->actingAs($viewer)->getJson("/api/tasks/{$attachment->task_id}/attachments")
+            ->assertJsonPath('attachments.0.preview', $preview)
+            ->assertJsonPath('attachments.0.previewUrl', route('task-attachments.preview', $attachment));
+        $response = $this->get("/api/task-attachments/{$attachment->id}/preview");
+
+        $response->assertOk()
+            ->assertHeader('Content-Type', $contentType)
+            ->assertHeader('Content-Disposition', "inline; filename={$name}")
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertSame('conteúdo', $response->getContent());
+    }
+
+    public function test_legacy_html_preview_runs_scripts_only_in_an_opaque_origin(): void
+    {
+        $attachment = TaskAttachment::factory()->create(['name' => 'relatorio.html', 'mime' => 'text/html', 'data' => '<script>alert(1)</script>']);
+
+        $response = $this->actingAs(User::factory()->withScreens(Screen::RawData)->create())->get("/api/task-attachments/{$attachment->id}/preview");
+
+        $response->assertOk()
+            ->assertHeader('Content-Type', 'text/html; charset=utf-8')
+            ->assertHeader('Content-Disposition', 'inline; filename=relatorio.html')
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Content-Security-Policy', 'sandbox allow-scripts allow-popups allow-forms allow-modals');
+    }
+
+    public function test_file_the_browser_cannot_show_has_no_preview_and_downloads(): void
+    {
+        $attachment = TaskAttachment::factory()->create(['name' => 'planilha.xlsx', 'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'data' => 'xlsx']);
+        $viewer = User::factory()->withScreens(Screen::RawData)->create();
+
+        $this->actingAs($viewer)->getJson("/api/tasks/{$attachment->task_id}/attachments")
+            ->assertJsonPath('attachments.0.preview', 'none')
+            ->assertJsonPath('attachments.0.previewUrl', null);
+        $this->get("/api/task-attachments/{$attachment->id}/preview")
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/octet-stream')
+            ->assertHeader('Content-Disposition', 'attachment; filename=planilha.xlsx');
+    }
+
+    public function test_bucket_preview_redirects_with_inline_overrides(): void
+    {
+        Storage::disk('attachments')->buildTemporaryUrlsUsing(
+            fn (string $path, mixed $expiration, array $options): string => "https://bucket.test/{$path}?".http_build_query($options),
+        );
+        $attachment = TaskAttachment::factory()->create(['name' => 'pagina.html', 'mime' => 'text/html', 'path' => 'abc.html', 'data' => null]);
+
+        $location = $this->actingAs(User::factory()->withScreens(Screen::RawData)->create())
+            ->get("/api/task-attachments/{$attachment->id}/preview")->assertRedirect()->headers->get('Location');
+
+        $this->assertSame('https://bucket.test/abc.html?'.http_build_query([
+            'ResponseContentType' => 'text/html',
+            'ResponseContentDisposition' => 'inline; filename=pagina.html',
+        ]), $location);
     }
 
     public function test_attachment_of_a_deleted_comment_is_not_found(): void

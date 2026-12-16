@@ -164,7 +164,7 @@ window.Bombeiro = (() => {
     }
     window.rememberScreenSprint?.('bombeiro', state.sprint);
     const sprintLabel = state.sprint === 'all' ? 'Todas as sprints' : state.sprint === 'unassigned' ? 'Sem sprint' : `Sprint ${state.sprint || '—'}`;
-    el('fire-context').textContent = `${state.boardName || 'Quadro de tarefas'} · ${sprintLabel} · demandas de Suporte`;
+    el('fire-context').textContent = `${state.boardName || 'Tarefas'} · ${sprintLabel} · demandas de Suporte`;
     if (state.active) el('tb-right').textContent = state.sprint === 'all' ? 'Todas' : state.sprint === 'unassigned' ? 'Sem sprint' : `S${state.sprint || '—'}`;
     el('fire-last-sync').textContent = state.lastSuccess
       ? `Última atualização: ${state.lastSuccess.toLocaleString('pt-BR')}${state.stale ? ' · dados desatualizados' : ''}`
@@ -328,7 +328,7 @@ window.Bombeiro = (() => {
       const accepted = tracker.accept(allRows);
       state.rows = accepted.support;
       state.allRows = allRows;
-      state.boardName = String(result.boardName || 'Quadro de tarefas');
+      state.boardName = String(result.boardName || 'Tarefas');
       state.lastSuccess = new Date(result.syncedAt);
       state.stale = false;
       state.newIds = new Set(accepted.fresh.map(row => String(row.Id)));

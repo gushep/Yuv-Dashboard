@@ -57,6 +57,6 @@ class BoardColumnsDefaultOrderTest extends TestCase
         $this->assertSame(10, (int) BoardColumn::query()->where('board', TaskBoard::Tasks->value)->where('key', 'id')->value('position'));
         $this->assertSame(120, (int) BoardColumn::query()->where('board', TaskBoard::Tasks->value)->where('key', 'client')->value('position'));
         $this->assertSame('campo_extra', BoardColumn::query()->find($custom->id)?->key);
-        $this->assertSame(250, (int) BoardColumn::query()->find($custom->id)?->position);
+        $this->assertSame((count(BoardColumns::SYSTEM_ORDER) + 2) * 10, (int) BoardColumn::query()->find($custom->id)?->position);
     }
 }

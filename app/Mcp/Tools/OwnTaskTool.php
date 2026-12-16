@@ -13,7 +13,7 @@ use RuntimeException;
 
 /**
  * Ferramenta do MCP que só existe com as tasks próprias do Metrics (METRICS_TASKS_SOURCE=metrics): aparece para quem
- * tem a tela Tarefas e a ação liberada em algum quadro; a permissão na task é conferida pela TaskPolicy em cada chamada.
+ * tem a tela Tarefas e a ação liberada nas permissões de tasks; a permissão na task é conferida pela TaskPolicy em cada chamada.
  */
 abstract class OwnTaskTool extends Tool
 {
@@ -40,7 +40,7 @@ abstract class OwnTaskTool extends Tool
             return Response::error('As tasks próprias do Metrics ainda não estão ligadas; use as ferramentas de cards do Monday.');
         }
         if (! $this->shouldRegister($request)) {
-            return Response::error('Sua conta não tem essa permissão nas tasks do Metrics (tela Tarefas e a ação liberada em algum quadro).');
+            return Response::error('Sua conta não tem essa permissão nas tasks do Metrics (tela Tarefas e a ação liberada nas permissões de tasks).');
         }
 
         try {

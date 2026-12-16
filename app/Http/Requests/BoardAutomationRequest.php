@@ -12,9 +12,11 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 /**
- * Criação e edição de uma automação do quadro. O quadro só é escolhido na criação; na edição vale mandar só uma parte
- * (ex.: ligar/desligar). Gatilho, condições e ações seguem o BoardAutomationCatalog, e os valores são conferidos no
- * tipo de cada campo e nas opções do quadro (status, tipo, prioridade, planejada).
+ * Criação e edição de uma automação das tasks; na edição vale mandar só uma parte (ex.: ligar/desligar). As regras
+ * valem para todas as tasks, sem quadro. Só o gatilho "uma task for criada" diz onde a task nasce (`trigger.stage`:
+ * BoardAutomationCatalog::CREATION_STAGES), guardado na coluna `board` da regra; o `board` antigo da requisição só é
+ * lido como essa etapa, quando ela não vem. Gatilho, condições e ações seguem o BoardAutomationCatalog, e os valores
+ * são conferidos no tipo de cada campo e nas opções do catálogo único (status, tipo, prioridade, planejada).
  */
 class BoardAutomationRequest extends FormRequest
 {
@@ -32,11 +34,12 @@ class BoardAutomationRequest extends FormRequest
         $fields = array_keys(BoardAutomationCatalog::FIELDS);
 
         return [
-            'board' => [$this->editedAutomation() ? 'prohibited' : 'required', Rule::enum(TaskBoard::class)],
+            'board' => ['nullable', Rule::enum(TaskBoard::class)],
             'name' => [$presence, 'string', 'max:120'],
             'enabled' => ['sometimes', 'boolean'],
             'trigger' => [$presence, 'array'],
             'trigger.type' => ['required_with:trigger', Rule::in(array_keys(BoardAutomationCatalog::TRIGGERS))],
+            'trigger.stage' => ['nullable', Rule::enum(TaskBoard::class)],
             'trigger.field' => ['nullable', 'required_if:trigger.type,field_changed,date_arrives', Rule::in($fields)],
             'trigger.from' => ['nullable'],
             'trigger.to' => ['nullable'],
@@ -55,8 +58,6 @@ class BoardAutomationRequest extends FormRequest
             'actions.*.actor' => ['sometimes', 'boolean'],
             'actions.*.assignees' => ['sometimes', 'boolean'],
             'actions.*.all' => ['sometimes', 'boolean'],
-            'actions.*.board' => ['nullable', Rule::enum(TaskBoard::class)],
-            'actions.*.status' => ['nullable', 'string', 'max:80'],
             'actions.*.message' => ['nullable', 'string', 'max:500'],
             'actions.*.text' => ['nullable', 'string', 'max:5000'],
         ];
@@ -68,8 +69,8 @@ class BoardAutomationRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'board.required' => 'Informe o quadro da automação.',
-            'board.prohibited' => 'O quadro da automação não muda: duplique a regra no outro quadro.',
+            'board.enum' => 'Escolha onde a task nasce: Nova Demanda / formulário ou task criada na lista.',
+            'trigger.stage.enum' => 'Escolha onde a task nasce: Nova Demanda / formulário ou task criada na lista.',
             'name.required' => 'Dê um nome para a automação.',
             'name.max' => 'O nome deve ter no máximo :max caracteres.',
             'trigger.required' => 'Escolha quando a automação roda.',
@@ -85,7 +86,7 @@ class BoardAutomationRequest extends FormRequest
     }
 
     /**
-     * Confere o que depende do tipo: valores de cada campo, quadro de destino e as pessoas das ações.
+     * Confere o que depende do tipo: valores de cada campo e as pessoas das ações.
      *
      * @return list<callable(Validator): void>
      */
@@ -95,10 +96,9 @@ class BoardAutomationRequest extends FormRequest
             if ($validator->errors()->isNotEmpty()) {
                 return;
             }
-            $board = $this->board();
             $trigger = $this->input('trigger');
             if (is_array($trigger)) {
-                $this->checkTrigger($validator, $trigger, $board);
+                $this->checkTrigger($validator, $trigger);
             }
             foreach ((array) $this->input('conditions', []) as $index => $condition) {
                 if (! in_array($condition['operator'], BoardAutomationCatalog::UNARY_OPERATORS, true) && ! filled($condition['value'] ?? null) && ($condition['value'] ?? null) !== false) {
@@ -106,7 +106,7 @@ class BoardAutomationRequest extends FormRequest
                 }
             }
             foreach ((array) $this->input('actions', []) as $index => $action) {
-                foreach ($this->actionErrors($action, $board) as $message) {
+                foreach ($this->actionErrors($action) as $message) {
                     $validator->errors()->add("actions.{$index}", $message);
                 }
             }
@@ -114,15 +114,20 @@ class BoardAutomationRequest extends FormRequest
     }
 
     /**
-     * Dados prontos para gravar: só as chaves que cada gatilho, condição e ação usam, já no tipo certo.
+     * Dados prontos para gravar: só as chaves que cada gatilho, condição e ação usam, já no tipo certo. Com o gatilho
+     * vem a etapa da regra (`board`): onde a task nasce no "uma task for criada" e `tarefas` nos demais.
      *
      * @return array<string, mixed>
      */
     public function automation(): array
     {
-        $data = $this->safe()->only(['board', 'name', 'enabled']);
+        $data = $this->safe()->only(['name', 'enabled']);
         if ($this->has('trigger')) {
-            $data['trigger'] = $this->cleanTrigger((array) $this->input('trigger'));
+            $trigger = (array) $this->input('trigger');
+            $data['trigger'] = $this->cleanTrigger($trigger);
+            $data['board'] = BoardAutomationCatalog::stageFor($trigger, $trigger['stage'] ?? $this->input('board') ?? $this->editedAutomation()?->board->value);
+        } elseif (! $this->editedAutomation()) {
+            $data['board'] = TaskBoard::Tasks;
         }
         if ($this->has('conditions')) {
             $data['conditions'] = array_map(fn (array $condition): array => in_array($condition['operator'], BoardAutomationCatalog::UNARY_OPERATORS, true)
@@ -140,7 +145,7 @@ class BoardAutomationRequest extends FormRequest
     /**
      * @param  array<string, mixed>  $trigger
      */
-    private function checkTrigger(Validator $validator, array $trigger, TaskBoard $board): void
+    private function checkTrigger(Validator $validator, array $trigger): void
     {
         $type = $trigger['type'];
         if ($type === 'date_arrives' && ! in_array($trigger['field'], BoardAutomationCatalog::fieldsOfType('date'), true)) {
@@ -152,15 +157,15 @@ class BoardAutomationRequest extends FormRequest
                 $validator->errors()->add('trigger.to', 'Escolha o status do gatilho.');
             }
             foreach ($statuses as $status) {
-                if (! TaskFieldOption::allows('status', $board, $status)) {
-                    $validator->errors()->add('trigger.to', "O status \"{$status}\" não existe no quadro {$board->label()}.");
+                if (! TaskFieldOption::allows('status', null, $status)) {
+                    $validator->errors()->add('trigger.to', "O status \"{$status}\" não é uma opção válida.");
                 }
             }
         }
         if ($type === 'field_changed') {
             foreach (['from', 'to'] as $key) {
                 $value = $trigger[$key] ?? null;
-                if (filled($value) && ($message = $this->valueError((string) $trigger['field'], $value, $board)) !== null) {
+                if (filled($value) && ($message = $this->valueError((string) $trigger['field'], $value)) !== null) {
                     $validator->errors()->add("trigger.{$key}", $message);
                 }
             }
@@ -171,41 +176,22 @@ class BoardAutomationRequest extends FormRequest
      * @param  array<string, mixed>  $action
      * @return list<string>
      */
-    private function actionErrors(array $action, TaskBoard $board): array
+    private function actionErrors(array $action): array
     {
         $field = $action['field'] ?? null;
 
         return array_values(array_filter(match ($action['type']) {
-            'set_field' => [$field === null ? 'Escolha o campo.' : $this->valueError($field, $action['value'] ?? null, $board, true)],
+            'set_field' => [$field === null ? 'Escolha o campo.' : $this->valueError($field, $action['value'] ?? null, true)],
             'clear_field' => [$field === null ? 'Escolha o campo.' : (in_array($field, BoardAutomationCatalog::REQUIRED_FIELDS, true) ? 'O nome da task não pode ficar vazio.' : null)],
             'assign', 'unassign' => [($action['users'] ?? []) === [] && ! ($action['actor'] ?? false) && ! ($action['all'] ?? false) ? 'Escolha quem atribuir ou remover.' : null],
-            'move_board', 'derive' => $this->targetErrors($action, $board),
             'notify' => [($action['users'] ?? []) === [] && ! ($action['actor'] ?? false) && ! ($action['assignees'] ?? false) ? 'Escolha quem notificar.' : null],
             'comment' => [blank($action['text'] ?? null) ? 'Escreva o comentário.' : null],
             default => [],
         }));
     }
 
-    /**
-     * @param  array<string, mixed>  $action
-     * @return list<string|null>
-     */
-    private function targetErrors(array $action, TaskBoard $board): array
-    {
-        $target = TaskBoard::tryFrom((string) ($action['board'] ?? ''));
-        if ($target === null) {
-            return ['Escolha o quadro de destino.'];
-        }
-        if ($action['type'] === 'move_board' && $target === $board) {
-            return ['Escolha um quadro diferente deste para mover.'];
-        }
-        $status = $action['status'] ?? null;
-
-        return [filled($status) && ! TaskFieldOption::allows('status', $target, (string) $status) ? "O status \"{$status}\" não existe no quadro {$target->label()}." : null];
-    }
-
     /** Erro do valor no tipo do campo, ou null quando o valor serve. */
-    private function valueError(string $field, mixed $value, TaskBoard $board, bool $required = false): ?string
+    private function valueError(string $field, mixed $value, bool $required = false): ?string
     {
         $type = BoardAutomationCatalog::FIELDS[$field]['type'];
         if ($value === null || $value === '') {
@@ -213,7 +199,7 @@ class BoardAutomationRequest extends FormRequest
         }
 
         return match ($type) {
-            'option' => TaskFieldOption::allows($field, $board, (string) $value) ? null : "\"{$value}\" não é uma opção de ".BoardAutomationCatalog::FIELDS[$field]['label']." no quadro {$board->label()}.",
+            'option' => TaskFieldOption::allows($field, null, (string) $value) ? null : "\"{$value}\" não é uma opção válida de ".BoardAutomationCatalog::FIELDS[$field]['label'].'.',
             'number' => is_numeric($value) && (float) $value >= 0 ? null : 'Informe um número de horas válido.',
             'bool' => filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === null ? 'Escolha sim ou não.' : null,
             'date' => $value === BoardAutomationCatalog::TODAY || preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $value) === 1 ? null : 'Informe uma data válida ou "hoje".',
@@ -249,7 +235,6 @@ class BoardAutomationRequest extends FormRequest
             'clear_field' => ['type' => 'clear_field', 'field' => $action['field']],
             'assign' => ['type' => 'assign', 'users' => $users, 'actor' => (bool) ($action['actor'] ?? false)],
             'unassign' => ['type' => 'unassign', 'users' => $users, 'actor' => (bool) ($action['actor'] ?? false), 'all' => (bool) ($action['all'] ?? false)],
-            'move_board', 'derive' => ['type' => $action['type'], 'board' => $action['board'], 'status' => filled($action['status'] ?? null) ? (string) $action['status'] : null],
             'notify' => ['type' => 'notify', 'users' => $users, 'assignees' => (bool) ($action['assignees'] ?? false), 'actor' => (bool) ($action['actor'] ?? false), 'message' => filled($action['message'] ?? null) ? trim((string) $action['message']) : null],
             'comment' => ['type' => 'comment', 'text' => trim((string) $action['text'])],
             default => ['type' => $action['type']],
@@ -278,11 +263,6 @@ class BoardAutomationRequest extends FormRequest
         $list = is_array($value) ? $value : [$value];
 
         return array_values(array_unique(array_filter(array_map(fn (mixed $status): string => trim((string) $status), $list), fn (string $status): bool => $status !== '')));
-    }
-
-    private function board(): TaskBoard
-    {
-        return $this->editedAutomation()?->board ?? TaskBoard::from((string) $this->input('board'));
     }
 
     private function editedAutomation(): ?BoardAutomation

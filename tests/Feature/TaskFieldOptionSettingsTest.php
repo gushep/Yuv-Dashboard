@@ -30,7 +30,8 @@ class TaskFieldOptionSettingsTest extends TestCase
 
     public function test_archiving_an_option_preserves_existing_tasks_and_their_history(): void
     {
-        $option = TaskFieldOption::factory()->create(['field' => 'status', 'board' => 'tarefas', 'label' => 'Pronto']);
+        TaskFieldOption::query()->where('field', 'status')->delete();
+        $option = TaskFieldOption::factory()->create(['field' => 'status', 'board' => null, 'label' => 'Pronto']);
         $task = Task::factory()->create(['status' => 'Pronto']);
         $events = $task->events()->count();
         $this->actingAs(User::factory()->withScreens(Screen::Settings)->create());
@@ -49,18 +50,20 @@ class TaskFieldOptionSettingsTest extends TestCase
         $this->actingAs(User::factory()->withScreens(Screen::Settings)->create());
         $payload = ['field' => 'status', 'board' => null, 'label' => 'Pronto', 'color' => '#579bfc', 'position' => 0];
         $this->postJson('/api/settings/task-field-options', $payload)->assertCreated();
-        $this->postJson('/api/settings/task-field-options', $payload)->assertUnprocessable()->assertJsonValidationErrors(['label' => 'Este rótulo já existe neste campo e quadro.']);
-        $this->postJson('/api/settings/task-field-options', [...$payload, 'field' => 'senha', 'board' => 'financeiro', 'color' => 'red'])->assertUnprocessable()->assertJsonValidationErrors(['field', 'board', 'color']);
+        $this->postJson('/api/settings/task-field-options', $payload)->assertUnprocessable()->assertJsonValidationErrors(['label' => 'Este rótulo já existe neste campo.']);
+        $this->postJson('/api/settings/task-field-options', [...$payload, 'board' => 'tarefas'])->assertUnprocessable()->assertJsonValidationErrors(['label']);
+        $this->postJson('/api/settings/task-field-options', [...$payload, 'field' => 'senha', 'color' => 'red'])->assertUnprocessable()->assertJsonValidationErrors(['field', 'color']);
     }
 
-    public function test_board_options_load_active_labels_with_one_query_and_fall_back_per_field(): void
+    public function test_field_options_load_the_active_global_labels_with_one_query(): void
     {
         $viewer = User::factory()->withScreens(Screen::RawData)->create();
-        TaskFieldOption::factory()->create(['field' => 'status', 'board' => null, 'label' => 'Geral']);
-        TaskFieldOption::factory()->create(['field' => 'status', 'board' => 'tarefas', 'label' => 'Segundo', 'position' => 2]);
-        TaskFieldOption::factory()->create(['field' => 'status', 'board' => 'tarefas', 'label' => 'Primeiro', 'position' => 1]);
-        TaskFieldOption::factory()->create(['field' => 'type', 'board' => 'tarefas', 'label' => 'Arquivado', 'archived_at' => now()]);
-        TaskFieldOption::factory()->create(['field' => 'type', 'board' => 'funil', 'label' => 'Outro quadro']);
+        TaskFieldOption::query()->delete();
+        TaskFieldOption::factory()->create(['field' => 'status', 'board' => null, 'label' => 'Segundo', 'position' => 2]);
+        TaskFieldOption::factory()->create(['field' => 'status', 'board' => null, 'label' => 'Primeiro', 'position' => 1]);
+        TaskFieldOption::factory()->create(['field' => 'status', 'board' => 'tarefas', 'label' => 'Antigo de Tarefas']);
+        TaskFieldOption::factory()->create(['field' => 'type', 'board' => null, 'label' => 'Arquivado', 'archived_at' => now()]);
+        TaskFieldOption::factory()->create(['field' => 'type', 'board' => 'funil', 'label' => 'Antigo do Funil']);
         TaskFieldOption::factory()->create(['field' => 'type', 'board' => null, 'label' => 'Geral ativo']);
 
         DB::enableQueryLog();
@@ -92,6 +95,7 @@ class TaskFieldOptionSettingsTest extends TestCase
 
         $migration->up();
         $migration->up();
+        (require database_path('migrations/2026_12_15_140000_make_task_field_options_global.php'))->up();
 
         $this->actingAs(User::factory()->withScreens(Screen::RawData)->create())
             ->getJson('/api/task-field-options?board=tarefas')->assertOk()

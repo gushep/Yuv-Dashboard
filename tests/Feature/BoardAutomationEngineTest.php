@@ -34,13 +34,11 @@ class BoardAutomationEngineTest extends TestCase
     {
         $rules = BoardAutomation::query()->orderBy('board')->orderBy('position')->get();
 
-        $this->assertCount(count(DefaultBoardAutomations::rules()), $rules);
-        foreach (TaskBoard::cases() as $board) {
-            $this->assertTrue($rules->contains(fn (BoardAutomation $rule): bool => $rule->board === $board && $rule->name === 'Data de início ao entrar em andamento' && $rule->enabled));
-            $this->assertTrue($rules->contains(fn (BoardAutomation $rule): bool => $rule->board === $board && $rule->name === 'Data de conclusão ao implementar' && $rule->enabled));
+        // Quadro único: as cópias das duas regras de data no Funil e no Backlog são apagadas e só a de Tarefas fica.
+        $this->assertCount(count(DefaultBoardAutomations::rules()) - 4, $rules);
+        foreach (['Data de início ao entrar em andamento', 'Data de conclusão ao implementar'] as $name) {
+            $this->assertSame(['tarefas' => true], $rules->where('name', $name)->mapWithKeys(fn (BoardAutomation $rule): array => [$rule->board->value => $rule->enabled])->all());
         }
-        $this->assertSame(['Validado'], $rules->firstWhere('name', 'Demanda validada vira item do Backlog')->trigger['to']);
-        $this->assertFalse($rules->firstWhere('name', 'Demanda validada vira item do Backlog')->enabled);
         $this->assertFalse($rules->firstWhere('name', 'Modelo de descrição na task nova')->enabled);
     }
 
@@ -54,7 +52,7 @@ class BoardAutomationEngineTest extends TestCase
         $this->assertNull($task->fresh()->starts_on);
     }
 
-    public function test_imported_date_rules_also_work_on_the_backlog_board(): void
+    public function test_imported_date_rules_also_work_on_tasks_in_the_backlog_stage(): void
     {
         $task = Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'Backlog']);
 
@@ -116,17 +114,6 @@ class BoardAutomationEngineTest extends TestCase
 
         $this->assertTrue($bug->fresh()->production_bug);
         $this->assertFalse($otherClient->fresh()->production_bug);
-    }
-
-    public function test_moving_to_the_board_triggers_the_destination_rules(): void
-    {
-        BoardAutomation::factory()->inBoard(TaskBoard::Backlog)->triggeredBy(['type' => 'moved_to_board'])
-            ->doing([['type' => 'set_field', 'field' => 'priority', 'value' => 'Alta'], ['type' => 'clear_field', 'field' => 'planned']])->create();
-        $task = Task::factory()->create(['priority' => 'Baixa']);
-
-        app(TaskService::class)->move($task, TaskBoard::Backlog);
-
-        $this->assertSame(['Alta', null], [$task->fresh()->priority, $task->fresh()->planned]);
     }
 
     public function test_assigning_a_person_triggers_rules_that_chain_into_the_imported_date_rule(): void
@@ -219,25 +206,19 @@ class BoardAutomationEngineTest extends TestCase
         $this->assertSame('automation', $task->events()->where('field', 'assignees')->sole()->source);
     }
 
-    public function test_actions_move_and_derive_tasks_and_remove_everyone(): void
+    public function test_rules_saved_in_another_board_apply_to_tasks_in_any_stage(): void
     {
         $creator = User::factory()->create();
         BoardAutomation::factory()->inBoard(TaskBoard::Funnel)->triggeredBy(['type' => 'status_changed', 'to' => ['Validado'], 'on_create' => false])
-            ->doing([['type' => 'derive', 'board' => 'backlog', 'status' => null], ['type' => 'unassign', 'users' => [], 'actor' => false, 'all' => true]])
+            ->doing([['type' => 'unassign', 'users' => [], 'actor' => false, 'all' => true]])
             ->create(['created_by' => $creator->id]);
-        BoardAutomation::factory()->triggeredBy(['type' => 'status_changed', 'to' => ['Descontinuado'], 'on_create' => false])
-            ->doing([['type' => 'move_board', 'board' => 'backlog', 'status' => 'Backlog']])->create();
-        $demand = Task::factory()->inBoard(TaskBoard::Funnel)->create(['status' => 'Novo', 'name' => 'Exportar relatório']);
-        $demand->assignees()->sync([$creator->id]);
-        $task = Task::factory()->create(['status' => 'Em progresso']);
+        $task = Task::factory()->create(['status' => 'Novo']);
+        $task->assignees()->sync([$creator->id]);
 
-        $demand->update(['status' => 'Validado']);
-        $task->update(['status' => 'Descontinuado']);
+        $task->update(['status' => 'Validado']);
 
-        $derived = $demand->derived()->sole();
-        $this->assertSame([TaskBoard::Backlog, 'Exportar relatório', $creator->id], [$derived->board, $derived->name, $derived->created_by]);
-        $this->assertSame([], $demand->assignees()->pluck('users.id')->all());
-        $this->assertSame([TaskBoard::Backlog, 'Backlog'], [$task->fresh()->board, $task->fresh()->status]);
+        $this->assertSame([], $task->assignees()->pluck('users.id')->all());
+        $this->assertSame(1, Task::query()->count());
     }
 
     public function test_rules_that_trigger_each_other_run_once_per_chain(): void
@@ -258,16 +239,16 @@ class BoardAutomationEngineTest extends TestCase
     public function test_chained_actions_stop_at_the_depth_limit_and_log_the_error(): void
     {
         $creator = User::factory()->create();
-        BoardAutomation::factory()->inBoard(TaskBoard::Tasks)->triggeredBy(['type' => 'task_created'])
-            ->doing([['type' => 'derive', 'board' => 'backlog', 'status' => null]])->create(['created_by' => $creator->id]);
-        $backlogRule = BoardAutomation::factory()->inBoard(TaskBoard::Backlog)->triggeredBy(['type' => 'task_created'])
-            ->doing([['type' => 'derive', 'board' => 'tarefas', 'status' => null]])->create(['created_by' => $creator->id]);
+        $rules = collect(range(1, BoardAutomationEngine::MAX_DEPTH + 1))->map(fn (int $position): BoardAutomation => BoardAutomation::factory()
+            ->triggeredBy(['type' => 'comment_created'])->doing([['type' => 'comment', 'text' => "Regra {$position}"]])
+            ->create(['created_by' => $creator->id, 'position' => $position]));
+        $task = Task::factory()->create();
 
-        Task::factory()->create();
+        app(TaskCommentService::class)->create($task, $creator, 'Começo');
 
-        $this->assertSame(1 + BoardAutomationEngine::MAX_DEPTH, Task::query()->count());
+        $this->assertSame(1 + BoardAutomationEngine::MAX_DEPTH, $task->comments()->count());
         $this->assertTrue(TaskAutomationRun::query()->where('status', TaskAutomationRun::ERROR)->where('message', 'like', 'Limite de%')->exists());
-        $this->assertGreaterThan(0, $backlogRule->fresh()->runs_count);
+        $this->assertSame(TaskAutomationRun::ERROR, $rules->last()->runs()->sole()->status);
     }
 
     public function test_failing_action_is_logged_without_undoing_the_change(): void
@@ -295,7 +276,7 @@ class BoardAutomationEngineTest extends TestCase
         $this->assertSame(0, TaskAutomationRun::query()->count());
     }
 
-    public function test_disabled_rules_and_rules_from_other_boards_do_not_run(): void
+    public function test_disabled_rules_and_creation_rules_of_another_stage_do_not_run(): void
     {
         BoardAutomation::factory()->triggeredBy(['type' => 'task_created'])->doing([['type' => 'set_field', 'field' => 'priority', 'value' => 'Alta']])->create(['enabled' => false]);
         BoardAutomation::factory()->inBoard(TaskBoard::Backlog)->triggeredBy(['type' => 'task_created'])->doing([['type' => 'set_field', 'field' => 'priority', 'value' => 'Alta']])->create();

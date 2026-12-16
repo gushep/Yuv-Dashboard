@@ -20,11 +20,11 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /**
- * Gera em Tarefas a task que vai executar uma demanda do Funil ou do Backlog, como o botão "Gerar task" do detalhe:
- * copia tipo, prioridade, planejada, cliente, textos, épico e estimativa e liga a nova task à demanda.
+ * Leva uma demanda do Funil ou do Backlog para a execução (Tarefas), como o botão "Gerar task" do detalhe: a própria
+ * task muda de etapa, sem cópia e sem sprint (TaskService::generate).
  */
 #[Name('generate-task')]
-#[Description('Gera no quadro Tarefas a task que vai executar uma demanda do Funil ou do Backlog do Metrics, ligada a ela (demanda de origem). Copia tipo, prioridade, planejada, cliente, descrição, requisitos, épico e tempo estimado; nome e status podem ser informados. Identifique a demanda por task_id (ou item_id do Monday). Mostre à pessoa a demanda e a task que será gerada e só gere depois que ela confirmar. Exige permissão de criar em Tarefas.')]
+#[Description('Leva uma demanda do Funil ou do Backlog do Metrics para a execução, sem sprint. Não cria cópia: a própria task muda de etapa e mantém tudo o que já tem; nome e status podem ser informados. Identifique a demanda por task_id (ou item_id do Monday). Mostre à pessoa a demanda e o que vai mudar e só faça depois que ela confirmar. Exige a permissão de criar tasks.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 class GenerateTaskTool extends OwnTaskTool
@@ -44,12 +44,12 @@ class GenerateTaskTool extends OwnTaskTool
         $demand = OwnTasks::find($data, $user);
         OwnTasks::authorize($user, 'create', [Task::class, TaskBoard::Tasks]);
         if (! TaskFieldOption::allows('status', TaskBoard::Tasks, $data['status'] ?? null)) {
-            throw ValidationException::withMessages(['status' => "O status \"{$data['status']}\" não existe no quadro Tarefas."]);
+            throw ValidationException::withMessages(['status' => "O status \"{$data['status']}\" não é uma opção válida."]);
         }
         $task = app(TaskService::class)->generate($demand, $user, $data['name'] ?? null, $data['status'] ?? null);
-        Log::info('Task gerada pelo MCP.', ['task' => $task->id, 'demand' => $demand->id, 'user' => $user->email]);
+        Log::info('Demanda levada para a execução pelo MCP.', ['task' => $task->id, 'user' => $user->email]);
 
-        return ['created' => true, ...OwnTasks::summary($task), 'demanda' => app(TaskService::class)->reference($demand)];
+        return ['moved' => true, ...OwnTasks::summary($task->refresh())];
     }
 
     /**

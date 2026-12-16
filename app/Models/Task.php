@@ -40,7 +40,7 @@ class Task extends Model
 
     /** Campos acompanhados pelo histórico, com o nome mostrado ao time. */
     public const TRACKED = [
-        'board' => 'Quadro', 'name' => 'Nome', 'status' => 'Status', 'type' => 'Tipo', 'priority' => 'Prioridade', 'planned' => 'Planejada',
+        'board' => 'Etapa', 'name' => 'Nome', 'status' => 'Status', 'type' => 'Tipo', 'priority' => 'Prioridade', 'planned' => 'Planejada',
         'estimate_hours' => 'Tempo estimado', 'real_hours' => 'Tempo real', 'remaining_hours' => 'Tempo restante revisado', 'impediment' => 'Impedimento', 'module' => 'Módulo', 'production_bug' => 'Bug produção', 'rework' => 'Retrabalho',
         'new_feature' => 'Nova funcionalidade', 'client' => 'Cliente', 'description' => 'Descrição', 'requirements' => 'Requisitos',
         'starts_on' => 'Data início', 'completed_on' => 'Data de conclusão', 'epic_id' => 'Épico', 'demand_id' => 'Demanda', 'archived_at' => 'Arquivada',

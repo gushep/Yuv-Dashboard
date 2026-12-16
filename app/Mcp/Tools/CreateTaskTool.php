@@ -39,7 +39,7 @@ class CreateTaskTool extends TaskTool
     public function description(): string
     {
         return OwnTasks::enabled()
-            ? 'Cria uma task no Metrics, no quadro informado (funil, backlog ou tarefas; padrão tarefas), com o nome e os campos (Status, Tipo, Prioridade, Sprints, Responsáveis, Tempo estimado, colunas personalizadas com a chave "custom:<chave>" etc.). Em Tarefas, sem informar, entra na sprint atual, com Status Backlog e Planejada "Não Planejado" (quando essas opções existem); campos enviados prevalecem. O pedido e os requisitos vão sempre no campo Descrição (description), nunca em comentário: comentários ficam só para a conversa sobre a task. Antes, chame task-options com o quadro, mostre à pessoa a task que será criada e só crie depois que ela confirmar. Devolve o taskId e o link. Exige a permissão de criar tasks no quadro.'
+            ? 'Cria uma task no Metrics, no quadro informado (funil, backlog ou tarefas; padrão tarefas), com o nome e os campos (Status, Tipo, Prioridade, Sprints, Responsáveis, Tempo estimado, colunas personalizadas com a chave "custom:<chave>" etc.). Em Tarefas, sem informar, entra na sprint atual, com Status Backlog e Planejada "Não Planejado" (quando essas opções existem); campos enviados prevalecem. O pedido e os requisitos vão sempre no campo Descrição (description), nunca em comentário: comentários ficam só para a conversa sobre a task. Antes, chame task-options com o quadro, mostre à pessoa a task que será criada e só crie depois que ela confirmar. Devolve o taskId e o link. Exige a permissão de criar tasks.'
             : parent::description();
     }
 

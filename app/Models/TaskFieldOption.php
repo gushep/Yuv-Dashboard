@@ -11,8 +11,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 /**
- * Opção de um campo das tasks (status, tipo, prioridade, planejada), configurável nas Configurações. `board` vazio vale
- * para todos os quadros; com quadro, a opção é só dele (o Funil tem status próprios).
+ * Opção de um campo das tasks (status, tipo, prioridade, planejada), configurável nas Configurações. O catálogo é
+ * global: as opções com `board` vazio valem para as tasks de qualquer quadro (Funil, Backlog e Tarefas). As antigas
+ * opções por quadro ficaram arquivadas (migration 2026_12_15_140000) e não são mais lidas.
  *
  * @property Carbon|null $archived_at
  */
@@ -33,7 +34,7 @@ class TaskFieldOption extends Model
     }
 
     /**
-     * Opções ativas de um campo num quadro: as do quadro, ou as gerais quando o quadro não tem as suas.
+     * Opções ativas de um campo, no catálogo global. O quadro é aceito por compatibilidade e não muda o resultado.
      *
      * @return list<array{label: string, color: ?string}>
      */
@@ -46,29 +47,29 @@ class TaskFieldOption extends Model
      * @param  list<string>  $fields
      * @return array<string, list<array{label: string, color: ?string}>>
      */
-    public static function labelsForFields(array $fields, ?TaskBoard $board): array
+    public static function labelsForFields(array $fields, ?TaskBoard $board = null): array
     {
-        $options = self::query()->whereIn('field', $fields)->whereNull('archived_at')
-            ->where(function (Builder $query) use ($board): void {
-                $query->whereNull('board');
-                if ($board !== null) {
-                    $query->orWhere('board', $board->value);
-                }
-            })
-            ->orderBy('position')->orderBy('id')->get(['field', 'board', 'label', 'color'])
-            ->groupBy(['field', fn (self $option): string => $option->board ?? '']);
+        $options = self::query()->global()->whereIn('field', $fields)->whereNull('archived_at')
+            ->orderBy('position')->orderBy('id')->get(['field', 'label', 'color'])->groupBy('field');
 
-        return collect($fields)->mapWithKeys(function (string $field) use ($options, $board): array {
-            $groups = $options->get($field);
-            $active = $groups?->get($board?->value ?? '') ?? $groups?->get('');
-
-            return [$field => $active?->map(fn (self $option): array => ['label' => (string) $option->label, 'color' => $option->color])->all() ?? []];
-        })->all();
+        return collect($fields)->mapWithKeys(fn (string $field): array => [
+            $field => $options->get($field)?->map(fn (self $option): array => ['label' => (string) $option->label, 'color' => $option->color])->values()->all() ?? [],
+        ])->all();
     }
 
     /**
-     * O valor vale para o campo no quadro: vazio sempre vale; sem opções cadastradas o campo é texto livre; com opções,
-     * só os rótulos ativos (ver labels()).
+     * Opções do catálogo global (sem quadro).
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeGlobal(Builder $query): void
+    {
+        $query->whereNull('board');
+    }
+
+    /**
+     * O valor vale para o campo em qualquer quadro: vazio sempre vale; sem opções cadastradas o campo é texto livre; com
+     * opções, só os rótulos ativos (ver labels()).
      */
     public static function allows(string $field, ?TaskBoard $board, ?string $value): bool
     {

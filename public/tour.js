@@ -47,12 +47,12 @@ window.Tour = (() => {
     ],
     'metrics-v1': () => [
       {title: 'Seu trabalho no Metrics', description: 'Acompanhe as tarefas, planeje sprints e registre as cerimônias no mesmo lugar.'},
-      {screen: 'raw', element: '#kb-board', title: 'Tarefas', description: 'Escolha Funil, Backlog ou Tarefas. Use as visualizações para alternar entre tabela e Kanban e guardar os filtros do quadro.'},
+      {screen: 'raw', element: '#kb-view-tabs', title: 'Tarefas', description: 'Demandas, backlog e tarefas das sprints numa lista só. Use as visualizações para alternar entre tabela e Kanban e guardar os filtros.'},
       {screen: 'raw', element: '#kb-body', title: 'Detalhe da tarefa', description: 'Clique no nome para consultar os campos, comentários e histórico. No modal, veja as ações disponíveis para aprovar ou recusar demandas e planejar tarefas na sprint.'},
       {screen: 'sprint', element: '#sprint-list', title: 'Lista de Sprints', description: 'Veja o período e a situação de cada sprint. Use o ícone de olho na linha para abrir os indicadores.'},
       {screen: 'planning', element: '#pp-history', title: 'Planning', description: 'Estime as tarefas do Backlog com o time e grave as horas escolhidas na tarefa do Metrics.'},
       {screen: 'daily-scrum', element: '#daily-board', title: 'Daily', description: 'Passe pelas tarefas de cada pessoa, registre impedimentos e acompanhe as responsabilidades até a conclusão.'},
-      {screen: 'sprint-review', element: '#rv-history', title: 'Review', description: 'Revise o que a sprint entregou, registre o aceite e transforme feedbacks em demandas do Funil.'},
+      {screen: 'sprint-review', element: '#rv-history', title: 'Review', description: 'Revise o que a sprint entregou, registre o aceite e transforme feedbacks em demandas.'},
       {screen: 'sprint-retrospective', element: '#rt-history', title: 'Retrospectiva', description: 'Registre o que manter, melhorar e experimentar. Acompanhe as ações combinadas também na Daily.'}
     ],
     'conta-v1': () => [

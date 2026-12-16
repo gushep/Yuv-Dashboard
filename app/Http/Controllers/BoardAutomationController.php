@@ -11,43 +11,40 @@ use App\TaskBoard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 
 /**
- * Automações por quadro da tela Quadros: quem vê o quadro vê a lista; criar, alterar, duplicar e excluir exigem a tela
- * Configurações ou poder editar as tasks do quadro (gate manage-board-automations). A lista traz junto o vocabulário
- * do construtor (BoardAutomationCatalog) com as opções do quadro.
+ * Automações das tasks (lista única): quem vê as tasks vê todas as regras; criar, alterar, duplicar e excluir exigem a
+ * tela Configurações ou poder editar as tasks (gate manage-board-automations). A lista traz junto o vocabulário do
+ * construtor (BoardAutomationCatalog). A coluna `board` da regra só guarda onde a task nasce no gatilho "uma task for
+ * criada"; nos demais gatilhos ela fica em `tarefas`.
  */
 class BoardAutomationController extends Controller
 {
     /** Execuções mostradas no registro de uma automação. */
     private const RUNS_LIMIT = 30;
 
-    public function index(Request $request): JsonResponse
+    public function index(): JsonResponse
     {
-        $board = TaskBoard::from($request->validate(['board' => ['required', Rule::enum(TaskBoard::class)]])['board']);
-        Gate::authorize('viewAny', [Task::class, $board]);
-        $automations = BoardAutomation::query()->where('board', $board->value)->orderBy('position')->orderBy('id')->get();
+        Gate::authorize('viewAny', [Task::class, TaskBoard::Tasks]);
+        $automations = BoardAutomation::query()->orderBy('position')->orderBy('id')->get();
         $errors = TaskAutomationRun::query()->whereIn('automation_id', $automations->modelKeys())->where('status', TaskAutomationRun::ERROR)
             ->orderByDesc('ran_at')->orderByDesc('id')->get(['automation_id', 'message', 'ran_at'])->unique('automation_id')->keyBy('automation_id');
 
         return response()->json([
-            'board' => $board->value,
-            'boardLabel' => $board->label(),
-            'canManage' => Gate::allows('manage-board-automations', $board),
+            'canManage' => Gate::allows('manage-board-automations'),
             'automations' => $automations->map(fn (BoardAutomation $automation): array => $this->present($automation, $errors->get($automation->id)))->all(),
-            'catalog' => BoardAutomationCatalog::forBoard($board),
+            'catalog' => BoardAutomationCatalog::builder(),
         ]);
     }
 
     public function store(BoardAutomationRequest $request): JsonResponse
     {
+        Gate::authorize('manage-board-automations');
         $data = $request->automation();
-        Gate::authorize('manage-board-automations', $data['board']);
         $automation = BoardAutomation::query()->create([
             ...$data,
             'enabled' => $data['enabled'] ?? true,
-            'position' => (int) BoardAutomation::query()->where('board', $data['board'])->max('position') + 1,
+            'position' => (int) BoardAutomation::query()->max('position') + 1,
             'created_by' => $request->user()->id,
             'runs_count' => 0,
         ]);
@@ -57,7 +54,7 @@ class BoardAutomationController extends Controller
 
     public function update(BoardAutomationRequest $request, BoardAutomation $boardAutomation): JsonResponse
     {
-        Gate::authorize('manage-board-automations', $boardAutomation->board);
+        Gate::authorize('manage-board-automations');
         $boardAutomation->update($request->automation());
 
         return response()->json(['automation' => $this->present($boardAutomation)]);
@@ -66,13 +63,13 @@ class BoardAutomationController extends Controller
     /** Cópia desligada logo abaixo da original, para ajustar antes de ligar. */
     public function duplicate(Request $request, BoardAutomation $boardAutomation): JsonResponse
     {
-        Gate::authorize('manage-board-automations', $boardAutomation->board);
+        Gate::authorize('manage-board-automations');
         $copy = $boardAutomation->replicate(['runs_count', 'last_run_at']);
         $copy->fill([
             'name' => mb_strimwidth($boardAutomation->name.' (cópia)', 0, 120, ''),
             'enabled' => false,
             'runs_count' => 0,
-            'position' => (int) BoardAutomation::query()->where('board', $boardAutomation->board->value)->max('position') + 1,
+            'position' => (int) BoardAutomation::query()->max('position') + 1,
             'created_by' => $request->user()->id,
         ])->save();
 
@@ -81,7 +78,7 @@ class BoardAutomationController extends Controller
 
     public function destroy(BoardAutomation $boardAutomation): JsonResponse
     {
-        Gate::authorize('manage-board-automations', $boardAutomation->board);
+        Gate::authorize('manage-board-automations');
         $boardAutomation->delete();
 
         return response()->json(['deleted' => true]);
@@ -90,7 +87,7 @@ class BoardAutomationController extends Controller
     /** Registro das últimas execuções, com a task (quando ainda existe) e a mensagem de erro. */
     public function runs(BoardAutomation $boardAutomation): JsonResponse
     {
-        Gate::authorize('viewAny', [Task::class, $boardAutomation->board]);
+        Gate::authorize('viewAny', [Task::class, TaskBoard::Tasks]);
         $runs = $boardAutomation->runs()->with('task:id,name,deleted_at')->orderByDesc('ran_at')->orderByDesc('id')->limit(self::RUNS_LIMIT)->get();
 
         return response()->json(['runs' => $runs->map(fn (TaskAutomationRun $run): array => [
@@ -109,10 +106,9 @@ class BoardAutomationController extends Controller
     {
         return [
             'id' => $automation->id,
-            'board' => $automation->board->value,
             'name' => $automation->name,
             'enabled' => $automation->enabled,
-            'trigger' => (object) $automation->trigger,
+            'trigger' => (object) BoardAutomationCatalog::presentTrigger($automation),
             'conditions' => $automation->conditions,
             'actions' => $automation->actions,
             'position' => $automation->position,

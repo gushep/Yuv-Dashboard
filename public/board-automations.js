@@ -1,10 +1,11 @@
-/* Automações dos quadros (tela Quadros): painel com as regras do quadro ("quando X, se Y, faça Z") e um construtor em
- * frases com selects dependentes. Os dados vêm de /api/board-automations (lista, vocabulário do construtor e permissão);
- * ligar/desligar, editar, duplicar e excluir só aparecem para quem pode gerenciar (Configurações ou editar o quadro).
- * Uso: window.BoardAutomations.open('tarefas', quadrosVisiveis). */
+/* Automações das tasks (tela Tarefas): painel com todas as regras ("quando X, se Y, faça Z"), que valem para a lista
+ * inteira, e um construtor em frases com selects dependentes. Os dados vêm de /api/board-automations (lista, vocabulário
+ * do construtor e permissão); ligar/desligar, editar, duplicar e excluir só aparecem para quem pode gerenciar
+ * (Configurações ou editar tasks). O gatilho "uma task for criada" escolhe onde a task nasce (catalog.stages).
+ * Uso: window.BoardAutomations.open(). */
 window.BoardAutomations = (() => {
   const API = '/api/board-automations';
-  const state = {board:null, boards:[], data:null, editing:null, overlay:null, load:0};
+  const state = {data:null, editing:null, overlay:null, load:0};
 
   // ── Utilidades ──────────────────────────────────────────────────────────────
   function h(tag, attrs = {}, children = []) {
@@ -33,7 +34,7 @@ window.BoardAutomations = (() => {
       body:body === undefined ? undefined : JSON.stringify(body),
     });
     const result = await response.json().catch(() => ({}));
-    if (response.status === 403) throw new Error('Você não tem permissão para gerenciar as automações deste quadro.');
+    if (response.status === 403) throw new Error('Você não tem permissão para gerenciar as automações.');
     if (!response.ok) throw new Error(Object.values(result.errors || {}).flat().join(' ') || result.message || 'Falha na comunicação com o servidor.');
     return result;
   }
@@ -42,7 +43,9 @@ window.BoardAutomations = (() => {
   const field = name => catalog().fields.find(each => each.value === name);
   const label = (list, value) => (list.find(each => String(each.value) === String(value)) || {}).label || value;
   const userName = id => (catalog().users.find(user => user.id === Number(id)) || {}).name || 'pessoa removida';
-  const boardInfo = value => catalog().boards.find(board => board.value === value);
+  /** Onde a task nasce no gatilho "uma task for criada"; a etapa de backlog só aparece nas regras antigas. */
+  const LEGACY_STAGES = {backlog:'Item criado no backlog'};
+  const stageLabel = value => label([...(catalog().stages || []), ...Object.entries(LEGACY_STAGES).map(([key, text]) => ({value:key, label:text}))], value || 'tarefas');
   const brDateTime = iso => iso ? new Date(iso).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
 
   function showValue(name, value) {
@@ -55,7 +58,7 @@ window.BoardAutomations = (() => {
 
   // ── Frase de cada regra ─────────────────────────────────────────────────────
   function triggerText(trigger) {
-    const base = label(catalog().triggers, trigger.type);
+    const base = catalog().triggers.find(each => each.value === trigger.type)?.label || 'gatilho que não existe mais';
     if (trigger.type === 'status_changed') return `${base} ${(trigger.to || []).join(' ou ')}${trigger.on_create ? ' (também na criação)' : ''}`;
     if (trigger.type === 'field_changed') {
       let text = `${field(trigger.field)?.label || trigger.field} mudar`;
@@ -65,6 +68,7 @@ window.BoardAutomations = (() => {
     }
     if (trigger.type === 'assignee_added') return trigger.user_id ? `${userName(trigger.user_id)} for atribuída` : base;
     if (trigger.type === 'date_arrives') return `a ${field(trigger.field)?.label || 'data'} chegar`;
+    if (trigger.type === 'task_created') return `${base} (${stageLabel(trigger.stage)})`;
     return base;
   }
 
@@ -88,8 +92,6 @@ window.BoardAutomations = (() => {
       case 'clear_field': return `limpar ${name}`;
       case 'assign': return `atribuir ${peopleText(action)}`;
       case 'unassign': return action.all ? 'remover todos os responsáveis' : `remover ${peopleText(action)}`;
-      case 'move_board': return `mover para ${boardInfo(action.board)?.label || action.board}${action.status ? ` com status ${action.status}` : ''}`;
-      case 'derive': return `criar task derivada em ${boardInfo(action.board)?.label || action.board}${action.status ? ` com status ${action.status}` : ''}`;
       case 'notify': return `notificar ${peopleText(action)}`;
       case 'comment': return `comentar "${String(action.text || '').split('\n')[0].slice(0, 60)}"`;
       default: return label(catalog().actions, action.type);
@@ -102,10 +104,8 @@ window.BoardAutomations = (() => {
   }
 
   // ── Painel ──────────────────────────────────────────────────────────────────
-  async function open(board = 'tarefas', boards = []) {
+  async function open() {
     const load = ++state.load;
-    state.board = board;
-    state.boards = boards;
     state.data = null;
     state.editing = null;
     ensureOverlay();
@@ -113,10 +113,9 @@ window.BoardAutomations = (() => {
     document.body.classList.add('ba-open');
     document.getElementById('ba-title').textContent = 'Automações';
     document.getElementById('ba-sub').textContent = '';
-    renderBoardPicker();
     renderMessage('Carregando…');
     try {
-      const data = await request(`${API}?board=${encodeURIComponent(board)}`);
+      const data = await request(API);
       if (load !== state.load) return;
       state.data = data;
       render();
@@ -137,7 +136,7 @@ window.BoardAutomations = (() => {
     state.overlay = h('div', {class:'ba-overlay', hidden:true, onclick:event => { if (event.target === state.overlay) close(); }}, [
       h('aside', {class:'ba-panel', role:'dialog', 'aria-modal':'true', 'aria-labelledby':'ba-title'}, [
         h('header', {class:'ba-head'}, [
-          h('div', {}, [h('h2', {id:'ba-title', text:'Automações'}), h('p', {class:'ba-sub', id:'ba-sub'}), h('div', {id:'ba-board-picker'})]),
+          h('div', {}, [h('h2', {id:'ba-title', text:'Automações'}), h('p', {class:'ba-sub', id:'ba-sub'})]),
           h('button', {type:'button', class:'ba-close', 'aria-label':'Fechar', text:'×', onclick:close}),
         ]),
         h('div', {class:'ba-body', id:'ba-body'}),
@@ -151,28 +150,18 @@ window.BoardAutomations = (() => {
     document.getElementById('ba-body').replaceChildren(h('div', {class:isError ? 'ba-error' : 'ba-empty', role:isError ? 'alert' : null, text}));
   }
 
-  function renderBoardPicker() {
-    const picker = document.getElementById('ba-board-picker');
-    picker.replaceChildren();
-    if (state.boards.length < 2) return;
-    const input = select(state.boards, state.board, {'aria-label':'Quadro das automações', disabled:Boolean(state.editing)});
-    input.addEventListener('change', () => open(input.value, state.boards));
-    picker.append(h('label', {class:'ba-board-picker'}, [h('span', {text:'Quadro das automações'}), input]));
-  }
-
   function render() {
-    renderBoardPicker();
-    document.getElementById('ba-title').textContent = `Automações · ${state.data.boardLabel}`;
-    document.getElementById('ba-sub').textContent = 'Quando algo acontece numa task deste quadro, o Metrics faz o que a regra manda. As regras rodam na ordem da lista.';
+    document.getElementById('ba-title').textContent = 'Automações';
+    document.getElementById('ba-sub').textContent = 'Quando algo acontece numa task, o Metrics faz o que a regra manda. As regras valem para todas as tasks e rodam na ordem da lista.';
     const body = document.getElementById('ba-body');
     if (state.editing) { body.replaceChildren(builder(state.editing)); return; }
     const toolbar = h('div', {class:'ba-toolbar'}, [
       h('span', {class:'ba-count', text:`${state.data.automations.length} regra(s)`}),
-      state.data.canManage ? h('button', {type:'button', class:'kb-btn kb-primary', id:'ba-new', text:'+ Nova automação', onclick:() => edit(null)}) : h('span', {class:'ba-muted', text:'Só leitura: gerenciar exige Configurações ou editar o quadro.'}),
+      state.data.canManage ? h('button', {type:'button', class:'kb-btn kb-primary', id:'ba-new', text:'+ Nova automação', onclick:() => edit(null)}) : h('span', {class:'ba-muted', text:'Só leitura: gerenciar exige Configurações ou editar tasks.'}),
     ]);
     const list = state.data.automations.length
       ? h('ul', {class:'ba-list'}, state.data.automations.map(item))
-      : h('div', {class:'ba-empty', text:'Nenhuma automação neste quadro.'});
+      : h('div', {class:'ba-empty', text:'Nenhuma automação cadastrada.'});
     body.replaceChildren(h('div', {class:'ba-error', id:'ba-list-error', role:'alert', hidden:true}), toolbar, list);
   }
 
@@ -240,12 +229,12 @@ window.BoardAutomations = (() => {
     render();
   }
 
-  /** Campo de valor no tipo do campo da task: opções do quadro, sim/não, número, data (com "hoje") ou texto. */
-  function valueInput(name, value, {allowAny = false, statuses = null} = {}) {
+  /** Campo de valor no tipo do campo da task: opções do catálogo, sim/não, número, data (com "hoje") ou texto. */
+  function valueInput(name, value, {allowAny = false} = {}) {
     const info = field(name) || {type:'text', options:[]};
     const any = allowAny ? [{value:'', label:'qualquer valor'}] : [];
-    if (info.type === 'option' || statuses) {
-      const options = (statuses || info.options).map(option => ({value:option, label:option}));
+    if (info.type === 'option') {
+      const options = info.options.map(option => ({value:option, label:option}));
       if (value && !options.some(option => option.value === value)) options.push({value, label:value});
       return select([...(allowAny ? any : [{value:'', label:'escolha…'}]), ...options], value ?? '', {'data-value':''});
     }
@@ -300,8 +289,13 @@ window.BoardAutomations = (() => {
     function drawTrigger() {
       const trigger = draft.trigger;
       const type = select(catalog().triggers, trigger.type, {'aria-label':'Gatilho'});
-      type.addEventListener('change', () => { syncTrigger(); draft.trigger = {type:type.value}; if (type.value === 'status_changed') draft.trigger.to = []; if (['field_changed', 'date_arrives'].includes(type.value)) draft.trigger.field = type.value === 'date_arrives' ? 'starts_on' : 'status'; drawTrigger(); });
+      type.addEventListener('change', () => { syncTrigger(); draft.trigger = {type:type.value}; if (type.value === 'status_changed') draft.trigger.to = []; if (['field_changed', 'date_arrives'].includes(type.value)) draft.trigger.field = type.value === 'date_arrives' ? 'starts_on' : 'status'; if (type.value === 'task_created') draft.trigger.stage = 'tarefas'; drawTrigger(); });
       const parts = [h('span', {class:'ba-word', text:'Quando'}), type];
+      if (trigger.type === 'task_created') {
+        const stages = [...(catalog().stages || [])];
+        if (trigger.stage && !stages.some(stage => stage.value === trigger.stage)) stages.push({value:trigger.stage, label:stageLabel(trigger.stage)});
+        parts.push(h('span', {class:'ba-word', text:'origem:'}), select(stages, trigger.stage || 'tarefas', {'data-stage':'', 'aria-label':'Onde a task nasce'}));
+      }
       if (trigger.type === 'status_changed') {
         const statuses = field('status').options;
         const chosen = new Set(trigger.to || []);
@@ -340,6 +334,7 @@ window.BoardAutomations = (() => {
         trigger.on_create = Boolean(triggerRow.querySelector('[data-on-create]')?.checked);
       }
       if (trigger.type === 'assignee_added') { const value = triggerRow.querySelector('[data-user]').value; trigger.user_id = value ? Number(value) : null; }
+      if (trigger.type === 'task_created') trigger.stage = triggerRow.querySelector('[data-stage]')?.value || 'tarefas';
       draft.trigger = trigger;
     }
 
@@ -387,14 +382,6 @@ window.BoardAutomations = (() => {
           let message = null;
           if (action.type === 'notify') { message = h('input', {class:'ba-input', maxlength:'500', value:action.message ?? '', placeholder:'mensagem do aviso (opcional)', 'aria-label':'Mensagem'}); parts.push(message); }
           read = () => { const result = {type:action.type, users:[], actor:false}; if (action.type === 'notify') result.assignees = false; readPeople(people, result); if (message) result.message = message.value || null; return result; };
-        } else if (action.type === 'move_board' || action.type === 'derive') {
-          const boards = catalog().boards.filter(board => action.type === 'derive' || board.value !== state.board);
-          const boardSelect = select(boards, action.board, {'aria-label':'Quadro de destino'});
-          const statusBox = h('span', {}, valueInput('status', action.status, {allowAny:true, statuses:boardInfo(boardSelect.value)?.statuses || []}));
-          statusBox.firstChild.options[0].textContent = 'status padrão';
-          boardSelect.addEventListener('change', () => { syncActions(); draft.actions[index] = {type:action.type, board:boardSelect.value, status:null}; drawActions(); });
-          parts.push(boardSelect, h('span', {class:'ba-word', text:'com'}), statusBox);
-          read = () => ({type:action.type, board:boardSelect.value, status:readValue(statusBox)});
         } else if (action.type === 'comment') {
           const text = h('textarea', {class:'ba-input ba-textarea', maxlength:'5000', rows:'3', placeholder:'texto do comentário', 'aria-label':'Comentário'}, action.text ?? '');
           parts.push(text);
@@ -414,8 +401,6 @@ window.BoardAutomations = (() => {
     function defaultAction(type) {
       if (type === 'set_field') return {type, field:'status', value:null};
       if (type === 'clear_field') return {type, field:'impediment'};
-      if (type === 'move_board') return {type, board:catalog().boards.find(board => board.value !== state.board).value, status:null};
-      if (type === 'derive') return {type, board:catalog().boards[0].value, status:null};
       if (type === 'assign' || type === 'unassign') return {type, users:[], actor:true};
       if (type === 'notify') return {type, users:[], assignees:true, actor:false, message:null};
       if (type === 'comment') return {type, text:''};
@@ -434,7 +419,7 @@ window.BoardAutomations = (() => {
           const index = data.automations.findIndex(each => each.id === draft.id);
           data.automations[index] = {...data.automations[index], ...result.automation};
         } else {
-          const result = await request(API, 'POST', {...body, board:state.board});
+          const result = await request(API, 'POST', body);
           data.automations.push({...result.automation, lastError:null});
         }
         if (state.data !== data || state.editing !== draft) return;

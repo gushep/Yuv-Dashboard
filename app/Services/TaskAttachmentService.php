@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\AttachmentPreview;
 use App\Models\Task;
 use App\Models\TaskAttachment;
 use App\Models\TaskComment;
@@ -17,14 +18,18 @@ use Throwable;
 
 /**
  * Anexos das tasks e dos comentários, guardados no bucket. O tipo gravado é o detectado pelo conteúdo do arquivo (não o
- * informado pelo navegador); na visualização só imagens comuns abrem na tela, o resto (inclusive SVG) é baixado.
+ * informado pelo navegador). O link normal abre só imagens comuns na tela e baixa o resto (inclusive SVG); o do
+ * visualizador (`previewUrl`) serve inline o que o navegador consegue mostrar, conforme `preview`.
  *
- * @phpstan-type AttachmentPayload array{id: int, taskId: int, commentId: int|null, name: string, mime: string, size: int, isImage: bool, url: string, uploadedBy: array{id: int, name: string}|null, createdAt: string|null}
+ * @phpstan-type AttachmentPayload array{id: int, taskId: int, commentId: int|null, name: string, mime: string, size: int, isImage: bool, url: string, downloadUrl: string, preview: string, previewUrl: string|null, uploadedBy: array{id: int, name: string}|null, createdAt: string|null}
  */
 class TaskAttachmentService
 {
     /** Imagens que o navegador mostra sem risco de executar script (SVG fica de fora). */
     private const INLINE_MIMES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'];
+
+    /** Política dos arquivos servidos pelo próprio app: nada roda, nem acessa a origem do app. */
+    private const STRICT_POLICY = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox";
 
     /**
      * Guarda o arquivo na task ou num comentário dela. Anexo solto na task entra no histórico.
@@ -89,14 +94,46 @@ class TaskAttachmentService
 
     /**
      * Imagens comuns inline, o resto como download; o nome vai escapado no cabeçalho. Do bucket, redireciona para um
-     * link temporário; anexo antigo sai direto dos bytes do banco.
+     * link temporário; anexo antigo sai direto dos bytes do banco. `$download` força o download também das imagens.
      */
-    public function response(TaskAttachment $attachment): Response|RedirectResponse
+    public function response(TaskAttachment $attachment, bool $download = false): Response|RedirectResponse
     {
-        $inline = in_array($attachment->mime, self::INLINE_MIMES, true);
+        $inline = ! $download && in_array($attachment->mime, self::INLINE_MIMES, true);
+        $type = filled($attachment->mime) ? (string) $attachment->mime : 'application/octet-stream';
+
+        return $this->send($attachment, $inline, $type, self::STRICT_POLICY);
+    }
+
+    /**
+     * Arquivo para o visualizador: inline e com o tipo da categoria (texto sempre como texto puro). HTML servido pelo
+     * próprio app roda numa origem opaca (CSP sandbox sem allow-same-origin); o do bucket já vem de outra origem.
+     * O que o navegador não exibe sai como download.
+     */
+    public function previewResponse(TaskAttachment $attachment): Response|RedirectResponse
+    {
+        $preview = $this->preview($attachment);
+        $type = $preview->contentType($attachment->mime, pathinfo((string) $attachment->name, PATHINFO_EXTENSION));
+        $policy = match ($preview) {
+            AttachmentPreview::Html => 'sandbox allow-scripts allow-popups allow-forms allow-modals',
+            AttachmentPreview::Pdf => null,
+            default => self::STRICT_POLICY,
+        };
+
+        return $this->send($attachment, $preview !== AttachmentPreview::None, $type, $policy);
+    }
+
+    public function preview(TaskAttachment $attachment): AttachmentPreview
+    {
+        return AttachmentPreview::fromFile($attachment->mime, pathinfo((string) $attachment->name, PATHINFO_EXTENSION));
+    }
+
+    /**
+     * Do bucket, redireciona para um link temporário com o tipo e a disposição sobrescritos; anexo antigo sai dos bytes do banco.
+     */
+    private function send(TaskAttachment $attachment, bool $inline, string $type, ?string $policy): Response|RedirectResponse
+    {
         $name = self::safeName((string) $attachment->name);
         $fallback = trim((string) preg_replace('/[^A-Za-z0-9._ -]/', '_', Str::ascii($name)));
-        $type = filled($attachment->mime) ? (string) $attachment->mime : 'application/octet-stream';
         $disposition = HeaderUtils::makeDisposition(
             $inline ? HeaderUtils::DISPOSITION_INLINE : HeaderUtils::DISPOSITION_ATTACHMENT,
             $name,
@@ -110,14 +147,14 @@ class TaskAttachmentService
         }
         $data = (string) $attachment->data;
 
-        return response($data, 200, [
+        return response($data, 200, array_filter([
             'Content-Type' => $type,
             'Content-Length' => (string) strlen($data),
             'Content-Disposition' => $disposition,
             'Cache-Control' => 'private, max-age=86400',
             'X-Content-Type-Options' => 'nosniff',
-            'Content-Security-Policy' => "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
-        ]);
+            'Content-Security-Policy' => $policy,
+        ], fn (?string $value): bool => $value !== null));
     }
 
     /**
@@ -127,6 +164,8 @@ class TaskAttachmentService
      */
     public function payload(TaskAttachment $attachment): array
     {
+        $preview = $this->preview($attachment);
+
         return [
             'id' => (int) $attachment->getKey(),
             'taskId' => (int) $attachment->task_id,
@@ -136,6 +175,9 @@ class TaskAttachmentService
             'size' => (int) $attachment->size,
             'isImage' => in_array($attachment->mime, self::INLINE_MIMES, true),
             'url' => route('task-attachments.show', $attachment),
+            'downloadUrl' => route('task-attachments.show', [$attachment, 'download' => 1]),
+            'preview' => $preview->value,
+            'previewUrl' => $preview === AttachmentPreview::None ? null : route('task-attachments.preview', $attachment),
             'uploadedBy' => $attachment->user ? ['id' => (int) $attachment->user->getKey(), 'name' => (string) $attachment->user->name] : null,
             'createdAt' => $attachment->created_at?->toIso8601String(),
         ];

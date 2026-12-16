@@ -187,7 +187,7 @@ class SprintManagementTest extends TestCase
         $this->assertNull($sprint->fresh()->completed_at);
     }
 
-    public function test_carry_over_with_a_task_without_board_edit_permission_returns_403_without_completing_or_moving_any_task(): void
+    public function test_carry_over_without_edit_permission_returns_403_without_completing_or_moving_any_task(): void
     {
         $sprint = Sprint::factory()->create(['number' => 22]);
         $next = Sprint::factory()->create(['number' => 23]);
@@ -196,7 +196,8 @@ class SprintManagementTest extends TestCase
         $allowed->sprints()->attach($sprint);
         $denied->sprints()->attach($sprint);
 
-        $this->actingAs($this->boardEditor())->postJson(route('sprints.complete', $sprint), ['carry_over' => true])->assertForbidden();
+        $viewer = User::factory()->withScreens(Screen::RawData)->canUpdateItems()->withTaskPermissions(['view'])->create();
+        $this->actingAs($viewer)->postJson(route('sprints.complete', $sprint), ['carry_over' => true])->assertForbidden();
 
         $this->assertNull($sprint->fresh()->completed_at);
         $this->assertSame([$sprint->id], $allowed->sprints()->pluck('sprints.id')->all());
@@ -244,7 +245,7 @@ class SprintManagementTest extends TestCase
     private function boardEditor(): User
     {
         return User::factory()->withScreens(Screen::RawData)->canUpdateItems()
-            ->withBoardPermissions(['tarefas' => ['view', 'edit'], 'backlog' => ['view']])->create();
+            ->withTaskPermissions(['view', 'edit'])->create();
     }
 
     public function test_sprints_screen_viewer_cannot_change_sprints(): void

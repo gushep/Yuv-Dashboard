@@ -5,7 +5,6 @@
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const state = { options: [], editing: null, loading: false };
   const labels = {status:'Status',type:'Tipo',priority:'Prioridade',planned:'Planejamento'};
-  const boards = {'':'Geral',funil:'Funil de Demandas',backlog:'Backlog',tarefas:'Tarefas'};
   async function request(url, method = 'GET', data) {
     const response = await fetch(url, {method, credentials:'same-origin', headers:{Accept:'application/json','Content-Type':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]')?.content || ''}, ...(data === undefined ? {} : {body:JSON.stringify(data)})});
     if (response.status === 401) { location.assign('/login'); throw new Error('Entre novamente para continuar.'); }
@@ -18,7 +17,7 @@
     el('task-option-status').className = `settings-message ${error ? 'error' : 'success'}`;
   }
   function render() {
-    el('task-option-rows').innerHTML = state.options.length ? state.options.map(option => `<tr><td>${escape(boards[option.board || ''])}</td><td>${escape(labels[option.field])}</td><td>${escape(option.label)}</td><td>${option.archivedAt ? 'Arquivada' : 'Ativa'}</td><td><button type="button" data-edit="${option.id}">Editar</button> <button type="button" data-archive="${option.id}">${option.archivedAt ? 'Restaurar' : 'Arquivar'}</button></td></tr>`).join('') : '<tr><td colspan="5">Nenhuma opção cadastrada.</td></tr>';
+    el('task-option-rows').innerHTML = state.options.length ? state.options.map(option => `<tr><td>${escape(labels[option.field])}</td><td>${escape(option.label)}</td><td>${option.archivedAt ? 'Arquivada' : 'Ativa'}</td><td><button type="button" data-edit="${option.id}">Editar</button> <button type="button" data-archive="${option.id}">${option.archivedAt ? 'Restaurar' : 'Arquivar'}</button></td></tr>`).join('') : '<tr><td colspan="4">Nenhuma opção cadastrada.</td></tr>';
   }
   function reset() {
     state.editing = null; el('task-option-form').reset();
@@ -49,7 +48,7 @@
     el('task-option-cancel').addEventListener('click', reset);
     el('task-option-form').addEventListener('submit', async event => {
       event.preventDefault(); el('task-option-save').disabled = true;
-      const payload = {board:el('task-option-board').value || null, field:el('task-option-field').value, label:el('task-option-label').value.trim(), color:el('task-option-color').value, position:Number(el('task-option-position').value)};
+      const payload = {field:el('task-option-field').value, label:el('task-option-label').value.trim(), color:el('task-option-color').value, position:Number(el('task-option-position').value)};
       try { await request(`/api/settings/task-field-options${state.editing ? `/${state.editing}` : ''}`, state.editing ? 'PATCH' : 'POST', payload); reset(); await load(); message('Opção salva.'); }
       catch (error) { message(error.message, true); }
       finally { el('task-option-save').disabled = false; }
@@ -59,7 +58,7 @@
       const option = state.options.find(item => item.id === Number(button?.dataset.edit || button?.dataset.archive));
       if (!option) return;
       if (button.dataset.edit) {
-        state.editing = option.id; el('task-option-board').value = option.board || ''; el('task-option-field').value = option.field;
+        state.editing = option.id; el('task-option-field').value = option.field;
         el('task-option-label').value = option.label; el('task-option-color').value = /^#[a-f0-9]{6}$/i.test(option.color || '') ? option.color : '#579bfc'; el('task-option-position').value = option.position;
         el('task-option-save').textContent = 'Salvar opção'; el('task-option-cancel').hidden = false; el('task-option-label').focus();
       } else {

@@ -101,7 +101,7 @@ class TaskApiTest extends TestCase
 
         $this->postJson('/api/tasks', [])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['board' => 'Informe o quadro.', 'name' => 'Informe o nome.']);
+            ->assertJsonValidationErrors(['board' => 'Informe a etapa.', 'name' => 'Informe o nome.']);
     }
 
     public function test_imported_assignees_remain_on_the_task_after_local_reassignment(): void
@@ -146,9 +146,9 @@ class TaskApiTest extends TestCase
         $this->assertSame($editor->id, $task->events()->where('field', 'assignees')->reorder()->latest('id')->value('user_id'));
     }
 
-    public function test_status_type_and_priority_must_be_options_of_the_board_when_it_has_options(): void
+    public function test_status_type_and_priority_must_be_options_of_the_global_catalog_when_it_has_options(): void
     {
-        TaskFieldOption::factory()->create(['field' => 'status', 'board' => 'tarefas', 'label' => 'Backlog']);
+        TaskFieldOption::factory()->create(['field' => 'status', 'board' => null, 'label' => 'Backlog']);
         TaskFieldOption::factory()->create(['field' => 'priority', 'board' => null, 'label' => 'Alta']);
         $task = Task::factory()->create();
         $this->actingAs($this->editor());
@@ -156,8 +156,8 @@ class TaskApiTest extends TestCase
         $this->patchJson("/api/tasks/{$task->id}", ['status' => 'Inventado', 'priority' => 'Urgentíssima'])
             ->assertUnprocessable()
             ->assertJsonValidationErrors([
-                'status' => 'O status "Inventado" não existe no quadro Tarefas.',
-                'priority' => 'A prioridade "Urgentíssima" não existe no quadro Tarefas.',
+                'status' => 'O status "Inventado" não é uma opção válida.',
+                'priority' => 'A prioridade "Urgentíssima" não é uma opção válida.',
             ]);
         $this->patchJson("/api/tasks/{$task->id}", ['status' => 'Backlog', 'priority' => 'Alta', 'type' => 'Qualquer tipo'])->assertOk();
     }
@@ -274,43 +274,39 @@ class TaskApiTest extends TestCase
             ->assertJsonPath('task.history.0.to', 'Em teste');
     }
 
-    public function test_moving_to_another_board_requires_a_status_that_exists_there(): void
+    public function test_the_board_of_a_task_no_longer_changes_and_the_move_routes_are_gone(): void
     {
-        TaskFieldOption::factory()->create(['field' => 'status', 'board' => 'backlog', 'label' => 'Refinar']);
         $task = Task::factory()->inBoard(TaskBoard::Funnel)->create(['status' => 'Aprovado']);
         $this->actingAs($this->editor());
 
-        $this->postJson("/api/tasks/{$task->id}/move", ['board' => 'backlog'])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['status' => 'O status "Aprovado" não existe no quadro Backlog. Escolha um status de lá.']);
-        $this->postJson("/api/tasks/{$task->id}/move", ['board' => 'backlog', 'status' => 'Refinar'])
-            ->assertOk()
-            ->assertJsonPath('task.board', 'backlog')
-            ->assertJsonPath('task.status', 'Refinar');
+        $this->patchJson("/api/tasks/{$task->id}", ['board' => 'backlog'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['board' => 'A etapa da task não muda pela edição: use Aprovar, Planejar ou Levar para execução.']);
+        $this->postJson("/api/tasks/{$task->id}/move", ['board' => 'backlog'])->assertNotFound();
+        $this->getJson('/api/tasks/move-preview?ids[]='.$task->id.'&to=backlog')->assertNotFound();
+        $this->postJson('/api/tasks/move-bulk', ['ids' => [$task->id], 'to' => 'backlog'])->assertNotFound();
+        $this->actingAs(User::factory()->withScreens(Screen::Settings, Screen::RawData)->create())
+            ->getJson('/api/settings/board-field-mappings')->assertNotFound();
 
-        $this->assertSame(['funil', 'backlog'], [$task->events()->where('field', 'board')->first()->from_value, $task->events()->where('field', 'board')->first()->to_value]);
+        $this->assertSame(TaskBoard::Funnel, $task->fresh()->board);
     }
 
-    public function test_generating_a_task_from_a_demand_links_it_and_copies_the_fields(): void
+    public function test_generating_a_task_from_a_demand_moves_the_demand_itself_to_execution_keeping_the_fields(): void
     {
-        TaskFieldOption::factory()->create(['field' => 'type', 'board' => 'tarefas', 'label' => 'Melhoria']);
+        TaskFieldOption::factory()->create(['field' => 'type', 'board' => null, 'label' => 'Melhoria']);
         $demand = Task::factory()->inBoard(TaskBoard::Backlog)->create([
             'name' => 'Exportar PDF', 'type' => 'Ideia', 'priority' => 'Alta', 'client' => 'ACME', 'description' => 'Detalhes',
         ]);
         $this->actingAs($this->editor());
 
-        $response = $this->postJson("/api/tasks/{$demand->id}/generate", []);
-
-        $response->assertCreated()
+        $this->postJson("/api/tasks/{$demand->id}/generate", ['name' => 'Exportar PDF do relatório'])->assertOk()
+            ->assertJsonPath('task.id', $demand->id)
             ->assertJsonPath('task.board', 'tarefas')
-            ->assertJsonPath('task.name', 'Exportar PDF')
-            ->assertJsonPath('task.demand.id', $demand->id)
+            ->assertJsonPath('task.name', 'Exportar PDF do relatório')
             ->assertJsonPath('task.priority', 'Alta')
             ->assertJsonPath('task.client', 'ACME')
             ->assertJsonPath('task.description', 'Detalhes')
-            ->assertJsonPath('task.type', null);
-        $this->assertSame([$response->json('task.id')], $demand->derived()->pluck('id')->all());
-        $this->assertSame('backlog', $demand->fresh()->board->value);
+            ->assertJsonPath('task.type', 'Ideia');
+        $this->assertDatabaseCount('tasks', 1);
     }
 
     public function test_only_funnel_and_backlog_demands_generate_tasks(): void
@@ -320,7 +316,7 @@ class TaskApiTest extends TestCase
 
         $this->postJson("/api/tasks/{$task->id}/generate")
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['task' => 'Só demandas do Funil ou do Backlog geram tasks em Tarefas.']);
+            ->assertJsonValidationErrors(['task' => 'Esta task já está em execução.']);
     }
 
     public function test_reordering_sets_the_position_by_the_order_sent(): void
@@ -330,7 +326,7 @@ class TaskApiTest extends TestCase
         $this->actingAs($this->editor());
 
         $this->postJson('/api/tasks/reorder', ['board' => 'tarefas', 'ids' => [$funnel->id]])
-            ->assertJsonValidationErrors(['ids' => 'Task não encontrada neste quadro.']);
+            ->assertJsonValidationErrors(['ids' => 'Task não encontrada nesta etapa.']);
         $this->postJson('/api/tasks/reorder', ['board' => 'tarefas', 'ids' => [$third->id, $first->id, $second->id]])->assertOk();
 
         $this->getJson('/api/tasks?board=tarefas')->assertJsonPath('tasks.*.id', [$third->id, $first->id, $second->id]);

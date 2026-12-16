@@ -20,9 +20,11 @@ use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 /**
- * Colunas dos quadros num lugar só: as fixas da task (criadas sob demanda em board_columns, com rótulo, posição e
- * ocultar editáveis) e as personalizadas, com o valor de cada task em task_custom_values. Valida e grava os valores
- * por tipo (com histórico `custom:<key>`), monta a lista de colunas das telas e os filtros por coluna personalizada.
+ * Colunas das tasks num lugar só: as fixas da task (criadas sob demanda em board_columns, com rótulo, posição e ocultar
+ * editáveis) e as personalizadas, com o valor de cada task em task_custom_values. Desde o quadro único (15/12/2026) as
+ * duas valem para qualquer task e ficam guardadas em Tarefas (CUSTOM_BOARD); as fixas antigas do Funil e do Backlog
+ * ficaram arquivadas (migration 2026_12_15_142000). Valida e grava os valores por tipo (com histórico `custom:<key>`), monta a lista de colunas das telas
+ * e os filtros por coluna personalizada.
  *
  * @phpstan-type ScreenColumn array{id: int, key: string, customKey: ?string, field: ?string, label: string, type: string, options: list<array{label: string, color: ?string}>, system: bool, hidden: bool, position: int}
  */
@@ -30,7 +32,9 @@ class BoardColumns
 {
     /**
      * Colunas fixas: chave nas telas (a mesma do JSON da task) => rótulo, tipo e campo do PATCH /api/tasks (nulo quando
-     * não se edita por ali). Status, tipo, prioridade e planejada usam as opções do TaskFieldOption.
+     * não se edita por ali). Status, tipo, prioridade e planejada usam as opções do TaskFieldOption. O vínculo com a
+     * demanda de origem (demand_id, "Conectar quadros" no Monday) não é coluna das telas: continua na task, na API e no
+     * fluxo Aprovar/Planejar, e a linha antiga dele em board_columns fica de fora de columns().
      */
     public const SYSTEM = [
         'id' => ['Código', 'number', null],
@@ -55,14 +59,13 @@ class BoardColumns
         'newFeature' => ['Nova funcionalidade', 'checkbox', 'new_feature'],
         'description' => ['Descrição', 'long_text', 'description'],
         'requirements' => ['Requisitos', 'long_text', 'requirements'],
-        'demand' => ['Demanda', 'demand', 'demand_id'],
     ];
 
     /** Ordem padrão das colunas fixas na tabela principal (posição = índice + 1, ×10). */
     public const SYSTEM_ORDER = [
         'id', 'name', 'assignees', 'status', 'type', 'priority', 'planned', 'estimateHours', 'realHours',
         'rework', 'productionBug', 'client', 'sprints', 'epic', 'remainingHours', 'impediment', 'module',
-        'startsOn', 'completedOn', 'newFeature', 'description', 'requirements', 'demand',
+        'startsOn', 'completedOn', 'newFeature', 'description', 'requirements',
     ];
 
     /** Campo do mapeamento do Monday (MondayItemMapper) => chave da coluna fixa. */
@@ -72,8 +75,11 @@ class BoardColumns
         'impediment' => 'impediment', 'module' => 'module', 'production_bug' => 'productionBug', 'rework' => 'rework',
         'new_feature' => 'newFeature', 'client' => 'client', 'description' => 'description', 'requirements' => 'requirements',
         'starts_on' => 'startsOn', 'completed_on' => 'completedOn', 'people' => 'assignees', 'sprint' => 'sprints',
-        'epic' => 'epic', 'demand' => 'demand',
+        'epic' => 'epic',
     ];
+
+    /** Quadro dono das colunas personalizadas, que valem para as tasks de todos os quadros. */
+    public const CUSTOM_BOARD = TaskBoard::Tasks;
 
     /** Operadores do filtro por coluna personalizada (Task::scopeWhereCustom). */
     public const OPERATORS = ['eq', 'neq', 'contains', 'not_contains', 'empty', 'not_empty', 'gt', 'gte', 'lt', 'lte', 'in', 'not_in'];
@@ -89,11 +95,12 @@ class BoardColumns
     private array $systemOptions = [];
 
     /**
-     * Cria as colunas fixas que ainda não existem no quadro, depois das que já estão lá.
+     * Cria as colunas fixas que ainda não existem, depois das que já estão lá. Desde o quadro único (15/12/2026) há um
+     * conjunto só, guardado em Tarefas (CUSTOM_BOARD); o quadro informado por chamadas antigas é ignorado.
      */
-    public function ensureSystem(TaskBoard $board): void
+    public function ensureSystem(?TaskBoard $board = null): void
     {
-        $existing = BoardColumn::query()->where('board', $board->value)->where('is_system', true)->pluck('key')->all();
+        $existing = BoardColumn::query()->where('board', self::CUSTOM_BOARD->value)->where('is_system', true)->pluck('key')->all();
         $missing = array_diff(array_keys(self::SYSTEM), $existing);
         if ($missing === []) {
             return;
@@ -101,40 +108,47 @@ class BoardColumns
         $order = array_flip(self::SYSTEM_ORDER);
         foreach ($missing as $key) {
             [$label, $type] = self::SYSTEM[$key];
-            BoardColumn::query()->firstOrCreate(['board' => $board->value, 'key' => $key], [
+            BoardColumn::query()->firstOrCreate(['board' => self::CUSTOM_BOARD->value, 'key' => $key], [
                 'label' => $label, 'type' => $type, 'position' => ($order[$key] + 1) * 10, 'is_system' => true,
             ]);
         }
     }
 
     /**
-     * Colunas do quadro na ordem das telas (fixas e personalizadas; arquivadas só quando pedidas).
+     * Colunas na ordem das telas, iguais para todas as tasks: as fixas (só as que ainda estão em SYSTEM) e as
+     * personalizadas (arquivadas só quando pedidas), todas guardadas em Tarefas. O quadro informado é ignorado.
      *
      * @return Collection<int, BoardColumn>
      */
-    public function columns(TaskBoard $board, bool $withArchived = false): Collection
+    public function columns(?TaskBoard $board = null, bool $withArchived = false): Collection
     {
-        $this->ensureSystem($board);
+        $this->ensureSystem();
 
-        return BoardColumn::query()->onBoard($board)->when(! $withArchived, fn (Builder $query) => $query->whereNull('archived_at'))->get();
+        return BoardColumn::query()
+            ->where('board', self::CUSTOM_BOARD->value)
+            ->where(fn (Builder $query) => $query->where('is_system', false)
+                ->orWhere(fn (Builder $system) => $system->where('is_system', true)->whereIn('key', array_keys(self::SYSTEM))))
+            ->when(! $withArchived, fn (Builder $query) => $query->whereNull('archived_at'))
+            ->orderBy('position')->orderBy('id')->get();
     }
 
     /**
-     * Colunas do quadro no formato das telas (BoardColumns do front, modal): {key, label, type, options, system,
-     * hidden, position}; a chave das personalizadas é `custom:<key>` e o valor fica em `task.custom[key]`.
+     * Colunas no formato das telas (BoardColumns do front, modal): {key, label, type, options, system, hidden,
+     * position}; a chave das personalizadas é `custom:<key>` e o valor fica em `task.custom[key]`. O quadro informado
+     * é ignorado (quadro único).
      *
      * @param  array<string, list<array{label: string, color: ?string}>>|null  $fieldOptions  opções já lidas (TaskFieldOption::labelsForFields)
      * @return list<ScreenColumn>
      */
-    public function screenColumns(TaskBoard $board, ?array $fieldOptions = null): array
+    public function screenColumns(?TaskBoard $board = null, ?array $fieldOptions = null): array
     {
         if ($fieldOptions !== null) {
-            $this->systemOptions[$board->value] = $fieldOptions;
+            $this->systemOptions[self::CUSTOM_BOARD->value] = $fieldOptions;
         } else {
-            unset($this->systemOptions[$board->value]);
+            unset($this->systemOptions[self::CUSTOM_BOARD->value]);
         }
 
-        return $this->columns($board)->map(fn (BoardColumn $column): array => $this->screen($column))->values()->all();
+        return $this->columns()->map(fn (BoardColumn $column): array => $this->screen($column))->values()->all();
     }
 
     /**
@@ -178,17 +192,17 @@ class BoardColumns
     }
 
     /**
-     * Colunas personalizadas ativas do quadro, por chave.
+     * Colunas personalizadas ativas (globais, valem para as tasks de qualquer quadro), por chave.
      *
      * @return Collection<string, BoardColumn>
      */
-    public function customColumns(TaskBoard $board): Collection
+    public function customColumns(): Collection
     {
-        return BoardColumn::query()->onBoard($board)->where('is_system', false)->whereNull('archived_at')->get()->keyBy('key');
+        return BoardColumn::query()->onBoard(self::CUSTOM_BOARD)->where('is_system', false)->whereNull('archived_at')->get()->keyBy('key');
     }
 
     /**
-     * Valores das colunas personalizadas ativas do quadro da task, por chave (o `custom` do JSON da task).
+     * Valores das colunas personalizadas ativas da task, por chave (o `custom` do JSON da task).
      *
      * @return array<string, mixed>
      */
@@ -197,7 +211,7 @@ class BoardColumns
         $values = [];
         foreach ($task->customValues as $value) {
             $column = $value->column;
-            if ($column !== null && ! $column->is_system && $column->archived_at === null && $column->board === $task->board) {
+            if ($column !== null && ! $column->is_system && $column->archived_at === null && $column->board === self::CUSTOM_BOARD) {
                 $values[$column->key] = $value->value;
             }
         }
@@ -206,11 +220,11 @@ class BoardColumns
     }
 
     /**
-     * Erros dos valores personalizados informados para uma task do quadro, por campo (`custom.<key>`).
+     * Erros dos valores personalizados informados para uma task, por campo (`custom.<key>`).
      *
      * @return array<string, string>
      */
-    public function errors(?TaskBoard $board, mixed $custom): array
+    public function errors(mixed $custom): array
     {
         if ($custom === null) {
             return [];
@@ -218,16 +232,13 @@ class BoardColumns
         if (! is_array($custom) || ($custom !== [] && array_is_list($custom))) {
             return ['custom' => 'Informe os campos personalizados como {chave: valor}.'];
         }
-        if ($board === null) {
-            return [];
-        }
-        $columns = $this->customColumns($board);
+        $columns = $this->customColumns();
         $errors = [];
         foreach ($custom as $key => $value) {
             $key = $this->stripPrefix((string) $key);
             $column = $columns->get($key);
             if ($column === null) {
-                $errors["custom.{$key}"] = "A coluna \"{$key}\" não existe no quadro {$board->label()}.";
+                $errors["custom.{$key}"] = "A coluna \"{$key}\" não existe.";
 
                 continue;
             }
@@ -280,7 +291,7 @@ class BoardColumns
      */
     public function apply(Task $task, array $custom, ?User $actor = null, string $source = 'metrics', bool $record = true, ?Carbon $at = null): array
     {
-        $columns = $this->customColumns($task->board);
+        $columns = $this->customColumns();
         $changes = [];
         foreach ($custom as $key => $raw) {
             $column = $columns->get($this->stripPrefix((string) $key));
@@ -351,12 +362,13 @@ class BoardColumns
         }
         $key = $this->stripPrefix($field);
 
-        return $this->historyLabels[$key] ??= (string) (BoardColumn::query()->where('key', $key)->where('is_system', false)->orderBy('id')->value('label') ?? $key);
+        return $this->historyLabels[$key] ??= (string) (BoardColumn::query()->where('key', $key)->where('is_system', false)
+            ->orderByRaw('case when board = ? then 0 else 1 end', [self::CUSTOM_BOARD->value])->orderBy('id')->value('label') ?? $key);
     }
 
     /**
-     * Filtra pelo valor de uma coluna personalizada. A lista única usa `<quadro>:<chave>` para distinguir chaves iguais.
-     * Sem o quadro, o filtro continua procurando a chave em todos os quadros. Operadores: eq, neq,
+     * Filtra pelo valor de uma coluna personalizada global, em tasks de qualquer quadro. `<quadro>:<chave>` (visões
+     * salvas antes das colunas globais) vale como `<chave>`, sem filtrar o quadro. Operadores: eq, neq,
      * contains, not_contains, empty, not_empty, gt, gte, lt, lte (número pelo valor; data e texto pela ordem do texto)
      * in/not_in (algum/nenhum da lista). Em etiquetas e pessoas, eq/neq/in conferem se a lista tem o item. Caixa de seleção:
      * eq true ou not_empty (marcada), empty (desmarcada).
@@ -370,14 +382,10 @@ class BoardColumns
         }
         $key = $this->stripPrefix($key);
         $parts = explode(':', $key, 2);
-        $board = count($parts) === 2 ? TaskBoard::tryFrom($parts[0]) : null;
-        if ($board !== null) {
+        if (count($parts) === 2 && TaskBoard::tryFrom($parts[0]) !== null) {
             $key = $parts[1];
-            $query->where($query->qualifyColumn('board'), $board->value);
         }
-        $columns = BoardColumn::query()->where('key', $key)->where('is_system', false)
-            ->when($board, fn (Builder $query, TaskBoard $board) => $query->where('board', $board->value))
-            ->get(['id', 'type']);
+        $columns = BoardColumn::query()->where('board', self::CUSTOM_BOARD->value)->where('key', $key)->where('is_system', false)->get(['id', 'type']);
         $ids = $columns->modelKeys();
         if ($operator === 'empty' || $operator === 'not_empty') {
             $method = $operator === 'empty' ? 'whereDoesntHave' : 'whereHas';
@@ -404,32 +412,32 @@ class BoardColumns
     }
 
     /**
-     * Cria uma coluna personalizada no fim do quadro. A chave sai do rótulo e não muda mais.
+     * Cria uma coluna personalizada global no fim da lista (guardada em Tarefas). A chave sai do rótulo e não muda mais.
      *
      * @param  array{label: string, type: string, options?: list<array{label: string, color?: ?string}>|null, hidden?: bool}  $data
      */
-    public function create(TaskBoard $board, array $data): BoardColumn
+    public function create(array $data): BoardColumn
     {
-        $this->ensureSystem($board);
+        $this->ensureSystem(self::CUSTOM_BOARD);
         $type = BoardColumnType::from($data['type']);
 
         return BoardColumn::query()->create([
-            'board' => $board->value,
-            'key' => $this->uniqueKey($board, $data['label']),
+            'board' => self::CUSTOM_BOARD->value,
+            'key' => $this->uniqueKey($data['label']),
             'label' => $data['label'],
             'type' => $type,
             'settings' => $type->hasOptions() ? ['options' => $this->cleanOptions($data['options'] ?? [])] : null,
-            'position' => (int) BoardColumn::query()->where('board', $board->value)->max('position') + 10,
+            'position' => (int) BoardColumn::query()->where('board', self::CUSTOM_BOARD->value)->max('position') + 10,
             'hidden' => (bool) ($data['hidden'] ?? false),
             'is_system' => false,
         ]);
     }
 
     /**
-     * Duplica a coluna como uma personalizada nova no fim do quadro, com o mesmo tipo e as mesmas opções ("<nome>
+     * Duplica a coluna como uma personalizada global nova no fim da lista, com o mesmo tipo e as mesmas opções ("<nome>
      * (cópia)"). Com `$withValues`, copia também o valor de cada task (das fixas, o campo da própria task; valores que
-     * não valem no tipo novo ficam vazios). Fixas sem campo editável simples (Código, Responsáveis, Sprint, Épico,
-     * Demanda) não se duplicam.
+     * não valem no tipo novo ficam vazios). Fixas sem campo editável simples (Código, Responsáveis, Sprint e Épico)
+     * não se duplicam.
      *
      * @throws ValidationException
      */
@@ -441,7 +449,7 @@ class BoardColumns
         }
 
         return DB::transaction(function () use ($column, $field, $withValues): BoardColumn {
-            $copy = $this->create($column->board, [
+            $copy = $this->create([
                 'label' => mb_substr("{$column->label} (cópia)", 0, 120),
                 'type' => $column->type->value,
                 'options' => $column->is_system ? $this->systemOptions($column) : $column->options(),
@@ -457,7 +465,7 @@ class BoardColumns
 
                 return $copy;
             }
-            Task::withTrashed()->where('board', $column->board->value)->whereNotNull($field)->each(function (Task $task) use ($copy, $field): void {
+            Task::withTrashed()->whereNotNull($field)->each(function (Task $task) use ($copy, $field): void {
                 $raw = $task->getAttribute($field);
                 [$error, $value] = $this->check($copy, $raw instanceof DateTimeInterface ? $raw->format('Y-m-d') : $raw);
                 if ($error === null && $value !== null) {
@@ -509,14 +517,14 @@ class BoardColumns
     }
 
     /**
-     * Nova ordem das colunas do quadro: a posição de cada uma é o seu índice na lista (as que ficaram de fora vão
-     * para o fim, na ordem atual).
+     * Nova ordem das colunas: a posição de cada uma é o seu índice na lista (as que ficaram de fora vão para o fim, na
+     * ordem atual). O quadro informado é ignorado (quadro único).
      *
      * @param  list<int>  $ids
      */
-    public function reorder(TaskBoard $board, array $ids): void
+    public function reorder(?TaskBoard $board, array $ids): void
     {
-        $columns = $this->columns($board, true);
+        $columns = $this->columns(withArchived: true);
         $order = [...array_values(array_intersect($ids, $columns->modelKeys())), ...array_values(array_diff($columns->modelKeys(), $ids))];
         DB::transaction(function () use ($order): void {
             foreach ($order as $index => $id) {
@@ -541,12 +549,13 @@ class BoardColumns
     }
 
     /**
-     * Chave nova e única no quadro, a partir do rótulo (sem acento, minúsculas, com _), sem repetir as fixas.
+     * Chave nova e única entre as colunas globais, a partir do rótulo (sem acento, minúsculas, com _), sem repetir as
+     * fixas.
      */
-    public function uniqueKey(TaskBoard $board, string $label): string
+    public function uniqueKey(string $label): string
     {
         $base = Str::limit(Str::slug(Str::ascii($label), '_'), 60, '') ?: 'coluna';
-        $taken = BoardColumn::query()->where('board', $board->value)->pluck('key')->map(fn (string $key): string => mb_strtolower($key))->all();
+        $taken = BoardColumn::query()->where('board', self::CUSTOM_BOARD->value)->pluck('key')->map(fn (string $key): string => mb_strtolower($key))->all();
         $reserved = array_map('mb_strtolower', array_keys(self::SYSTEM));
         $key = $base;
         for ($suffix = 2; in_array($key, $taken, true) || in_array($key, $reserved, true); $suffix++) {
@@ -603,6 +612,12 @@ class BoardColumns
             $type === BoardColumnType::Number => ['value_text' => (string) $value, 'value_number' => (float) $value],
             default => ['value_text' => is_scalar($value) ? (string) $value : json_encode($value), 'value_number' => null],
         };
+    }
+
+    /** Rótulo comparável: sem acento, minúsculas e espaços simples (acha a mesma coluna com outra grafia). */
+    public static function normalizeLabel(string $label): string
+    {
+        return Str::squish(mb_strtolower(Str::ascii($label)));
     }
 
     public function stripPrefix(string $key): string

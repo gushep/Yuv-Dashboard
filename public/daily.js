@@ -524,7 +524,7 @@ window.Daily = (() => {
     el('daily-publish-box').hidden = !action.item;
     el('daily-publish').checked = Boolean(action.item && state.data.canPublish);
     el('daily-publish').disabled = !state.data.canPublish;
-    el('daily-preview').innerHTML = state.data.canPublish ? '' : (publishTarget() === 'na task' ? '<p class="pp-muted">Publicar na task exige a permissão de comentar no quadro Tarefas. A responsabilidade é concluída e registrada só no Sprint Metrics.</p>' : '<p class="pp-muted">Publicar no Monday exige a permissão "Atualizar cards". A responsabilidade é concluída e registrada só no Sprint Metrics.</p>');
+    el('daily-preview').innerHTML = state.data.canPublish ? '' : (publishTarget() === 'na task' ? '<p class="pp-muted">Publicar na task exige a permissão de comentar nas tasks. A responsabilidade é concluída e registrada só no Sprint Metrics.</p>' : '<p class="pp-muted">Publicar no Monday exige a permissão "Atualizar cards". A responsabilidade é concluída e registrada só no Sprint Metrics.</p>');
     el('daily-done-dialog').showModal();
     el('daily-resolution').focus();
     schedulePreview();

@@ -108,10 +108,10 @@ final class OwnTasks
         return config('metrics.tasks_source') === 'metrics';
     }
 
-    /** A pessoa pode fazer a ação em algum dos quadros (para mostrar a ferramenta). */
+    /** A pessoa pode fazer a ação nas tasks (para mostrar a ferramenta). O Metrics é um quadro único. */
     public static function allowedSomewhere(User $user, TaskAction $action): bool
     {
-        return collect(TaskBoard::cases())->contains(fn (TaskBoard $board): bool => $user->can('task-action', [$board, $action]));
+        return $user->can('task-action', $action);
     }
 
     /**
@@ -173,7 +173,7 @@ final class OwnTasks
     }
 
     /**
-     * Confere a permissão pela TaskPolicy; sem ela, recusa com o quadro e a ação.
+     * Confere a permissão pela TaskPolicy; sem ela, recusa com a ação.
      *
      * @param  Task|array<int, mixed>  $arguments
      *
@@ -184,17 +184,11 @@ final class OwnTasks
         if ($user->can($ability, $arguments)) {
             return;
         }
-        $board = match (true) {
-            $arguments instanceof Task => $arguments->board,
-            ($arguments[0] ?? null) instanceof Task => $user->can($ability, [$arguments[0]]) ? TaskBoard::tryFrom((string) ($arguments[1] instanceof TaskBoard ? $arguments[1]->value : $arguments[1])) : $arguments[0]->board,
-            ($arguments[1] ?? null) instanceof TaskBoard => $arguments[1],
-            default => TaskBoard::tryFrom((string) ($arguments[1] ?? '')),
-        };
         $action = match ($ability) {
-            'view', 'viewAny' => 'ver', 'update' => 'editar', 'move' => 'mover', 'archive' => 'arquivar', 'comment' => 'comentar', 'create' => 'criar', default => $ability,
+            'view', 'viewAny' => 'ver', 'update' => 'editar', 'archive' => 'arquivar', 'comment' => 'comentar', 'create' => 'criar', default => $ability,
         };
 
-        throw new RuntimeException("Sua conta não tem permissão para {$action} tasks no quadro {$board?->label()} do Metrics.");
+        throw new RuntimeException("Sua conta não tem permissão para {$action} tasks do Metrics.");
     }
 
     /**
@@ -296,7 +290,7 @@ final class OwnTasks
     public static function customValues(Task $task): array
     {
         $values = app(BoardColumns::class)->valuesOf($task);
-        $columns = app(BoardColumns::class)->customColumns($task->board);
+        $columns = app(BoardColumns::class)->customColumns();
 
         return collect($values)->map(fn (mixed $value, string $key): array => [
             'key' => BoardColumn::CUSTOM_PREFIX.$key,
@@ -312,9 +306,9 @@ final class OwnTasks
      * @param  array<string, mixed>  $fields  campos já traduzidos por fields()
      * @return list<string>
      */
-    public static function fieldTitles(array $fields, TaskBoard $board): array
+    public static function fieldTitles(array $fields): array
     {
-        $columns = isset($fields['custom']) ? app(BoardColumns::class)->customColumns($board) : collect();
+        $columns = isset($fields['custom']) ? app(BoardColumns::class)->customColumns() : collect();
         $titles = [];
         foreach ($fields as $key => $value) {
             if ($key !== 'custom') {

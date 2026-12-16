@@ -2,7 +2,6 @@
 
 use App\Http\Controllers\BoardAutomationController;
 use App\Http\Controllers\BoardColumnController;
-use App\Http\Controllers\BoardFieldMappingSettingsController;
 use App\Http\Controllers\CardAttachmentController;
 use App\Http\Controllers\DailyController;
 use App\Http\Controllers\DashboardController;
@@ -23,7 +22,6 @@ use App\Http\Controllers\SprintController;
 use App\Http\Controllers\SprintReviewController;
 use App\Http\Controllers\SupportTicketController;
 use App\Http\Controllers\TaskAttachmentController;
-use App\Http\Controllers\TaskBoardMoveController;
 use App\Http\Controllers\TaskBulkUpdateController;
 use App\Http\Controllers\TaskChecklistController;
 use App\Http\Controllers\TaskCommentController;
@@ -32,6 +30,7 @@ use App\Http\Controllers\TaskFieldOptionController;
 use App\Http\Controllers\TaskFieldOptionSettingsController;
 use App\Http\Controllers\TaskSavedViewController;
 use App\Http\Controllers\TaskTimeEntryController;
+use App\Http\Controllers\TaskViewPreferenceController;
 use App\Http\Controllers\ThemeController;
 use App\Http\Controllers\UserController;
 use App\Screen;
@@ -155,6 +154,12 @@ Route::middleware('auth')->group(function () {
         Route::delete('/task-attachments/{attachment}', [TaskAttachmentController::class, 'destroy'])->name('task-attachments.destroy');
     });
 
+    // Visualizador de anexos: o arquivo inline para abrir na tela, com a mesma permissão do link de download.
+    Route::whereNumber('attachment')->group(function () {
+        Route::get('/anexos/{attachment}/preview', [CardAttachmentController::class, 'preview'])->name('attachments.preview');
+        Route::get('/api/task-attachments/{attachment}/preview', [TaskAttachmentController::class, 'preview'])->middleware('screen:raw')->name('task-attachments.preview');
+    });
+
     // Checklist: ler exige acesso ao quadro; alterar exige editar a task. Cada ação vai para o histórico.
     Route::middleware('screen:raw')->prefix('/api/tasks/{task}/checklist')->name('tasks.checklist.')->whereNumber(['task', 'checklistItem'])->scopeBindings()->group(function () {
         Route::get('/', [TaskChecklistController::class, 'index'])->middleware('can:view,task')->name('index');
@@ -175,7 +180,6 @@ Route::middleware('auth')->group(function () {
         Route::post('/reorder', [TaskController::class, 'reorder'])->name('reorder');
         Route::patch('/{task}', [TaskController::class, 'update'])->middleware('can:update,task')->name('update');
         Route::delete('/{task}', [TaskController::class, 'destroy'])->middleware('can:delete,task')->name('destroy');
-        Route::post('/{task}/move', [TaskController::class, 'move'])->middleware('can:move,task')->name('move');
         Route::post('/{task}/generate', [TaskController::class, 'generate'])->middleware('can:view,task')->name('generate');
         Route::post('/{task}/duplicate', [TaskController::class, 'duplicate'])->middleware('can:view,task')->name('duplicate');
         Route::post('/{task}/archive', [TaskController::class, 'archive'])->middleware('can:archive,task')->name('archive');
@@ -184,7 +188,7 @@ Route::middleware('auth')->group(function () {
     });
 
     // Fluxo Funil → Backlog → Sprint (TaskFlow): aprovar e recusar demandas do Funil e planejar itens do Backlog na sprint.
-    // Além de ver a task, cada ação confere no controller a permissão de mover/criar no destino ou de editar e comentar.
+    // Além de ver a task, cada ação confere no controller a permissão de criar no destino ou de editar e comentar.
     Route::middleware(['screen:raw', 'can:view,task'])->prefix('/api/tasks/{task}')->name('tasks.')->whereNumber('task')->group(function () {
         Route::post('/approve', [TaskController::class, 'approve'])->name('approve');
         Route::post('/reject', [TaskController::class, 'reject'])->name('reject');
@@ -206,23 +210,9 @@ Route::middleware('auth')->group(function () {
         });
     });
 
-    // Mover tasks entre quadros comparando as colunas (TaskBoardMover): prévia do mapeamento e movimento em massa, com a
-    // permissão conferida task a task (mover na origem e criar no destino). Os mapeamentos salvos por par de quadros são
-    // editados em Configurações e aplicados automaticamente.
-    Route::middleware('screen:raw')->prefix('/api/tasks')->name('tasks.')->group(function () {
-        Route::get('/move-preview', [TaskBoardMoveController::class, 'preview'])->name('move-preview');
-        Route::post('/move-bulk', [TaskBoardMoveController::class, 'bulk'])->name('move-bulk');
-    });
-
     // Alterar um campo em várias tasks (seleção em massa da Tabela): mesmas regras do PATCH, permissão de editar
     // conferida task a task; as puladas voltam no resumo com o motivo.
     Route::post('/api/tasks/bulk-update', TaskBulkUpdateController::class)->middleware('screen:raw')->name('tasks.bulk-update');
-    Route::middleware('screen:settings')->prefix('/api/settings/board-field-mappings')->name('settings.board-field-mappings.')->whereNumber('mapping')->group(function () {
-        Route::get('/', [BoardFieldMappingSettingsController::class, 'index'])->name('index');
-        Route::post('/', [BoardFieldMappingSettingsController::class, 'store'])->name('store');
-        Route::patch('/{mapping}', [BoardFieldMappingSettingsController::class, 'update'])->name('update');
-        Route::delete('/{mapping}', [BoardFieldMappingSettingsController::class, 'destroy'])->name('destroy');
-    });
 
     Route::middleware('can:create-tickets')->group(function () {
         Route::get('/api/tickets/options', [SupportTicketController::class, 'options'])->name('tickets.options');
@@ -343,10 +333,11 @@ Route::middleware('auth')->group(function () {
         });
     });
 
-    // Tela Quadros (Kanban e tabela das tasks do Metrics): opções dos campos e permissões por quadro, e as visualizações
-    // (abas): as pessoais (só a dona vê, altera e exclui) e as compartilhadas do quadro (todos veem; quem edita o quadro
-    // cria, altera, reordena e exclui). As tasks em si usam as rotas de /api/tasks. As opções também servem ao modal da
-    // task, que abre em qualquer tela para quem tem a tela Tarefas.
+    // Tela Tarefas (lista única, Kanban e tabela das tasks do Metrics): opções dos campos e permissões por quadro, e as
+    // visões (abas): as padrão, da equipe (todos veem; quem tem "Gerenciar visões padrão" cria, altera, reordena e
+    // exclui) e as pessoais (só a dona vê, altera e exclui). Cada pessoa duplica qualquer visão como pessoal, e o servidor
+    // lembra dela a visão que abre sempre, a última usada e os ajustes não salvos de cada visão. As tasks em si usam as
+    // rotas de /api/tasks. As opções também servem ao modal da task, que abre em qualquer tela para quem tem a tela Tarefas.
     Route::get('/api/task-field-options', [TaskFieldOptionController::class, 'index'])->middleware('screen:raw')->name('task-field-options.index');
     Route::middleware('screen:raw')->prefix('/api')->whereNumber('taskSavedView')->group(function () {
         Route::get('/task-saved-views', [TaskSavedViewController::class, 'index'])->name('task-saved-views.index');
@@ -354,6 +345,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/task-saved-views/reorder', [TaskSavedViewController::class, 'reorder'])->name('task-saved-views.reorder');
         Route::patch('/task-saved-views/{taskSavedView}', [TaskSavedViewController::class, 'update'])->middleware('can:update,taskSavedView')->name('task-saved-views.update');
         Route::delete('/task-saved-views/{taskSavedView}', [TaskSavedViewController::class, 'destroy'])->middleware('can:delete,taskSavedView')->name('task-saved-views.destroy');
+        Route::post('/task-saved-views/{taskSavedView}/duplicate', [TaskSavedViewController::class, 'duplicate'])->middleware('can:view,taskSavedView')->name('task-saved-views.duplicate');
+        Route::put('/task-saved-views/{taskSavedView}/draft', [TaskViewPreferenceController::class, 'saveDraft'])->middleware('can:view,taskSavedView')->name('task-saved-views.draft.save');
+        Route::delete('/task-saved-views/{taskSavedView}/draft', [TaskViewPreferenceController::class, 'discardDraft'])->middleware('can:view,taskSavedView')->name('task-saved-views.draft.discard');
+        Route::put('/task-view-preferences', [TaskViewPreferenceController::class, 'update'])->name('task-view-preferences.update');
     });
 
     // Colunas dos quadros (Configurações, aba por quadro, e o cabeçalho e as células da tabela da tela Quadros): fixas e

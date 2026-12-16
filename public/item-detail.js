@@ -53,24 +53,24 @@ window.ItemDetail = (() => {
   }
 
   const FILE_ICONS = {pdf:'📄', html:'🌐', htm:'🌐', mp4:'🎬', mov:'🎬', webm:'🎬', zip:'🗜️', rar:'🗜️', xls:'📊', xlsx:'📊', csv:'📊', doc:'📝', docx:'📝', txt:'📝', json:'🧾', log:'🧾'};
-  const VIDEO = ['mp4', 'webm', 'mov'];
 
   /**
-   * Arquivo do card (do Monday, do bucket ou da task): imagem vira miniatura (abre ampliada); demais arquivos, um item com ícone, tamanho e link.
-   * `file.extra` (só nas tasks do Metrics) traz botões a mais, como baixar e excluir.
+   * Arquivo do card (do Monday, do bucket ou da task): imagem vira miniatura; demais arquivos, um item com ícone e tamanho.
+   * Clicar abre o visualizador na tela (AttachmentViewer); o ⬇ baixa. `file.extra` (só nas tasks do Metrics) traz o excluir.
    */
   function attachment(file) {
+    // Arquivo nativo do Monday (sem downloadUrl) é de outra origem: o navegador ignora o `download` e o abriria no lugar do app.
+    const download = `<a class="td-file-open" href="${escape(file.downloadUrl || file.url)}" download ${file.downloadUrl ? '' : 'target="_blank" rel="noopener"'} title="Baixar" aria-label="Baixar ${escape(file.name)}">⬇</a>`;
     if (file.image) {
-      const thumb = `<button type="button" class="td-thumb" data-preview="${escape(file.id)}" title="${escape(file.name)}"><img src="${escape(file.url)}" alt="${escape(file.name)}" loading="lazy"></button>`;
-      return file.extra ? `<div class="td-thumb-wrap">${thumb}<span class="td-thumb-tools">${file.extra}</span></div>` : thumb;
+      const thumb = `<button type="button" class="td-thumb" data-preview="${escape(file.id)}" title="Visualizar ${escape(file.name)}"><img src="${escape(file.url)}" alt="${escape(file.name)}" loading="lazy"></button>`;
+      return `<div class="td-thumb-wrap">${thumb}<span class="td-thumb-tools">${download}${file.extra || ''}</span></div>`;
     }
     const icon = FILE_ICONS[file.extension] || '📎';
-    const preview = VIDEO.includes(file.extension) ? `data-preview="${escape(file.id)}"` : '';
     return `<span class="td-file-chip">
-        <span class="td-file-icon">${icon}</span>
-        <span class="td-file-info"><b title="${escape(file.name)}">${escape(file.name)}</b><small>${escape((file.extension || 'arquivo').toUpperCase())}${file.size ? ` · ${Attachments.fileSize(file.size)}` : ''}</small></span>
-        ${preview ? `<button type="button" class="td-file-open" ${preview}>Ver</button>` : ''}
-        <a class="td-file-open" href="${escape(file.url)}" target="_blank" rel="noopener">Abrir ↗</a>${file.extra || ''}
+        <button type="button" class="td-file-main" data-preview="${escape(file.id)}" title="Visualizar ${escape(file.name)}">
+          <span class="td-file-icon">${icon}</span>
+          <span class="td-file-info"><b>${escape(file.name)}</b><small>${escape((file.extension || 'arquivo').toUpperCase())}${file.size ? ` · ${Attachments.fileSize(file.size)}` : ''}</small></span>
+        </button>${download}${file.extra || ''}
       </span>`;
   }
 
@@ -86,15 +86,11 @@ window.ItemDetail = (() => {
     return state.item?.attachments || [];
   }
 
-  /** Visualizador dentro do modal para imagens e vídeos; outros arquivos abrem em nova aba. */
+  /** Abre o anexo no visualizador, navegando entre todos os anexos do card ou da task. */
   function preview(id) {
-    const file = previewFiles().find(entry => entry.id === id);
-    if (!file) return;
-    const box = document.createElement('div');
-    box.className = 'td-lightbox';
-    box.innerHTML = `<div class="td-lightbox-bar"><span>${escape(file.name)}</span><a href="${escape(file.url)}" target="_blank" rel="noopener">Abrir em nova aba ↗</a><button type="button" data-lightbox-close aria-label="Fechar">✕</button></div>
-      ${file.image ? `<img src="${escape(file.url)}" alt="${escape(file.name)}">` : `<video src="${escape(file.url)}" controls autoplay></video>`}`;
-    el('item-modal').appendChild(box);
+    const files = previewFiles();
+    const index = files.findIndex(entry => entry.id === id);
+    if (index >= 0) AttachmentViewer.open(files, index);
   }
 
   function display(column) {
@@ -648,9 +644,11 @@ window.ItemDetail = (() => {
     }
   }
 
-  /* ===================== Tasks próprias do Metrics (Funil, Backlog e Tarefas) ===================== */
+  /* ===================== Tasks próprias do Metrics (lista única: demanda, backlog e execução) ===================== */
 
-  const BOARD_LABELS = {funil:'Funil', backlog:'Backlog', tarefas:'Tarefas'};
+  /** Etapa da task (`board` no JSON): só aparece no histórico ("alterou Etapa") e no rótulo do topo do modal. */
+  const STAGE_LABELS = {funil:'Demanda', backlog:'Backlog', tarefas:'Execução'};
+  const KIND_LABELS = {funil:'Demanda', backlog:'Item do backlog', tarefas:'Task'};
   const SOURCE_LABELS = {form:'Formulário', import:'Importação', automation:'Automação', monday:'Monday'};
   const FIELD_LABELS = {assignees:'Responsáveis', sprints:'Sprints', checklist:'Checklist'};
   const TASK_EVENTS = {created:'criou a task', deleted:'excluiu a task', restored:'restaurou a task'};
@@ -685,8 +683,8 @@ window.ItemDetail = (() => {
 
   /** Estado do modal quando ele mostra uma task própria. */
   const ts = {};
-  /** Opções dos campos de cada quadro (com pessoas e épicos) e as sprints: buscadas uma vez por página. */
-  const taskCache = {boards:new Map(), sprints:null};
+  /** Catálogo único (opções dos campos, colunas, pessoas e épicos) e as sprints: buscados uma vez por página. */
+  const taskCache = {catalog:null, sprints:null};
 
   function resetTaskState(id) {
     Object.assign(ts, {id:String(id), task:null, error:'', deleted:false, busy:false, saving:false, editing:null, richEditing:null,
@@ -770,13 +768,12 @@ window.ItemDetail = (() => {
     return result || {};
   }
 
-  /** Opções dos campos do quadro, pessoas e épicos (o mesmo endpoint da tela Quadros). */
-  function boardData(board) {
-    if (!taskCache.boards.has(board)) {
-      taskCache.boards.set(board, taskRequest(`/api/task-field-options?board=${encodeURIComponent(board)}`)
-        .catch(error => { taskCache.boards.delete(board); throw error; }));
+  /** Opções dos campos, colunas, pessoas e épicos, iguais para todas as tasks (o mesmo endpoint da tela Tarefas). */
+  function catalogData() {
+    if (!taskCache.catalog) {
+      taskCache.catalog = taskRequest('/api/task-field-options').catch(error => { taskCache.catalog = null; throw error; });
     }
-    return taskCache.boards.get(board);
+    return taskCache.catalog;
   }
 
   function sprintList() {
@@ -809,9 +806,9 @@ window.ItemDetail = (() => {
   /** Anexo da task no formato dos arquivos do modal (miniatura, ícone, visualizador). */
   function taskFile(file, deletable = false) {
     const extension = (String(file.name).match(/\.([a-z0-9]{1,8})$/i)?.[1] || '').toLowerCase();
-    const download = file.isImage ? `<a class="td-file-open" href="${escape(file.url)}" download title="Baixar" aria-label="Baixar ${escape(file.name)}">⬇</a>` : '';
     const remove = deletable ? `<button type="button" class="td-file-open td-file-remove" data-task-attachment-delete="${escape(file.id)}" title="Excluir anexo" aria-label="Excluir ${escape(file.name)}">✕</button>` : '';
-    return {id:`t${file.id}`, name:file.name, url:file.url, image:Boolean(file.isImage), extension, size:file.size, extra:download + remove};
+    return {id:`t${file.id}`, name:file.name, url:file.url, downloadUrl:file.downloadUrl, preview:file.preview, previewUrl:file.previewUrl,
+      image:Boolean(file.isImage), extension, size:file.size, extra:remove};
   }
 
   function taskFileList(files, deletable) { return attachmentList(files.map(file => taskFile(file, deletable))); }
@@ -846,7 +843,10 @@ window.ItemDetail = (() => {
     const atBottom = feed ? feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40 : false;
     const fromBottom = feed ? feed.scrollHeight - feed.scrollTop : 0;
     const top = feed ? feed.scrollTop : 0;
+    // Os campos personalizados ficam dentro da seção dos campos: com um deles em digitação, o trecho fica como está.
+    const keepCustom = name === 'fields' && isCustomKey(ts.editing) ? node.querySelector('[data-task-section="custom"]') : null;
     node.outerHTML = SECTIONS[name]();
+    if (keepCustom) modal.querySelector('[data-task-section="custom"]')?.replaceWith(keepCustom);
     if (feed) {
       const fresh = modal.querySelector('.td-feed');
       // No fim do feed, continua no fim (o mais novo); ao carregar os antigos no topo, mantém o que estava à vista.
@@ -870,7 +870,7 @@ window.ItemDetail = (() => {
   function renderTask() {
     const task = ts.task;
     el('item-modal').innerHTML = `<div class="td-head">
-        <div class="td-crumbs">Metrics <span>›</span> ${escape(task ? task.boardLabel : 'Task')} <span>›</span> <code>#${escape(ts.id)}</code>${task?.archivedAt ? ' <span class="td-tag">Arquivada</span>' : ''}${ts.deleted ? ' <span class="td-tag danger">Excluída</span>' : ''}</div>
+        <div class="td-crumbs">Metrics <span>›</span> Tarefas <span>›</span> <code>#${escape(ts.id)}</code>${task?.archivedAt ? ' <span class="td-tag">Arquivada</span>' : ''}${ts.deleted ? ' <span class="td-tag danger">Excluída</span>' : ''}</div>
         <div class="td-head-actions">${task ? taskActions() : ''}<button type="button" class="kpi-modal-close" aria-label="Fechar" data-close>✕</button></div>
       </div>
       <div class="td-body">
@@ -888,17 +888,13 @@ window.ItemDetail = (() => {
     if (ts.deleted) return can.delete ? button('restore', 'Restaurar', 'td-btn-primary') : '';
     const actions = [];
     if (!task.archivedAt) {
-      if (can.approve) actions.push(button('approve', 'Aprovar', 'td-btn-primary', 'Aprova a demanda e cria o item no Backlog'));
+      if (can.approve) actions.push(button('approve', 'Aprovar', 'td-btn-primary', 'Aprova a demanda: ela segue para o backlog'));
       if (can.reject) actions.push(button('reject', 'Recusar', '', 'Recusa a demanda; o motivo vira comentário'));
-      if (can.plan) actions.push(button('plan', 'Planejar na sprint', 'td-btn-primary', 'Cria em Tarefas a task da sprint escolhida'));
-      if (can.generate && !can.approve && !can.plan) actions.push(button('generate', 'Gerar task', '', 'Gera em Tarefas a task que vai executar esta demanda'));
-    }
-    if (can.move && task.moveTargets?.length) {
-      actions.push(`<details class="td-status-picker td-move-picker"><summary class="td-btn" title="Levar a task para outro quadro">Mover para <span class="td-caret">▾</span></summary>
-        <div class="td-status-menu td-menu-right" role="menu">${task.moveTargets.map(board => `<button type="button" role="menuitem" data-task-move="${escape(board.value)}">${escape(board.label)}</button>`).join('')}</div></details>`);
+      if (can.plan) actions.push(button('plan', 'Planejar na sprint', 'td-btn-primary', 'Coloca esta task na sprint escolhida, já em execução'));
+      if (can.generate && !can.approve && !can.plan) actions.push(button('generate', 'Levar para execução', '', 'Leva esta task para a execução, sem sprint'));
     }
     const more = [];
-    if (can.generate && (can.approve || can.plan) && !task.archivedAt) more.push(['generate', 'Gerar task em Tarefas']);
+    if (can.generate && (can.approve || can.plan) && !task.archivedAt) more.push(['generate', 'Levar para execução']);
     if (can.duplicate) more.push(['duplicate', 'Duplicar']);
     if (can.archive) more.push([task.archivedAt ? 'unarchive' : 'archive', task.archivedAt ? 'Desarquivar' : 'Arquivar']);
     if (can.delete) more.push(['delete', 'Excluir']);
@@ -912,14 +908,13 @@ window.ItemDetail = (() => {
   function taskMain() {
     const task = ts.task;
     const requester = task.requester ? [task.requester.name, task.requester.email].filter(Boolean).join(' · ') : '';
-    return `<div class="td-kind">${icon('status')}${escape(task.boardLabel || 'Task')}</div>
+    return `<div class="td-kind">${icon('status')}${escape(KIND_LABELS[task.board] || 'Task')}</div>
       ${taskTitle()}
       <div class="td-meta-line">Criada por ${escape(task.createdBy?.name || '—')} em ${dateTime(task.createdAt)} · Atualizada em ${dateTime(task.updatedAt)}${requester ? ` · Solicitante: ${escape(requester)}` : ''}</div>
       <div class="td-message" id="td-message" aria-live="polite"></div>
       ${ts.deleted ? '<div class="td-message error">Esta task foi excluída. Quem tem permissão pode restaurá-la pelo botão “Restaurar”.</div>' : ''}
       ${chooseSection()}
       ${fieldsSection()}
-      ${customSection()}
       ${fieldsToggleSection()}
       ${richSection('description')}
       ${linksSection()}
@@ -964,22 +959,15 @@ window.ItemDetail = (() => {
       ${clear ? `<button type="button" class="td-link-btn td-clear" data-task-clear ${ts.saving ? 'disabled' : ''}>Limpar campo</button>` : ''}
     </div>`;
 
-  /**
-   * Escolha que uma ação pede antes de seguir: o status no quadro de destino (mover para um quadro onde o status atual
-   * não existe) ou a sprint (planejar o item do Backlog).
-   */
+  /** Escolha que uma ação pede antes de seguir: a sprint (planejar o item do Backlog). */
   function chooseSection() {
     const choosing = ts.choosing;
     if (!choosing) return '<div data-task-section="choose"></div>';
-    const intro = choosing.kind === 'move'
-      ? `O status “${escape(ts.task.status || 'vazio')}” não existe em ${escape(BOARD_LABELS[choosing.board] || choosing.board)}. Escolha o status da task lá:`
-      : 'Em qual sprint a task vai ser feita?';
-    const buttons = choosing.kind === 'move'
-      ? choosing.statuses.map(option => `<button type="button" class="td-choose-option" data-choose="${escape(option.label)}"><span class="td-dot" style="background:${escape(option.color || '#94a3b8')}"></span>${escape(option.label)}</button>`)
-      : choosing.sprints.map(sprint => `<button type="button" class="td-choose-option" data-choose="${escape(sprint.id)}">${escape(sprintLabel(sprint))}${sprint.isCurrent ? ' · atual' : ''}</button>`);
+    const intro = 'Em qual sprint a task vai ser feita?';
+    const buttons = choosing.sprints.map(sprint => `<button type="button" class="td-choose-option" data-choose="${escape(sprint.id)}">${escape(sprintLabel(sprint))}${sprint.isCurrent ? ' · atual' : ''}</button>`);
     return `<div class="td-choose-box" data-task-section="choose">
         <div>${intro}</div>
-        <div class="td-choose-options">${buttons.join('') || '<span class="td-empty">Nenhuma sprint aberta. Crie uma na tela Quadros.</span>'}
+        <div class="td-choose-options">${buttons.join('') || '<span class="td-empty">Nenhuma sprint aberta. Crie uma na tela Sprints.</span>'}
           <button type="button" class="td-link-btn" data-choose-cancel>Cancelar</button></div>
       </div>`;
   }
@@ -1059,12 +1047,15 @@ window.ItemDetail = (() => {
     return `<div class="td-field">${fieldLabel(field.label, FIELD_ICONS[field.key])}<div class="td-field-value">${body}</div></div>`;
   }
 
-  /* ---- Outros campos: colunas personalizadas do quadro (columns de /api/task-field-options; valor em task.custom[key]) ---- */
+  /* ---- Outros campos: colunas personalizadas globais (columns de /api/task-field-options; valor em task.custom[key]) ---- */
 
   const CUSTOM_PREFIX = 'custom:';
   const isCustomKey = key => String(key || '').startsWith(CUSTOM_PREFIX);
-  /** Colunas personalizadas visíveis do quadro da task, como campos do modal. */
-  const customFields = () => (ts.columns || []).filter(column => !column.system && !column.hidden)
+  /**
+   * Colunas personalizadas, como campos do modal: todas, para qualquer task (as ocultas por padrão na tabela
+   * também, porque aqui ficam atrás de "Mostrar outros campos").
+   */
+  const customFields = () => (ts.columns || []).filter(column => !column.system)
     .map(column => ({key:column.key, label:column.label, kind:'custom', type:column.type, options:column.options || [], customKey:column.customKey}));
   const customField = key => customFields().find(field => field.key === key);
   const customValueOf = field => (ts.task.custom || {})[field.customKey] ?? null;
@@ -1141,11 +1132,14 @@ window.ItemDetail = (() => {
     return `<div class="td-field">${fieldLabel(field.label, CUSTOM_ICONS[field.type])}<div class="td-field-value">${body}</div></div>`;
   }
 
+  /**
+   * Campos personalizados dentro de "Mostrar outros campos", logo depois dos fixos e com a mesma grade. É uma seção
+   * própria, redesenhada sozinha (sem apagar o texto de um campo fixo em digitação, e vice-versa).
+   */
   function customSection() {
     const fields = customFields();
-    if (!fields.length) return '<section data-task-section="custom" hidden></section>';
-    return `<section class="td-section td-custom-fields" data-task-section="custom" ${showAllFields() ? '' : 'hidden'}><div class="td-section-title">Campos personalizados</div>
-        <div class="td-fields">${fields.map(customFieldHtml).join('')}</div></section>`;
+    if (!fields.length) return '<div data-task-section="custom" hidden></div>';
+    return `<div class="td-fields td-fields-primary" data-task-section="custom">${fields.map(customFieldHtml).join('')}</div>`;
   }
 
   /** Valor digitado no editor de uma coluna personalizada, no formato que o PATCH espera. */
@@ -1183,9 +1177,12 @@ window.ItemDetail = (() => {
     const others = TASK_FIELDS.filter(field => !PRIMARY_FIELDS.includes(field.key)).map(taskField).join('');
     return `<section class="td-fields-block" data-task-section="fields">
         <div class="td-fields td-fields-primary">${primary}</div>
-        <div class="td-fields td-fields-primary td-fields-other" ${showAllFields() ? '' : 'hidden'}>${others}
-          ${historical.length ? `<div class="td-field">${fieldLabel('Responsáveis no Monday', 'users')}
-            <div class="td-field-value">${escape(historical.join(', '))}</div></div>` : ''}
+        <div class="td-fields-other" ${showAllFields() ? '' : 'hidden'}>
+          <div class="td-fields td-fields-primary">${others}
+            ${historical.length ? `<div class="td-field">${fieldLabel('Responsáveis no Monday', 'users')}
+              <div class="td-field-value">${escape(historical.join(', '))}</div></div>` : ''}
+          </div>
+          ${customSection()}
         </div>
       </section>`;
   }
@@ -1199,11 +1196,11 @@ window.ItemDetail = (() => {
 
   function toggleAllFields() {
     localStorage.setItem(SHOW_ALL_KEY, showAllFields() ? '0' : '1');
-    refreshSections(['fields', 'custom', 'fieldsToggle']);
+    refreshSections(['fields', 'fieldsToggle']);
   }
 
   /**
-   * Tempo rastreado: o total dos lançamentos com o botão do cronômetro (o mesmo da célula do quadro) e um botão para
+   * Tempo rastreado: o total dos lançamentos com o botão do cronômetro (o mesmo da célula da lista) e um botão para
    * ver ou lançar tempo à mão. Fica numa seção própria para atualizar sem redesenhar os outros campos.
    */
   function trackedField() {
@@ -1263,21 +1260,23 @@ window.ItemDetail = (() => {
       </div>`;
   }
 
-  /** Referência a outra task (demanda de origem ou derivada): abre no próprio modal. */
+  /** Referência a uma task gerada a partir desta: abre no próprio modal. */
   function taskReference(reference) {
     return `<div class="td-task-ref"><button type="button" class="td-card-link" data-task-detail="${escape(reference.id)}">#${escape(reference.id)} ${escape(reference.name)}</button>
-      <small>${escape(BOARD_LABELS[reference.board] || reference.board)}${reference.status ? ` · ${escape(reference.status)}` : ''}</small></div>`;
+      ${reference.status ? `<small>${escape(reference.status)}</small>` : ''}</div>`;
   }
 
+  /**
+   * Tasks geradas a partir desta: as cópias que Aprovar, Planejar e Gerar criavam até a lista única (15/12/2026) e
+   * que ainda apontam para a demanda (`demand_id`). Hoje essas ações agem na própria task e não criam vínculo novo. A
+   * demanda de origem não aparece no modal: o vínculo continua na task e na API.
+   */
   function linksSection() {
-    const task = ts.task;
-    const derived = task.derived || [];
-    if (!task.demand && !task.demandId && !derived.length) return '<div data-task-section="links"></div>';
-    const row = (label, content) => `<div class="td-field"><div class="td-field-label">${label}</div><div class="td-field-value">${content}</div></div>`;
+    const derived = ts.task.derived || [];
+    if (!derived.length) return '<div data-task-section="links"></div>';
     return `<section class="td-section" data-task-section="links"><div class="td-section-title">Vínculos</div>
         <div class="td-fields td-fields-single">
-          ${task.demand ? row('Demanda de origem', taskReference(task.demand)) : task.demandId ? row('Demanda de origem', `<span class="td-empty">#${escape(task.demandId)} (sem acesso a este quadro)</span>`) : ''}
-          ${derived.length ? row(`Tasks geradas <span class="td-count">${derived.length}</span>`, derived.map(taskReference).join('')) : ''}
+          <div class="td-field"><div class="td-field-label">Tasks geradas <span class="td-count">${derived.length}</span></div><div class="td-field-value">${derived.map(taskReference).join('')}</div></div>
         </div>
       </section>`;
   }
@@ -1412,7 +1411,7 @@ window.ItemDetail = (() => {
       if (typeof value === 'object') return `${brDate(value.from || '')} – ${brDate(value.to || '')}`;
       return String(value);
     }
-    if (event.field === 'board' || event.field === 'created') return BOARD_LABELS[value] || value;
+    if (event.field === 'board') return STAGE_LABELS[value] || value;
     if (FLAG_FIELDS.includes(event.field)) return ['1', 'true'].includes(String(value)) ? 'Sim' : 'Não';
     return value;
   }
@@ -1422,7 +1421,7 @@ window.ItemDetail = (() => {
     let action;
     let change = '';
     if (TASK_EVENTS[event.field]) {
-      action = TASK_EVENTS[event.field] + (event.field === 'created' && event.to ? ` em ${escape(historyValue(event, event.to))}` : '');
+      action = TASK_EVENTS[event.field];
     } else if (event.field === 'comment') {
       action = event.to ? 'comentou' : 'excluiu um comentário';
     } else if (event.field === 'attachment') {
@@ -1512,7 +1511,7 @@ window.ItemDetail = (() => {
       refreshSection('checklist');
     });
     reloadTime(request);
-    loadBoardData(request);
+    loadCatalog(request);
     sprintList().then(sprints => {
       if (request !== state.request) return;
       ts.sprints = sprints;
@@ -1520,19 +1519,18 @@ window.ItemDetail = (() => {
     }, () => { if (request === state.request) ts.sprints = []; });
   }
 
-  function loadBoardData(request) {
-    const board = ts.task.board;
+  function loadCatalog(request) {
     const apply = data => {
-      if (request !== state.request || ts.task?.board !== board) return;
+      if (request !== state.request || !ts.task) return;
       ts.options = data.fields || {};
       ts.columns = data.columns || [];
       ts.people = data.users || [];
       ts.epics = data.epics || [];
-      // Um campo em digitação não é redesenhado (perderia o texto); as opções aparecem ao fechar o editor.
+      // Um campo em digitação não é redesenhado (perderia o texto); as opções aparecem ao fechar o editor. A seção dos
+      // campos inclui os personalizados.
       if (!ts.editing || LIST_FIELDS.includes(ts.editing)) refreshSection('fields');
-      if (!ts.editing) refreshSection('custom');
     };
-    boardData(board).then(apply, () => apply({}));
+    catalogData().then(apply, () => apply({}));
   }
 
   function reloadComments(request) {
@@ -1750,16 +1748,19 @@ window.ItemDetail = (() => {
 
   const ACTION_TEXTS = {
     archive:['Arquivando...', 'Task arquivada.'], unarchive:['Desarquivando...', 'Task desarquivada.'], restore:['Restaurando...', 'Task restaurada.'],
-    duplicate:['Duplicando...', 'Cópia criada: você está vendo a nova task.'], generate:['Gerando a task em Tarefas...', 'gerada em Tarefas'],
-    approve:['Aprovando a demanda...', 'criado no Backlog'], reject:['Recusando a demanda...', 'Demanda recusada; o motivo ficou nos comentários.'],
-    plan:['Planejando na sprint...', 'criada em Tarefas'], delete:['Excluindo...', 'Task excluída. Use “Restaurar” para desfazer.'],
+    duplicate:['Duplicando...', 'Cópia criada: você está vendo a nova task.'], generate:['Levando para execução...', 'Task levada para execução.'],
+    approve:['Aprovando a demanda...', 'Demanda aprovada: agora ela está no backlog.'], reject:['Recusando a demanda...', 'Demanda recusada; o motivo ficou nos comentários.'],
+    plan:['Planejando na sprint...', 'Task planejada na sprint e em execução.'], delete:['Excluindo...', 'Task excluída. Use “Restaurar” para desfazer.'],
   };
 
-  /** Arquivar, duplicar, excluir, restaurar e o fluxo Funil → Backlog → Sprint (aprovar, recusar, gerar, planejar). */
+  /**
+   * Arquivar, duplicar, excluir, restaurar e as etapas da task (aprovar, recusar, planejar na sprint, levar para
+   * execução). As etapas agem na própria task e devolvem ela atualizada ({task}).
+   */
   async function taskAction(action, body = {}) {
     if (ts.busy || !ACTION_TEXTS[action]) return;
     if (action === 'delete' && !confirm(`Excluir a task “${ts.task.name}”? Ela vai para a lixeira e pode ser restaurada.`)) return;
-    if (action === 'approve' && !confirm('Aprovar a demanda? Ela gera um item no Backlog.')) return;
+    if (action === 'approve' && !confirm('Aprovar a demanda? Ela segue para o backlog.')) return;
     if (action === 'reject' && !body.reason) {
       const reason = (prompt('Motivo da recusa (vai como comentário na demanda):') || '').trim();
       if (!reason) return;
@@ -1782,21 +1783,13 @@ window.ItemDetail = (() => {
         return;
       }
       if (action === 'delete') ts.deleted = true;
-      else if (action === 'generate') {
-        // A demanda continua aberta, agora com a task gerada entre os vínculos.
-        const fresh = await taskRequest(taskApi()).catch(() => null);
-        if (request !== state.request) return;
-        if (fresh) setTask(fresh.task);
-        taskChanged(result.task, false);
-      } else {
+      else {
         ts.deleted = false;
         setTask(result.task);
-        if (result.created) taskChanged(result.created, false);
       }
       renderTask();
-      const created = action === 'generate' ? result.task : result.created;
-      message(created ? `${action === 'approve' ? 'Item' : 'Task'} #${created.id} ${done}. Aparece em “Vínculos”.` : done, 'success');
-      loadBoardData(request);
+      message(done, 'success');
+      loadCatalog(request);
       taskChanged();
     } catch (error) {
       if (request !== state.request) return;
@@ -1817,79 +1810,10 @@ window.ItemDetail = (() => {
     }
   }
 
-  /** Move para outro quadro; se o status atual não existir lá, pede antes o status de destino. */
-  async function moveTask(board, status) {
-    if (ts.busy) return;
-    const request = state.request;
-    if (status === undefined) {
-      try {
-        const statuses = (await boardData(board)).fields?.status || [];
-        if (request !== state.request) return;
-        if (ts.task.status && statuses.length && !statuses.some(option => option.label === ts.task.status)) {
-          ts.choosing = {kind:'move', board, statuses};
-          refreshSection('choose');
-          return;
-        }
-      } catch (error) {
-        if (request !== state.request) return;
-        message(error.message, 'error');
-        return;
-      }
-    }
-    ts.busy = true;
-    ts.choosing = null;
-    refreshSection('choose');
-    message(`Movendo para ${BOARD_LABELS[board] || board}...`);
-    try {
-      const result = await taskRequest(taskApi('/move'), 'POST', status === undefined ? {board} : {board, status});
-      if (request !== state.request) return;
-      ts.busy = false;
-      ts.options = null;
-      ts.editing = null;
-      setTask(result.task);
-      renderTask();
-      message(`Task movida para ${result.task.boardLabel}.`, 'success');
-      loadBoardData(request);
-      taskChanged();
-    } catch (error) {
-      if (request !== state.request) return;
-      ts.busy = false;
-      message(error.message, 'error');
-    }
-  }
-
-  /**
-   * "Mover para": abre o diálogo de mapeamento das colunas (public/move-board.js), que mostra a prévia e move; depois
-   * recarrega a task. Sem o diálogo carregado, cai no movimento simples com a escolha de status.
-   */
-  async function moveWithMapping(board) {
-    if (ts.busy) return;
-    if (!window.MoveBoard) { moveTask(board); return; }
-    const request = state.request;
-    const id = ts.task.id;
-    const result = await window.MoveBoard.open([id], ts.task.board, {to:board});
-    if (request !== state.request || !result?.moved?.some(task => task.id === id)) return;
-    try {
-      const fresh = await taskRequest(taskApi());
-      if (request !== state.request) return;
-      ts.options = null;
-      ts.editing = null;
-      ts.choosing = null;
-      setTask(fresh.task);
-      renderTask();
-      message(`Task movida para ${fresh.task.boardLabel}.`, 'success');
-      loadBoardData(request);
-      taskChanged();
-    } catch (error) {
-      if (request === state.request) message(error.message, 'error');
-    }
-  }
-
   function choose(value) {
     const choosing = ts.choosing;
     if (!choosing) return;
-    if (choosing.kind === 'move') moveTask(choosing.board, value);
-    else taskAction('plan', {sprint_id:Number(value)});
+    taskAction('plan', {sprint_id:Number(value)});
   }
 
   /* ---- Checklist ---- */
@@ -1937,7 +1861,7 @@ window.ItemDetail = (() => {
 
   /**
    * Iniciar/parar o cronômetro, lançar e excluir: a resposta traz os lançamentos e a task (o tempo real muda). Iniciar
-   * aqui para o cronômetro de outra task; as telas e as células do quadro recebem as duas tasks atualizadas.
+   * aqui para o cronômetro de outra task; as telas e as células da lista recebem as duas tasks atualizadas.
    */
   async function timeRequest(path, method, body, done) {
     if (ts.timeBusy) return false;
@@ -1971,7 +1895,7 @@ window.ItemDetail = (() => {
     timeRequest('/time-entries', 'POST', {minutes, date:form.elements.date.value, note:form.elements.note.value.trim() || null}, 'Tempo lançado.');
   }
 
-  /** Cronômetro mexido fora do modal (célula do quadro): se envolve a task aberta, recarrega campos e lançamentos. */
+  /** Cronômetro mexido fora do modal (célula da lista): se envolve a task aberta, recarrega campos e lançamentos. */
   document.addEventListener('metrics:timer-changed', event => {
     if (mode !== 'task' || !ts.task || ts.timeBusy) return;
     const changed = [event.detail?.task, ...(event.detail?.stoppedTasks || [])].filter(Boolean);
@@ -2189,8 +2113,6 @@ window.ItemDetail = (() => {
     if (ts.quickOpen?.time && !target.closest('[data-task-section="tracked"]')) closeTimePopover();
     const action = target.closest('[data-task-action]');
     if (action) { action.closest('details')?.removeAttribute('open'); taskAction(action.dataset.taskAction); return; }
-    const move = target.closest('[data-task-move]');
-    if (move) { move.closest('details')?.removeAttribute('open'); moveWithMapping(move.dataset.taskMove); return; }
     const chosen = target.closest('[data-choose]');
     if (chosen) { choose(chosen.dataset.choose); return; }
     if (target.closest('[data-choose-cancel]')) { ts.choosing = null; refreshSection('choose'); return; }
@@ -2393,8 +2315,6 @@ window.ItemDetail = (() => {
       if (mode === 'task' && event.target.closest('[data-rich-command], [data-mention-pick]')) event.preventDefault();
     });
     modal.addEventListener('click', event => {
-      const lightbox = modal.querySelector('.td-lightbox');
-      if (lightbox && (event.target === lightbox || event.target.closest('[data-lightbox-close]'))) { lightbox.remove(); return; }
       const previewButton = event.target.closest('[data-preview]');
       if (previewButton) { preview(previewButton.dataset.preview); return; }
       if (event.target === modal || event.target.closest('[data-close]')) {
@@ -2452,9 +2372,7 @@ window.ItemDetail = (() => {
       if (event.target.matches('[data-option-search]') && event.key === 'Enter') event.preventDefault();
     });
     modal.addEventListener('cancel', event => {
-      // Esc fecha primeiro a imagem ampliada, depois o que estiver em edição e só então o card.
-      const lightbox = modal.querySelector('.td-lightbox');
-      if (lightbox) { event.preventDefault(); lightbox.remove(); return; }
+      // Esc fecha primeiro o que estiver em edição e só então o card (o visualizador de anexos fecha sozinho).
       if (mode === 'task') {
         if (cancelTaskEditing()) { event.preventDefault(); return; }
       } else if (state.editing) {

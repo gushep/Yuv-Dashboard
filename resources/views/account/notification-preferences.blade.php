@@ -64,7 +64,7 @@
                     <legend>De quais tasks receber e-mail</legend>
                     <div class="radio-list">
                         <label class="option"><input type="radio" name="email_scope" value="involved" {{ $checked('email_scope', 'involved', $preferences->emailScope) }}><i></i><span><strong>Só as tasks em que estou envolvido</strong><br>Tasks em que você é responsável, que você criou ou em que comentou.</span></label>
-                        <label class="option"><input type="radio" name="email_scope" value="all" {{ $checked('email_scope', 'all', $preferences->emailScope) }}><i></i><span><strong>Todas as tasks do quadro Tarefas</strong><br>Atualizações de todas as tasks do time, mesmo as que não são suas.</span></label>
+                        <label class="option"><input type="radio" name="email_scope" value="all" {{ $checked('email_scope', 'all', $preferences->emailScope) }}><i></i><span><strong>Todas as tasks do time</strong><br>Atualizações de todas as tasks do time, mesmo as que não são suas.</span></label>
                     </div>
                     <div class="flash warn" data-show-when="scope-all">São dezenas de mudanças por dia. Para não lotar sua caixa, recomendamos o resumo diário. O sininho continua só com as tasks em que você está envolvido.</div>
                 </fieldset>

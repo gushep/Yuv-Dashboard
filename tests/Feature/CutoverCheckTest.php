@@ -55,7 +55,7 @@ class CutoverCheckTest extends TestCase
         $this->artisan('metrics:cutover-check')
             ->expectsOutputToContain('[OK]     Chaves: METRICS_TASKS_SOURCE=monday, METRICS_MIRROR_TO_MONDAY=false, METRICS_PULL_FROM_MONDAY=false')
             ->expectsOutputToContain('[OK]     Migrations:')
-            ->expectsOutputToContain('[OK]     Opções do Funil de Demandas: status 1, tipo 0, prioridade 0.')
+            ->expectsOutputToContain('[OK]     Opções dos campos: status 1, tipo 0, prioridade 0 (valem para todos os quadros).')
             ->expectsOutputToContain('[OK]     Sprint atual: Sprint 50')
             ->expectsOutputToContain('[OK]     Tasks do Tarefas: Metrics 2, Monday 2.')
             ->expectsOutputToContain('[OK]     Sprints: Metrics 1, Monday 1.')
@@ -90,7 +90,7 @@ class CutoverCheckTest extends TestCase
 
         $this->artisan('metrics:cutover-check')
             ->expectsOutputToContain('[FALHA]  Migrations: 1 pendente(s)')
-            ->expectsOutputToContain('[FALHA]  Opções do Backlog: status 0, tipo 0, prioridade 0. Sem status próprios: rode php artisan monday:sync-field-options.')
+            ->expectsOutputToContain('[FALHA]  Opções dos campos: status 0, tipo 0, prioridade 0. Sem status cadastrados: rode php artisan monday:sync-field-options ou cadastre em Configurações.')
             ->expectsOutputToContain('[FALHA]  Sprint atual:')
             ->expectsOutputToContain('[FALHA]  Contagens no Monday: Monday não configurado (falta o token)')
             ->assertFailed();
@@ -192,9 +192,7 @@ class CutoverCheckTest extends TestCase
     private function seedReadyDatabase(): void
     {
         $ana = User::factory()->create(['name' => 'Ana Souza', 'monday_user_id' => '77']);
-        foreach (TaskBoard::cases() as $board) {
-            TaskFieldOption::factory()->create(['board' => $board->value, 'label' => 'Backlog']);
-        }
+        TaskFieldOption::factory()->create(['board' => null, 'label' => 'Backlog']);
         Sprint::factory()->create([
             'number' => 50,
             'name' => 'Sprint 50',

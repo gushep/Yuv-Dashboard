@@ -14,16 +14,15 @@ window.ScreenTours = (() => {
   const usesMetrics = () => document.getElementById('page-settings')?.dataset.tasksSource === 'metrics';
 
   const boardSteps = () => [
-    {title: 'Tarefas', description: 'Acompanhe o Funil de Demandas, o Backlog e as tarefas das sprints em tabela ou Kanban.'},
-    {element: '#kb-board', title: 'Escolha o quadro', description: 'O seletor mostra os quadros que você pode ver. No Kanban, cada coluna representa um status do quadro.'},
-    {element: '#kb-view-tabs', title: 'Visualizações', description: 'Visão 360° (todos os quadros juntos), Roadmap, Backlog, Sprint atual, Suporte, Bug prod., Melhorias e Retrabalho estão nas visualizações compartilhadas; arraste as abas para mudar a ordem. Cada aba guarda filtros, colunas, agrupamento e ordem. Salve a aba depois de alterar a visualização.'},
+    {title: 'Tarefas', description: 'Acompanhe numa lista só as demandas, o backlog e as tarefas das sprints, em tabela ou Kanban.'},
+    {element: '#kb-view-tabs', title: 'Visualizações', description: 'Visão 360°, Roadmap, Backlog, Sprint atual, Suporte, Bug prod., Melhorias e Retrabalho estão nas visualizações compartilhadas; arraste as abas para mudar a ordem. Cada aba guarda filtros, colunas, agrupamento e ordem. Salve a aba depois de alterar a visualização.'},
     {element: '#kb-tasks [data-kb-mode="list"]', title: 'Tabela ou Kanban', description: 'Alterne o formato sem sair da visualização. Na Tabela, clique no cabeçalho para classificar, arraste as colunas para mudar a ordem e use o menu do cabeçalho para ajustar cada coluna.'},
-    {element: '#kb-tool-filter', title: 'Filtros do quadro', description: 'Combine filtros por campo, pessoa e sprint. Na tabela, você também pode arrastar, ocultar e agrupar colunas.'},
-    {element: '#kb-new', title: 'Nova tarefa', description: 'Crie uma tarefa no quadro aberto quando sua conta tiver essa permissão.'},
+    {element: '#kb-tool-filter', title: 'Filtros', description: 'Combine filtros por campo, pessoa e sprint. Na tabela, você também pode arrastar, ocultar e agrupar colunas.'},
+    {element: '#kb-new', title: 'Nova tarefa', description: 'Crie uma tarefa quando sua conta tiver essa permissão.'},
     {element: '#kb-body', title: 'Abra uma tarefa', description: 'Clique no nome para ver os campos, comentários, anexos, checklist e histórico. Os campos e ações de edição dependem das suas permissões.'},
-    {element: '#kb-body', title: 'Seleção em massa na Tabela', description: 'Marque as caixas à esquerda das tarefas; a caixa no cabeçalho seleciona as tarefas carregadas daquele grupo. A seleção mostra uma barra com <strong>Alterar campo</strong> e <strong>Mover para outro quadro</strong>. As ações disponíveis dependem das suas permissões.'},
-    {element: '#kb-bulk', title: 'Ações da seleção', description: 'Use <strong>Alterar campo</strong> para escolher o campo e aplicar o valor às tarefas selecionadas. Para <strong>Mover para outro quadro</strong>, selecione tarefas de um único quadro de origem e confira a prévia e a correspondência das colunas antes de confirmar. <strong>Limpar seleção</strong> desmarca as tarefas.'},
-    {title: 'Do Funil à sprint', description: 'No detalhe de uma demanda do Funil, use <strong>Aprovar</strong> para encaminhá-la ao Backlog ou <strong>Recusar</strong> para registrar o motivo. No Backlog, <strong>Planejar na sprint</strong> gera a tarefa que será executada.'}
+    {element: '#kb-body', title: 'Seleção em massa na Tabela', description: 'Marque as caixas à esquerda das tarefas; a caixa no cabeçalho seleciona as tarefas carregadas daquele grupo. A seleção mostra uma barra com <strong>Alterar campo</strong>. As ações disponíveis dependem das suas permissões.'},
+    {element: '#kb-bulk', title: 'Ações da seleção', description: 'Use <strong>Alterar campo</strong> para escolher o campo e aplicar o valor às tarefas selecionadas. <strong>Limpar seleção</strong> desmarca as tarefas.'},
+    {title: 'Da demanda à sprint', description: 'No detalhe de uma demanda, use <strong>Aprovar</strong> para levá-la ao backlog ou <strong>Recusar</strong> para registrar o motivo. No backlog, <strong>Planejar na sprint</strong> coloca a mesma tarefa na sprint, já em execução. Tudo acontece na mesma tarefa, sem mudar de lista.'}
   ];
 
   /** Título e passos de cada tela (valor usado em navigate()). */
@@ -83,7 +82,7 @@ window.ScreenTours = (() => {
       {element: '#dev-table-wrap', title: 'Itens da pessoa', description: 'Os itens da pessoa no período escolhido.'}
     ]},
     raw: {title: 'Tarefas', steps: () => usesMetrics() ? boardSteps() : [
-      {title: 'Tarefas', description: 'Os cards do quadro Tarefas, com detalhes, status e evidências.'},
+      {title: 'Tarefas', description: 'As tarefas, com detalhes, status e evidências.'},
       {element: '#raw-tabs', title: 'Abas', description: 'Visão 360°, Roadmap, Backlog, Sprint atual e Suporte, com a quantidade de cada uma.'},
       {element: '#raw-filters', title: 'Filtros rápidos', description: 'Bug prod., Melhorias, Retrabalho e Épico.'},
       {element: '#raw-views', title: 'Formato', description: 'Tabela, Kanban ou lista agrupada.'},
@@ -107,7 +106,7 @@ window.ScreenTours = (() => {
     ]},
     bombeiro: {title: 'Painel do Bombeiro', steps: () => [
       {title: 'Painel do Bombeiro', description: 'As demandas de Suporte da sprint, para acompanhar na TV. Atualiza sozinho a cada 60 segundos.'},
-      {element: '#fire-context', title: 'O que está sendo monitorado', description: 'O quadro e a sprint acompanhados; só demandas de Suporte.'},
+      {element: '#fire-context', title: 'O que está sendo monitorado', description: 'A sprint acompanhada; só demandas de Suporte.'},
       {element: '#fire-sprint', title: 'Sprint', description: 'Filtra a sprint.'},
       {element: '#fire-refresh', title: 'Atualizar agora', description: 'Consulta o Monday na hora; ao lado fica a última consulta.'},
       {element: '#fire-audio-toggle', title: 'Alerta sonoro', description: 'Liga ou silencia o toque de demanda nova. <strong>Testar som</strong> toca o alerta por alguns segundos.'},
@@ -115,7 +114,7 @@ window.ScreenTours = (() => {
     ]},
     'sprint-panel': {title: 'Painel da Sprint', steps: () => [
       {title: 'Painel da Sprint', description: 'As demandas da sprint que não são de suporte, para acompanhar na TV. Atualiza sozinho a cada 60 segundos.'},
-      {element: '#sp-context', title: 'O que está sendo monitorado', description: 'O quadro e a sprint acompanhados.'},
+      {element: '#sp-context', title: 'O que está sendo monitorado', description: 'A sprint acompanhada.'},
       {element: '#sp-sprint', title: 'Sprint', description: 'Filtra a sprint.'},
       {element: '#sp-refresh', title: 'Atualizar agora', description: 'Consulta o Monday na hora; ao lado fica a última consulta.'},
       {element: '#sp-board', title: 'Kanban da sprint', description: 'Backlog, Em andamento, Em teste e Concluído.'},
@@ -198,9 +197,9 @@ window.ScreenTours = (() => {
     ]},
     'sprint-review': {title: 'Sprint Review', steps: () => [
       {title: 'Sprint Review', description: 'O Maestro Scrum conduz a revisão e registra o aceite das entregas. A review pode começar no último dia da sprint ou assim que ela for encerrada.'},
-      {element: '#rv-kpis', title: 'Resultado das reviews', description: 'Reviews encerradas, % de aceite das entregas apresentadas, entregas com ajustes, feedbacks (e quantos viraram demanda no Funil de Demandas) e em quantas sprints o objetivo foi atingido.'},
+      {element: '#rv-kpis', title: 'Resultado das reviews', description: 'Reviews encerradas, % de aceite das entregas apresentadas, entregas com ajustes, feedbacks (e quantos viraram demanda) e em quantas sprints o objetivo foi atingido.'},
       {element: '#rv-history', title: 'Últimas sprints', description: 'Por sprint: quem esteve e quanto durou, o objetivo, as entregas por aceite e os feedbacks. <strong>Iniciar review</strong> abre a sala, <strong>Entrar na review</strong> leva para a que está em andamento e o <strong>olhinho</strong> mostra como foi, só para leitura. <strong>📄 Resumo</strong> gera a ata da review em PDF.'},
-      {title: 'Na sala', description: 'Seis etapas com cronômetro (60 min, com alerta por etapa): abertura, resultado da sprint (o Maestro marca se o objetivo foi atingido), demonstração (a entrega da vez fica no palco para todos, com o escopo do card e o aceite), o que não foi entregue (motivo e destino), feedbacks (viram demanda no Funil só quando alguém clicar, com a permissão "Atualizar cards") e próximos passos. Encerrar congela o resultado, que também aparece na retrospectiva.'}
+      {title: 'Na sala', description: 'Seis etapas com cronômetro (60 min, com alerta por etapa): abertura, resultado da sprint (o Maestro marca se o objetivo foi atingido), demonstração (a entrega da vez fica no palco para todos, com o escopo do card e o aceite), o que não foi entregue (motivo e destino), feedbacks (viram demanda só quando alguém clicar, com a permissão "Atualizar cards") e próximos passos. Encerrar congela o resultado, que também aparece na retrospectiva.'}
     ]},
     'sprint-retrospective': {title: 'Sprint Retrospective', steps: () => [
       {title: 'Sprint Retrospective', description: 'Depois de encerrar a sprint, o Maestro Scrum pode iniciar a retrospectiva. As ações combinadas permanecem no acompanhamento até a conclusão.'},

@@ -358,12 +358,12 @@ window.CeremonyMinutes = (() => {
         {title: `Planejados não entregues · ${pending.length}`, html: table(['Card', 'Responsável', 'Status no Monday', 'Motivo', 'Destino'],
           pending.map(entry => [escape(entry.name), escape(entry.owner || '—'), escape(entry.status || '—'), escape(REASON[entry.reason] || '—'), escape(DESTINATION[entry.destination] || '—')]),
           'Todos os planejados foram entregues.')},
-        {title: `Feedbacks · ${feedbacks.length}`, html: table(['Feedback', 'Quem deu', 'Tipo', 'Entrega', 'Funil de Demandas'],
+        {title: `Feedbacks · ${feedbacks.length}`, html: table(['Feedback', 'Quem deu', 'Tipo', 'Entrega', 'Demanda'],
           feedbacks.map(feedback => [text(feedback.text), escape(feedback.givenBy || feedback.author || '—'), escape(feedback.typeLabel || '—'), escape(feedback.item?.name || '—'),
             feedback.demand?.status === 'created' ? `Virou demanda${feedback.demand.id ? ` #${escape(feedback.demand.id)}` : ''}` : 'Só registrado']),
           'Nenhum feedback registrado.')},
         {title: 'Próximos passos', html: `<p><b>Voltam na próxima sprint:</b></p>${bullets(next.map(entry => `${escape(entry.name)}${entry.owner ? ` · ${escape(entry.owner)}` : ''}`), 'Nenhum planejado marcado para a próxima sprint.')}
-          <p><b>Demandas criadas no Funil:</b></p>${bullets(demands.map(feedback => `${escape(feedback.text)}${feedback.demand.id ? ` · #${escape(feedback.demand.id)}` : ''}`), 'Nenhum feedback virou demanda.')}`},
+          <p><b>Demandas criadas:</b></p>${bullets(demands.map(feedback => `${escape(feedback.text)}${feedback.demand.id ? ` · #${escape(feedback.demand.id)}` : ''}`), 'Nenhum feedback virou demanda.')}`},
         ...(item ? [{title: 'Tempo por etapa', html: stepsTable(item.steps)}] : []),
       ],
     };

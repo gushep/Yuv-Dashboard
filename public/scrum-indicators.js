@@ -188,7 +188,7 @@ window.ScrumIndicators = (() => {
             <div class="si-legend"><span><i class="line" style="background:#0f172a"></i>Produtividade</span><span><i class="line" style="background:#e8890c"></i>Meta 90%</span></div></div>
         </section>
       </div>
-      <footer class="si-foot"><span><b>Fonte:</b> quadro de Tarefas do ${sourceName()}, pelo YUV Sprint Metrics.</span><span>${note}</span></footer>`;
+      <footer class="si-foot"><span><b>Fonte:</b> tasks do ${sourceName()}, pelo YUV Sprint Metrics.</span><span>${note}</span></footer>`;
   }
 
   function frontHtml(front, before, after) {

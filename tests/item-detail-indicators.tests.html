@@ -6,7 +6,7 @@
 const modalRequests=[];
 const modalTask={id:7,board:'tarefas',boardLabel:'Tarefas',name:'Ajustar mapa',status:'Em andamento',type:'Melhoria',priority:'Alta',planned:'Planejada',
   estimateHours:8,realHours:3,remainingHours:5.5,impediment:'Acesso pendente',module:'Mapa',assignees:[],sprints:[],epic:null,demand:null,derived:[],
-  historicalAssignees:['Pessoa <antiga>'],history:[],eventsCount:0,moveTargets:[],can:{edit:true,comment:false},description:'',requirements:'',maxUploadBytes:10485760};
+  historicalAssignees:['Pessoa <antiga>'],history:[],eventsCount:0,can:{edit:true,comment:false},description:'',requirements:'',maxUploadBytes:10485760};
 window.canAccessScreen=()=>true;
 window.fetch=async (path,options={})=>{
   path=String(path);

@@ -3,7 +3,7 @@
 namespace App;
 
 /**
- * Ações sobre as tasks que a administração libera por quadro (Funil, Backlog, Tarefas).
+ * Ações sobre as tasks que a administração libera para cada pessoa (um conjunto único, sem quadro).
  */
 enum TaskAction: string
 {
@@ -21,7 +21,7 @@ enum TaskAction: string
             self::View => 'Ver',
             self::Create => 'Criar',
             self::Edit => 'Editar',
-            self::Move => 'Mover',
+            self::Move => 'Reordenar',
             self::Archive => 'Arquivar',
             self::Delete => 'Excluir',
             self::Comment => 'Comentar',
@@ -29,7 +29,7 @@ enum TaskAction: string
     }
 
     /**
-     * Ações de quem não tem "Atualizar cards" e não recebeu permissões próprias nos quadros: só ver e comentar.
+     * Ações de quem não tem "Atualizar cards" e não recebeu permissões próprias nas tasks: só ver e comentar.
      *
      * @return list<self>
      */

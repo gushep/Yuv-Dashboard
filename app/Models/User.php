@@ -33,15 +33,16 @@ use Laravel\Passport\Token;
  * @property Collection<int, Screen>|null $screens
  * @property Theme $theme
  * @property bool $can_use_mcp
+ * @property bool $can_manage_default_views
  * @property string|null $job_title
  * @property string|null $phone
  * @property Carbon|null $avatar_updated_at
  * @property string|null $monday_user_id
  * @property string|null $monday_user_name
  * @property array<string, mixed>|null $notification_settings
- * @property array<string, list<string>>|null $board_permissions
+ * @property list<string>|null $task_permissions
  */
-#[Fillable(['name', 'email', 'password', 'screens', 'can_update_items', 'can_create_tickets', 'can_conduct_planning', 'can_estimate_planning', 'can_use_mcp', 'board_permissions', 'job_title', 'phone', 'monday_user_id', 'monday_user_name'])]
+#[Fillable(['name', 'email', 'password', 'screens', 'can_update_items', 'can_create_tickets', 'can_conduct_planning', 'can_estimate_planning', 'can_use_mcp', 'can_manage_default_views', 'task_permissions', 'job_title', 'phone', 'monday_user_id', 'monday_user_name'])]
 #[Hidden(['password', 'remember_token'])]
 #[ObservedBy(UserObserver::class)]
 class User extends Authenticatable implements OAuthenticatable
@@ -85,6 +86,7 @@ class User extends Authenticatable implements OAuthenticatable
             'can_conduct_planning' => 'boolean',
             'can_estimate_planning' => 'boolean',
             'can_use_mcp' => 'boolean',
+            'can_manage_default_views' => 'boolean',
             'theme' => Theme::class,
             'notification_settings' => 'array',
             'avatar_updated_at' => 'datetime',
@@ -92,36 +94,31 @@ class User extends Authenticatable implements OAuthenticatable
     }
 
     /**
-     * Permissões próprias nos quadros de tasks, uma lista de ações por quadro (null = padrão do perfil). Ao gravar,
-     * descarta quadros e ações desconhecidos, ordena as ações e inclui "ver" em todo quadro com alguma ação.
+     * Permissões próprias nas tasks, uma lista só de ações (null = padrão do perfil). Ao gravar, descarta ações
+     * desconhecidas, ordena e inclui "ver" quando houver qualquer outra ação.
      *
-     * @return Attribute<array<string, list<string>>|null, array<string, mixed>|null>
+     * @return Attribute<list<string>|null, array<int, mixed>|null>
      */
-    protected function boardPermissions(): Attribute
+    protected function taskPermissions(): Attribute
     {
         return Attribute::make(
             get: fn (?string $value): ?array => $value === null ? null : json_decode($value, true),
-            set: fn (?array $value): ?string => $value === null ? null : json_encode(self::normalizeBoardPermissions($value)),
+            set: fn (?array $value): ?string => $value === null ? null : json_encode(self::normalizeTaskPermissions($value)),
         );
     }
 
     /**
-     * @param  array<string, mixed>  $permissions
-     * @return array<string, list<string>>
+     * @param  array<int, mixed>  $permissions
+     * @return list<string>
      */
-    public static function normalizeBoardPermissions(array $permissions): array
+    public static function normalizeTaskPermissions(array $permissions): array
     {
-        $normalized = [];
-        foreach (TaskBoard::cases() as $board) {
-            $chosen = (array) ($permissions[$board->value] ?? []);
-            $actions = array_values(array_filter(TaskAction::cases(), fn (TaskAction $action): bool => in_array($action->value, $chosen, true)));
-            if ($actions !== [] && ! in_array(TaskAction::View, $actions, true)) {
-                array_unshift($actions, TaskAction::View);
-            }
-            $normalized[$board->value] = array_map(fn (TaskAction $action): string => $action->value, $actions);
+        $actions = array_values(array_filter(TaskAction::cases(), fn (TaskAction $action): bool => in_array($action->value, $permissions, true)));
+        if ($actions !== [] && ! in_array(TaskAction::View, $actions, true)) {
+            array_unshift($actions, TaskAction::View);
         }
 
-        return $normalized;
+        return array_map(fn (TaskAction $action): string => $action->value, $actions);
     }
 
     /**
@@ -201,34 +198,38 @@ class User extends Authenticatable implements OAuthenticatable
     }
 
     /**
-     * Ação sobre as tasks de um quadro do Metrics (Funil, Backlog, Tarefas). Exige a tela Tarefas, onde ficam os
-     * quadros, e a ação liberada no quadro (ver boardPermissionMap()).
+     * Ação sobre as tasks do Metrics. Exige a tela Tarefas e a ação liberada para a pessoa (ver taskPermissionList()).
+     * O Metrics é um quadro único: a forma antiga canPerformTaskAction($quadro, $acao) continua aceita e ignora o
+     * quadro.
+     *
+     * @deprecated O quadro no primeiro argumento é ignorado; passe só a ação.
      */
-    public function canPerformTaskAction(TaskBoard $board, TaskAction $action): bool
+    public function canPerformTaskAction(TaskAction|TaskBoard $actionOrBoard, ?TaskAction $action = null): bool
     {
-        return $this->canAccessScreen(Screen::RawData) && in_array($action->value, $this->boardPermissionMap()[$board->value], true);
+        $action ??= $actionOrBoard instanceof TaskAction ? $actionOrBoard : null;
+
+        return $action !== null && $this->canAccessScreen(Screen::RawData) && in_array($action->value, $this->taskPermissionList(), true);
     }
 
     /**
-     * Ações liberadas em cada quadro, sem considerar a tela. Sem permissões próprias vale o padrão do perfil: quem tem
-     * "Atualizar cards" faz tudo em todos os quadros; os demais só veem e comentam.
+     * Ações liberadas nas tasks, sem considerar a tela. Sem permissões próprias vale o padrão do perfil: quem tem
+     * "Atualizar cards" faz tudo; os demais só veem e comentam.
      *
-     * @return array<string, list<string>>
+     * @return list<string>
      */
-    public function boardPermissionMap(): array
+    public function taskPermissionList(): array
     {
-        if ($this->hasCustomBoardPermissions()) {
-            return self::normalizeBoardPermissions($this->board_permissions);
+        if ($this->hasCustomTaskPermissions()) {
+            return self::normalizeTaskPermissions($this->task_permissions);
         }
-        $actions = $this->can_update_items ? TaskAction::values() : array_map(fn (TaskAction $action): string => $action->value, TaskAction::readOnlyDefaults());
 
-        return array_fill_keys(TaskBoard::values(), $actions);
+        return $this->can_update_items ? TaskAction::values() : array_map(fn (TaskAction $action): string => $action->value, TaskAction::readOnlyDefaults());
     }
 
-    /** A administração marcou permissões próprias nos quadros, em vez do padrão do perfil. */
-    public function hasCustomBoardPermissions(): bool
+    /** A administração marcou permissões próprias nas tasks, em vez do padrão do perfil. */
+    public function hasCustomTaskPermissions(): bool
     {
-        return $this->board_permissions !== null;
+        return $this->task_permissions !== null;
     }
 
     /**
@@ -291,6 +292,14 @@ class User extends Authenticatable implements OAuthenticatable
     public function canUseMcp(): bool
     {
         return (bool) $this->can_use_mcp;
+    }
+
+    /**
+     * Gerenciar visões padrão: cria, altera, renomeia, reordena e exclui as visões da equipe na tela Tarefas.
+     */
+    public function canManageDefaultViews(): bool
+    {
+        return $this->can_manage_default_views && $this->canAccessScreen(Screen::RawData);
     }
 
     /**

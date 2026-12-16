@@ -335,8 +335,10 @@ class MondayItemDetailsTest extends TestCase
         $commented = CardAttachment::factory()->create(['item_id' => '55', 'comment_id' => '900', 'name' => 'tela.png', 'size' => 10]);
         $loose = CardAttachment::factory()->create(['item_id' => '55', 'name' => 'laudo.pdf', 'size' => 20]);
         CardAttachment::factory()->create(['item_id' => '56']);
-        $image = ['id' => "local-{$commented->id}", 'name' => 'tela.png', 'url' => "/anexos/{$commented->id}", 'extension' => 'png', 'size' => 10, 'image' => true];
-        $document = ['id' => "local-{$loose->id}", 'name' => 'laudo.pdf', 'url' => "/anexos/{$loose->id}", 'extension' => 'pdf', 'size' => 20, 'image' => false];
+        $image = ['id' => "local-{$commented->id}", 'name' => 'tela.png', 'url' => "/anexos/{$commented->id}", 'downloadUrl' => "/anexos/{$commented->id}?download=1",
+            'extension' => 'png', 'size' => 10, 'image' => true, 'preview' => 'image', 'previewUrl' => "/anexos/{$commented->id}/preview"];
+        $document = ['id' => "local-{$loose->id}", 'name' => 'laudo.pdf', 'url' => "/anexos/{$loose->id}", 'downloadUrl' => "/anexos/{$loose->id}?download=1",
+            'extension' => 'pdf', 'size' => 20, 'image' => false, 'preview' => 'pdf', 'previewUrl' => "/anexos/{$loose->id}/preview"];
 
         $this->actingAs(User::factory()->withScreens(Screen::RawData)->create())
             ->getJson('/api/items/55')->assertOk()

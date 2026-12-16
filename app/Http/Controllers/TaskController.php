@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\MoveTaskRequest;
 use App\Http\Requests\TaskRequest;
 use App\Models\Sprint;
 use App\Models\Task;
@@ -25,8 +24,8 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Tasks próprias do Metrics (Funil, Backlog e Tarefas): listar, ver, criar, editar, mover de quadro, gerar a task a
- * partir da demanda, aprovar/recusar demandas e planejar itens do Backlog na sprint (TaskFlow), reordenar, duplicar,
+ * Tasks próprias do Metrics (quadro único; a etapa demanda/backlog/execução fica em `board`): listar, ver, criar,
+ * editar, levar a demanda para a execução, aprovar/recusar demandas e planejar na sprint (TaskFlow, sem cópia), reordenar, duplicar,
  * arquivar e excluir. Cada mudança vira histórico pelo TaskObserver. As gravações e o formato de saída ficam no
  * TaskService, compartilhado com o MCP.
  */
@@ -191,9 +190,6 @@ class TaskController extends Controller
 
     public function update(TaskRequest $request, Task $task): JsonResponse
     {
-        if ($request->has('board') && $request->validated('board') !== $task->board->value) {
-            Gate::authorize('move', [$task, $request->validated('board')]);
-        }
         if ($request->has('position') && (int) $request->validated('position') !== $task->position) {
             Gate::authorize('move', $task);
         }
@@ -202,16 +198,8 @@ class TaskController extends Controller
         return response()->json(['task' => $this->tasks->detail($task)]);
     }
 
-    public function move(MoveTaskRequest $request, Task $task): JsonResponse
-    {
-        Gate::authorize('move', [$task, $request->validated('board')]);
-        $this->tasks->move($task, TaskBoard::from($request->validated('board')), $request->validated('status'), $request->has('status'));
-
-        return response()->json(['task' => $this->tasks->detail($task)]);
-    }
-
     /**
-     * Gera em Tarefas a task que vai executar a demanda do Funil ou do Backlog, ligada a ela por demand_id.
+     * "Gerar task": leva a própria demanda para a execução, sem sprint e sem cópia (TaskService::generate).
      */
     public function generate(Request $request, Task $task): JsonResponse
     {
@@ -223,19 +211,19 @@ class TaskController extends Controller
         ], ['name.max' => 'O nome deve ter no máximo 500 caracteres.']);
         $generated = $this->tasks->generate($task, $request->user(), $data['name'] ?? null, $data['status'] ?? null);
 
-        return response()->json(['task' => $this->tasks->detail($generated)], 201);
+        return response()->json(['task' => $this->tasks->detail($generated->refresh())]);
     }
 
     /**
-     * Aprova a demanda do Funil (TaskFlow::approve): gera o item no Backlog e marca a demanda como aprovada. Exige mover
-     * a demanda e criar no Backlog.
+     * Aprova a demanda (TaskFlow::approve): ela mesma vai para a etapa backlog, sem cópia. Exige editar (ou reordenar)
+     * a demanda e criar no Backlog (TaskPolicy::derive).
      */
     public function approve(Request $request, Task $task, TaskFlow $flow): JsonResponse
     {
-        Gate::authorize('move', [$task, TaskBoard::Backlog]);
-        $backlogItem = $flow->approve($task, $request->user());
+        Gate::authorize('derive', [$task, TaskBoard::Backlog]);
+        $flow->approve($task, $request->user());
 
-        return response()->json(['task' => $this->tasks->detail($task->refresh()), 'created' => $this->tasks->detail($backlogItem)], 201);
+        return response()->json(['task' => $this->tasks->detail($task->refresh())]);
     }
 
     /**
@@ -255,12 +243,12 @@ class TaskController extends Controller
     }
 
     /**
-     * Leva o item do Backlog para a sprint (TaskFlow::plan): gera a task em Tarefas já vinculada à sprint. Exige mover o
-     * item e criar em Tarefas.
+     * Leva a task do backlog para a sprint (TaskFlow::plan): ela mesma vai para a etapa execução, já na sprint, sem
+     * cópia. Exige editar (ou reordenar) a task e criar em Tarefas (TaskPolicy::derive).
      */
     public function plan(Request $request, Task $task, TaskFlow $flow): JsonResponse
     {
-        Gate::authorize('move', [$task, TaskBoard::Tasks]);
+        Gate::authorize('derive', [$task, TaskBoard::Tasks]);
         $data = $request->validate([
             'sprint_id' => ['required', 'integer', Rule::exists('sprints', 'id')],
             'status' => ['sometimes', 'nullable', 'string', 'max:80'],
@@ -268,9 +256,9 @@ class TaskController extends Controller
             'sprint_id.required' => 'Escolha a sprint.',
             'sprint_id.exists' => 'Sprint não encontrada.',
         ]);
-        $created = $flow->plan($task, Sprint::query()->findOrFail($data['sprint_id']), $request->user(), $data['status'] ?? null);
+        $flow->plan($task, Sprint::query()->findOrFail($data['sprint_id']), $request->user(), $data['status'] ?? null);
 
-        return response()->json(['task' => $this->tasks->detail($task->refresh()), 'created' => $this->tasks->detail($created)], 201);
+        return response()->json(['task' => $this->tasks->detail($task->refresh())]);
     }
 
     /** Nova ordem das tasks de um quadro: a posição de cada uma é o seu índice na lista. */
@@ -287,7 +275,7 @@ class TaskController extends Controller
         Gate::authorize('task-action', [$data['board'], TaskAction::Move]);
         $found = Task::query()->where('board', $data['board'])->whereIn('id', $data['ids'])->count();
         if ($found !== count($data['ids'])) {
-            throw ValidationException::withMessages(['ids' => 'Task não encontrada neste quadro.']);
+            throw ValidationException::withMessages(['ids' => 'Task não encontrada nesta etapa.']);
         }
         DB::transaction(function () use ($data): void {
             foreach (array_values($data['ids']) as $position => $id) {
@@ -364,7 +352,7 @@ class TaskController extends Controller
     {
         return function (string $attribute, mixed $value, Closure $fail) use ($field, $board): void {
             if (! TaskFieldOption::allows($field, $board, is_string($value) ? $value : null)) {
-                $fail("O status \"{$value}\" não existe no quadro {$board->label()}.");
+                $fail("O status \"{$value}\" não é uma opção válida.");
             }
         };
     }

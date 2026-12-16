@@ -53,7 +53,7 @@ class NotificationPreferencesTest extends TestCase
         $user = User::factory()->create();
 
         $this->actingAs($user)->get(route('notifications.preferences'))->assertOk()
-            ->assertSee('Todas as tasks do quadro Tarefas')->assertSee('Só as tasks em que estou envolvido')->assertSee('Ações da Daily e da Retrospectiva')
+            ->assertSee('Todas as tasks do time')->assertSee('Só as tasks em que estou envolvido')->assertSee('Ações da Daily e da Retrospectiva')
             ->assertSee('Vincule sua pessoa do Monday');
     }
 

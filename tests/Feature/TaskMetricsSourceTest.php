@@ -14,6 +14,7 @@ use App\Screen;
 use App\Services\MondayService;
 use App\Services\MondaySnapshotService;
 use App\Services\SprintTimeline;
+use App\Services\TaskFlow;
 use App\Services\TaskSnapshotService;
 use App\TaskBoard;
 use Carbon\CarbonImmutable;
@@ -211,6 +212,29 @@ class TaskMetricsSourceTest extends TestCase
         $this->assertSame([], $snapshot['rows']);
         $this->assertTrue($timeline->isMemberAt((string) $task->id, 42, CarbonImmutable::parse('2026-12-01 18:00:00', 'America/Sao_Paulo')));
         $this->assertFalse($timeline->isMemberAt((string) $task->id, 42, CarbonImmutable::parse('2026-12-02 12:00:00', 'America/Sao_Paulo')));
+        Http::assertNothingSent();
+    }
+
+    public function test_task_planned_without_a_copy_joins_the_sprint_at_the_planning_and_counts_like_any_task(): void
+    {
+        $this->useMetrics();
+        $this->travelTo(Carbon::parse('2026-12-01 08:00:00', 'America/Sao_Paulo'));
+        $sprint = Sprint::factory()->create(['number' => 42, 'starts_on' => '2026-12-01', 'ends_on' => '2026-12-11']);
+        $item = Task::factory()->inBoard(TaskBoard::Backlog)->create(['estimate_hours' => 5]);
+        $this->travelTo(Carbon::parse('2026-12-01 10:00:00', 'America/Sao_Paulo'));
+        app(TaskFlow::class)->plan($item, $sprint, User::factory()->create());
+        $this->travelTo(Carbon::parse('2026-12-01 15:00:00', 'America/Sao_Paulo'));
+        $item->update(['status' => 'Implementado', 'real_hours' => 4]);
+        $this->travelTo(Carbon::parse('2026-12-02 12:00:00', 'America/Sao_Paulo'));
+        $snapshot = app(TaskSnapshotService::class)->snapshot();
+        $timeline = SprintTimeline::fromDatabase($snapshot, MondayConnection::current());
+        $data = MetricsData::load(app(MondaySnapshotService::class));
+        $metrics = (new SprintKpis($data))->metricsOf($data->rowsOf(42));
+
+        $this->assertSame([[(string) $item->id, 42, 5.0, 4.0]], array_map(fn (array $row): array => [$row['Id'], $row['Sprint'], (float) $row['EstH'], (float) $row['RealH']], $snapshot['rows']));
+        $this->assertFalse($timeline->isMemberAt((string) $item->id, 42, CarbonImmutable::parse('2026-12-01 09:00:00', 'America/Sao_Paulo')));
+        $this->assertTrue($timeline->isMemberAt((string) $item->id, 42, CarbonImmutable::parse('2026-12-01 11:00:00', 'America/Sao_Paulo')));
+        $this->assertSame([1, 1], [$metrics['tot'], $metrics['done']]);
         Http::assertNothingSent();
     }
 

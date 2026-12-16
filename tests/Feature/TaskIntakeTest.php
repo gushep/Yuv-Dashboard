@@ -67,12 +67,10 @@ class TaskIntakeTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_demand_takes_the_funnel_type_and_priority_options_so_they_reach_the_backlog(): void
+    public function test_demand_takes_the_type_and_priority_options_so_they_reach_the_backlog(): void
     {
         foreach (['type' => ['Feature', 'Melhoria', 'Relatorio'], 'priority' => ['Alta', 'Critico']] as $field => $labels) {
-            foreach ($labels as $label) {
-                TaskFieldOption::factory()->create(['field' => $field, 'board' => TaskBoard::Funnel->value, 'label' => $label]);
-            }
+            $this->fieldOptions($field, $labels);
         }
         $this->actingAs($this->requester());
 
@@ -186,15 +184,15 @@ class TaskIntakeTest extends TestCase
     }
 
     /**
-     * Troca as opções do campo em Tarefas (inclusive as que vêm das migrations) pelas informadas.
+     * Troca as opções do campo no catálogo global (inclusive as que vêm das migrations) pelas informadas.
      *
      * @param  list<string>  $labels
      */
     private function fieldOptions(string $field, array $labels): void
     {
-        TaskFieldOption::query()->where(['field' => $field, 'board' => TaskBoard::Tasks->value])->delete();
+        TaskFieldOption::query()->where('field', $field)->delete();
         foreach ($labels as $position => $label) {
-            TaskFieldOption::factory()->create(['field' => $field, 'board' => TaskBoard::Tasks->value, 'label' => $label, 'position' => $position]);
+            TaskFieldOption::factory()->create(['field' => $field, 'board' => null, 'label' => $label, 'position' => $position]);
         }
     }
 

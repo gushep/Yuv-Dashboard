@@ -19,7 +19,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Gravações e formato de saída das tasks próprias do Metrics, usados pela API (TaskController) e pelo MCP: criar,
- * editar, mover de quadro, gerar a task a partir da demanda e arquivar. O histórico de cada campo vem do TaskObserver
+ * editar, levar a demanda para a execução e arquivar. O histórico de cada campo vem do TaskObserver
  * (autor = pessoa logada); responsáveis e sprints registram o autor informado. A permissão é conferida por quem chama.
  */
 class TaskService
@@ -53,8 +53,8 @@ class TaskService
         $request = new TaskRequest;
         $validator = Validator::make($input, TaskRequest::rulesFor($task), $request->messages(), $request->attributes());
         $validator->after(function ($validator) use ($input, $task): void {
-            $board = array_key_exists('board', $input) ? TaskBoard::tryFrom((string) $input['board']) : $task?->board;
-            foreach (TaskRequest::optionErrors($board, $input, $task) as $field => $message) {
+            $board = $task?->board ?? (array_key_exists('board', $input) ? TaskBoard::tryFrom((string) $input['board']) : null);
+            foreach (TaskRequest::optionErrors($board, $input) as $field => $message) {
                 if (! $validator->errors()->has($field)) {
                     $validator->errors()->add($field, $message);
                 }
@@ -120,18 +120,8 @@ class TaskService
     }
 
     /**
-     * Leva a task para outro quadro, opcionalmente já com o status de lá.
-     */
-    public function move(Task $task, TaskBoard $board, ?string $status = null, bool $withStatus = false): Task
-    {
-        $task->update(['board' => $board, ...($withStatus ? ['status' => $status] : [])]);
-
-        return $task;
-    }
-
-    /**
-     * Gera em Tarefas a task que vai executar a demanda do Funil ou do Backlog, ligada a ela por demand_id, pelo mesmo
-     * caminho do fluxo (TaskFlow::derive): os campos copiados e as opções conferidas no destino são os de lá.
+     * "Gerar task": leva a própria demanda (etapa demanda ou backlog) para a execução, sem sprint e sem cópia
+     * (TaskFlow::toExecution). O nome informado renomeia a task.
      *
      * @throws ValidationException
      */
@@ -139,21 +129,24 @@ class TaskService
     {
         $this->ensureIsDemand($demand);
 
-        return app(TaskFlow::class)->derive($demand, TaskBoard::Tasks, $actor, [
-            'name' => $name ?? $demand->name,
-            'status' => $status,
-        ]);
+        return DB::transaction(function () use ($demand, $name, $status): Task {
+            if (filled($name) && $name !== $demand->name) {
+                $demand->update(['name' => $name]);
+            }
+
+            return app(TaskFlow::class)->toExecution($demand, $status);
+        });
     }
 
     /**
-     * Só demandas do Funil ou do Backlog geram tasks em Tarefas.
+     * Só demandas e itens do backlog vão para a execução (a task que já está em execução não vai de novo).
      *
      * @throws ValidationException
      */
     public function ensureIsDemand(Task $task): void
     {
         if ($task->board === TaskBoard::Tasks) {
-            throw ValidationException::withMessages(['task' => 'Só demandas do Funil ou do Backlog geram tasks em Tarefas.']);
+            throw ValidationException::withMessages(['task' => 'Esta task já está em execução.']);
         }
     }
 
@@ -277,9 +270,9 @@ class TaskService
             'comment' => $comment,
             'duplicate' => Gate::allows('create', [Task::class, $task->board]),
             'generate' => $task->board !== TaskBoard::Tasks && Gate::allows('create', [Task::class, TaskBoard::Tasks]),
-            'approve' => $task->board === TaskBoard::Funnel && $undecided && Gate::allows('move', [$task, TaskBoard::Backlog]),
+            'approve' => $task->board === TaskBoard::Funnel && $undecided && Gate::allows('derive', [$task, TaskBoard::Backlog]),
             'reject' => $task->board === TaskBoard::Funnel && $undecided && $edit && $comment,
-            'plan' => $task->board === TaskBoard::Backlog && $undecided && Gate::allows('move', [$task, TaskBoard::Tasks]),
+            'plan' => $task->board === TaskBoard::Backlog && $undecided && Gate::allows('derive', [$task, TaskBoard::Tasks]),
         ];
     }
 
@@ -351,11 +344,15 @@ class TaskService
         return implode(', ', array_map(fn (int $id): string => $this->eventNames[$kind][$id], $ids)) ?: 'vazio';
     }
 
-    /** " na <sprint>" da task gerada em Tarefas pelo planejamento (a última criada até o passo), ou vazio. */
+    /**
+     * " na <sprint>" do planejamento, ou vazio: a primeira sprint da própria task (desde 15/12/2026 a task planejada é a
+     * mesma) ou, nos planejamentos antigos, da cópia gerada em Tarefas (a última criada até o passo).
+     */
     private function plannedSprintSuffix(TaskEvent $event): string
     {
         $planned = Task::withTrashed()->where('demand_id', $event->task_id)->where('board', TaskBoard::Tasks->value)
-            ->where('created_at', '<=', $event->occurred_at)->latest('created_at')->latest('id')->first();
+            ->where('created_at', '<=', $event->occurred_at)->latest('created_at')->latest('id')->first()
+            ?? Task::withTrashed()->find($event->task_id);
         $sprintId = $planned?->sprints()->orderBy('number')->value('sprints.id');
 
         return $sprintId === null ? '' : ' na '.$this->names('sprint', [$sprintId]);
@@ -382,9 +379,6 @@ class TaskService
             'demand' => $task->demand && Gate::allows('view', $task->demand) ? $this->reference($task->demand) : null,
             'derived' => $task->derived->filter(fn (Task $derived): bool => Gate::allows('view', $derived))->map(fn (Task $derived): array => $this->reference($derived))->values()->all(),
             'requester' => filled($task->requester_name) || filled($task->requester_email) ? ['name' => $task->requester_name, 'email' => $task->requester_email] : null,
-            'moveTargets' => collect(TaskBoard::cases())
-                ->filter(fn (TaskBoard $board): bool => $board !== $task->board && Gate::allows('move', [$task, $board]))
-                ->map(fn (TaskBoard $board): array => ['value' => $board->value, 'label' => $board->label()])->values()->all(),
             'maxUploadBytes' => (int) min(UploadedFile::getMaxFilesize(), TaskAttachment::MAX_KILOBYTES * 1024),
             'eventsCount' => (int) $task->events_count,
             'history' => $history->map(fn (TaskEvent $event): array => $this->presentEvent($event))->all(),

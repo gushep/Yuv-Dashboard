@@ -8,13 +8,16 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * Visualização (aba) de um quadro na tela Quadros: modo (Kanban ou tabela), filtros simples e a configuração do quadro
- * (filtro avançado, pessoas, busca, colunas ocultas, agrupamento, ordenação e grupos vazios). Pessoal (só quem criou
- * vê) ou compartilhada (todos do quadro veem; quem pode editar o quadro cria, altera, reordena e exclui).
+ * Visualização (aba) da lista única da tela Tarefas: modo (Kanban ou tabela), filtros simples e a configuração (filtro
+ * avançado, pessoas, busca, colunas ocultas, agrupamento, ordenação e grupos vazios). Pessoal (só quem criou vê e
+ * altera) ou padrão, da equipe (`shared`: todos veem; só quem tem "Gerenciar visões padrão" cria, altera, reordena e
+ * exclui). `board` ficou só nas visões antigas: as atuais valem para a lista inteira (null) e filtram o quadro pela
+ * condição "Quadro" do filtro avançado.
  *
- * @property TaskBoard $board
+ * @property TaskBoard|null $board
  * @property bool $shared
  * @property int $position
  * @property array<string, mixed> $filters
@@ -43,5 +46,15 @@ class TaskSavedView extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Ajustes não salvos que cada pessoa fez nesta visão.
+     *
+     * @return HasMany<TaskViewDraft, $this>
+     */
+    public function drafts(): HasMany
+    {
+        return $this->hasMany(TaskViewDraft::class);
     }
 }

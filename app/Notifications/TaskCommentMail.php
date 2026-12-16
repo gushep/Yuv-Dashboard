@@ -40,7 +40,7 @@ class TaskCommentMail extends Notification
                 'user' => $notifiable,
                 'comment' => $this->comment,
                 'author' => $author,
-                'intro' => $this->involved ? 'Há um comentário novo em uma task em que você está envolvido.' : 'Há um comentário novo em uma task do quadro Tarefas.',
+                'intro' => $this->involved ? 'Há um comentário novo em uma task em que você está envolvido.' : 'Há um comentário novo em uma task do time.',
                 'footer' => 'Você recebe este e-mail porque ligou o alerta de comentários. Responder a este e-mail não publica no card.',
                 ...$this->preferenceLinks($notifiable),
             ]);

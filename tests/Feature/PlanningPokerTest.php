@@ -332,7 +332,7 @@ class PlanningPokerTest extends TestCase
         $this->actingAs(User::factory()->withScreens(Screen::Planning)->scrumMaster()->create());
 
         $this->postJson(route('planning.rounds.store', $session), ['item' => '555'])->assertUnprocessable()
-            ->assertJsonPath('error', 'Este card não está no Backlog do quadro Tarefas (sem sprint e não iniciado).');
+            ->assertJsonPath('error', 'Este card não está no Backlog (sem sprint e não iniciado).');
 
         PlanningRound::factory()->for($session, 'session')->create(['item_name' => 'Outro card']);
         Http::fake(['api.monday.com/v2' => Http::response(['data' => ['items' => [['id' => '901', 'board' => ['id' => '123'], 'column_values' => [['text' => '']], 'updates' => []]]]])]);

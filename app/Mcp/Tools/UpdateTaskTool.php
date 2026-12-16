@@ -31,7 +31,7 @@ class UpdateTaskTool extends TaskTool
     public function description(): string
     {
         return OwnTasks::enabled()
-            ? 'Altera campos de uma task do Metrics (Funil, Backlog ou Tarefas): status, nome (chave "name"), prioridade, responsáveis, sprints, tempo estimado, colunas personalizadas (chave "custom:<chave>") etc., todos de uma vez; cada mudança fica no histórico da task. Identifique a task por task_id (ou item_id do Monday). Antes, chame task-options com a task para usar campos e opções válidos, mostre à pessoa o que vai mudar e só altere depois que ela confirmar. Valor vazio limpa o campo. Para trocar de quadro use move-task. Exige a permissão de editar tasks no quadro.'
+            ? 'Altera campos de uma task do Metrics (Funil, Backlog ou Tarefas): status, nome (chave "name"), prioridade, responsáveis, sprints, tempo estimado, colunas personalizadas (chave "custom:<chave>") etc., todos de uma vez; cada mudança fica no histórico da task. Identifique a task por task_id (ou item_id do Monday). Antes, chame task-options com a task para usar campos e opções válidos, mostre à pessoa o que vai mudar e só altere depois que ela confirmar. Valor vazio limpa o campo. O quadro da task não muda. Exige a permissão de editar tasks.'
             : parent::description();
     }
 
@@ -77,7 +77,7 @@ class UpdateTaskTool extends TaskTool
         return [
             'saved' => true,
             ...OwnTasks::summary($task),
-            'campos' => OwnTasks::fieldTitles($fields, $task->board),
+            'campos' => OwnTasks::fieldTitles($fields),
         ];
     }
 

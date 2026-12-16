@@ -2,12 +2,13 @@
 
 namespace App\Support;
 
+use App\Models\BoardAutomation;
 use App\Models\TaskFieldOption;
 use App\Models\User;
 use App\TaskBoard;
 
 /**
- * Vocabulário das automações dos quadros: gatilhos, operadores das condições, ações e os campos da task que elas leem
+ * Vocabulário das automações das tasks (valem para a lista inteira): gatilhos, operadores das condições, ações e os campos da task que elas leem
  * e alteram. Serve à validação (BoardAutomationRequest), ao motor (BoardAutomationEngine) e ao construtor da tela.
  */
 class BoardAutomationCatalog
@@ -17,7 +18,6 @@ class BoardAutomationCatalog
         'task_created' => 'uma task for criada',
         'field_changed' => 'um campo mudar',
         'status_changed' => 'o status mudar para',
-        'moved_to_board' => 'uma task for movida para este quadro',
         'assignee_added' => 'uma pessoa for atribuída',
         'comment_created' => 'um comentário for criado',
         'date_arrives' => 'a data chegar',
@@ -25,7 +25,7 @@ class BoardAutomationCatalog
     ];
 
     /** Gatilhos avaliados no próprio salvamento da task (TaskObserver); os demais vêm do histórico ou do agendador. */
-    public const MODEL_TRIGGERS = ['task_created', 'field_changed', 'status_changed', 'moved_to_board'];
+    public const MODEL_TRIGGERS = ['task_created', 'field_changed', 'status_changed'];
 
     public const OPERATORS = [
         'equals' => 'for igual a',
@@ -38,13 +38,12 @@ class BoardAutomationCatalog
     /** Operadores que não usam valor. */
     public const UNARY_OPERATORS = ['empty', 'not_empty'];
 
+    /** Ações. "Criar task derivada no quadro" (derive) saiu em 15/12/2026: no quadro único a task não é copiada. */
     public const ACTIONS = [
         'set_field' => 'definir campo',
         'clear_field' => 'limpar campo',
         'assign' => 'atribuir pessoa',
         'unassign' => 'remover pessoa',
-        'move_board' => 'mover para o quadro',
-        'derive' => 'criar task derivada no quadro',
         'add_current_sprint' => 'adicionar à sprint atual',
         'notify' => 'notificar pessoas',
         'comment' => 'comentar',
@@ -92,30 +91,67 @@ class BoardAutomationCatalog
     }
 
     /**
-     * O que o construtor da tela precisa para montar as frases do quadro: gatilhos, operadores, ações, campos com as
-     * opções do quadro, quadros (com os status de cada um, para mover e derivar) e pessoas.
+     * Onde a task nasce, para o gatilho "uma task for criada" (guardado na coluna `board` da regra). A demanda nova da
+     * Nova Demanda e dos formulários nasce na etapa de demanda; a criada na própria lista, na de execução.
+     *
+     * @var array<string, string>
+     */
+    public const CREATION_STAGES = [
+        'funil' => 'Nova Demanda / formulário',
+        'tarefas' => 'Task criada na lista',
+    ];
+
+    /** Rótulo das regras antigas criadas para o backlog (nada mais cria task direto nessa etapa pela tela). */
+    public const LEGACY_BACKLOG_STAGE = 'Item criado no backlog';
+
+    /**
+     * Etapa guardada na regra: a escolhida no gatilho "uma task for criada" e, nos demais gatilhos, a de execução (as
+     * regras valem para todas as tasks).
+     *
+     * @param  array<string, mixed>|null  $trigger
+     */
+    public static function stageFor(?array $trigger, ?string $stage): TaskBoard
+    {
+        if (($trigger['type'] ?? null) !== 'task_created') {
+            return TaskBoard::Tasks;
+        }
+
+        return TaskBoard::tryFrom((string) $stage) ?? TaskBoard::Tasks;
+    }
+
+    /**
+     * Gatilho para a tela e o MCP: no "uma task for criada" vem junto a etapa em que a task nasce (`stage`).
      *
      * @return array<string, mixed>
      */
-    public static function forBoard(TaskBoard $board): array
+    public static function presentTrigger(BoardAutomation $automation): array
+    {
+        $trigger = (array) $automation->trigger;
+
+        return ($trigger['type'] ?? null) === 'task_created' ? [...$trigger, 'stage' => $automation->board->value] : $trigger;
+    }
+
+    /**
+     * O que o construtor da tela precisa para montar as frases: gatilhos, onde a task nasce, operadores, ações, campos
+     * com as opções (um catálogo só para todas as tasks) e pessoas.
+     *
+     * @return array<string, mixed>
+     */
+    public static function builder(): array
     {
         $pairs = fn (array $map): array => array_map(fn (string $value, string $label): array => ['value' => $value, 'label' => $label], array_keys($map), $map);
 
         return [
             'triggers' => $pairs(self::TRIGGERS),
+            'stages' => $pairs(self::CREATION_STAGES),
             'operators' => $pairs(self::OPERATORS),
             'actions' => $pairs(self::ACTIONS),
             'fields' => array_map(fn (string $field, array $info): array => [
                 'value' => $field,
                 'label' => $info['label'],
                 'type' => $info['type'],
-                'options' => $info['type'] === 'option' ? array_column(TaskFieldOption::labels($field, $board), 'label') : [],
+                'options' => $info['type'] === 'option' ? array_column(TaskFieldOption::labels($field, TaskBoard::Tasks), 'label') : [],
             ], array_keys(self::FIELDS), self::FIELDS),
-            'boards' => array_map(fn (TaskBoard $each): array => [
-                'value' => $each->value,
-                'label' => $each->label(),
-                'statuses' => array_column(TaskFieldOption::labels('status', $each), 'label'),
-            ], TaskBoard::cases()),
             'users' => User::query()->orderBy('name')->get(['id', 'name'])->map(fn (User $user): array => ['id' => $user->id, 'name' => $user->name])->all(),
         ];
     }

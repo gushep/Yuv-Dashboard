@@ -196,7 +196,7 @@ class PublishScopeTool extends Tool
             $changes['status'] = $validation;
             $result['status'] = "alterado para {$validation}";
         } else {
-            $result['status'] = "não alterado: o status {$validation} não existe no quadro {$task->board->label()}";
+            $result['status'] = "não alterado: o status {$validation} não é uma opção válida";
         }
         $result['estimativa'] = match (true) {
             $task->estimate_hours !== null => 'mantida ('.(float) $task->estimate_hours.'h, já preenchida)',

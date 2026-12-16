@@ -8,42 +8,43 @@ use App\TaskAction;
 use App\TaskBoard;
 
 /**
- * Quem pode fazer o quê nas tasks do Metrics, pelo quadro da task (Funil, Backlog, Tarefas) e pelas permissões do
- * usuário nesse quadro (User::boardPermissionMap(), padrão: "Atualizar cards" faz tudo, os demais veem e comentam).
- * Toda ação exige a tela Tarefas.
+ * Quem pode fazer o quê nas tasks do Metrics, pelo conjunto único de permissões de task da pessoa
+ * (User::taskPermissionList(), padrão: "Atualizar cards" faz tudo, os demais veem e comentam). O Metrics é um quadro
+ * único: o quadro da task não muda a resposta. Toda ação exige a tela Tarefas.
  */
 class TaskPolicy
 {
     /**
-     * Confere uma ação num quadro. Base do gate `task-action`; quadro ou ação desconhecidos são recusados.
+     * Confere uma ação nas tasks. Base do gate `task-action`; ação desconhecida é recusada. A forma antiga
+     * allows($usuario, $quadro, $acao) continua aceita e ignora o quadro.
      */
-    public static function allows(User $user, TaskBoard|string $board, TaskAction|string $action): bool
+    public static function allows(User $user, TaskAction|TaskBoard|string $actionOrBoard, TaskAction|string|null $action = null): bool
     {
-        $board = is_string($board) ? TaskBoard::tryFrom($board) : $board;
+        $action ??= $actionOrBoard instanceof TaskBoard ? null : $actionOrBoard;
         $action = is_string($action) ? TaskAction::tryFrom($action) : $action;
 
-        return $board !== null && $action !== null && $user->canPerformTaskAction($board, $action);
+        return $action !== null && $user->canPerformTaskAction($action);
     }
 
     /**
-     * Listar as tasks de um quadro; sem quadro, basta ver algum deles.
+     * Listar as tasks. O quadro, se vier, é ignorado.
      */
     public function viewAny(User $user, TaskBoard|string|null $board = null): bool
     {
-        return $this->allowedOnAnyBoard($user, $board, TaskAction::View);
+        return self::allows($user, TaskAction::View);
     }
 
     public function view(User $user, Task $task): bool
     {
-        return self::allows($user, $task->board, TaskAction::View);
+        return self::allows($user, TaskAction::View);
     }
 
     /**
-     * Criar uma task no quadro informado; sem quadro, basta poder criar em algum deles (ex.: mostrar o botão).
+     * Criar uma task. O quadro, se vier, é ignorado.
      */
     public function create(User $user, TaskBoard|string|null $board = null): bool
     {
-        return $this->allowedOnAnyBoard($user, $board, TaskAction::Create);
+        return self::allows($user, TaskAction::Create);
     }
 
     /**
@@ -51,23 +52,27 @@ class TaskPolicy
      */
     public function update(User $user, Task $task): bool
     {
-        return self::allows($user, $task->board, TaskAction::Edit);
+        return self::allows($user, TaskAction::Edit);
     }
 
     /**
-     * Mover a task (ordem e coluna no quadro). Levar para outro quadro também exige poder criar no quadro de destino.
+     * Reordenar a task (arrastar na lista e entre as colunas do Kanban).
      */
-    public function move(User $user, Task $task, TaskBoard|string|null $target = null): bool
+    public function move(User $user, Task $task): bool
     {
-        if (! self::allows($user, $task->board, TaskAction::Move)) {
-            return false;
-        }
-        if ($target === null) {
-            return true;
-        }
-        $targetBoard = is_string($target) ? TaskBoard::tryFrom($target) : $target;
+        return self::allows($user, TaskAction::Move);
+    }
 
-        return $targetBoard === $task->board || ($targetBoard !== null && self::allows($user, $targetBoard, TaskAction::Create));
+    /**
+     * Levar a demanda adiante pelo fluxo (aprovar no Funil, planejar do Backlog na sprint): cria uma task nova e marca
+     * a decisão na demanda. Exige criar tasks e editar (ou reordenar, a permissão pedida quando o fluxo ainda movia a
+     * task). O destino, se vier, é ignorado.
+     */
+    public function derive(User $user, Task $task, TaskBoard|string|null $target = null): bool
+    {
+        $origin = self::allows($user, TaskAction::Edit) || self::allows($user, TaskAction::Move);
+
+        return $origin && self::allows($user, TaskAction::Create);
     }
 
     /**
@@ -75,12 +80,12 @@ class TaskPolicy
      */
     public function archive(User $user, Task $task): bool
     {
-        return self::allows($user, $task->board, TaskAction::Archive);
+        return self::allows($user, TaskAction::Archive);
     }
 
     public function delete(User $user, Task $task): bool
     {
-        return self::allows($user, $task->board, TaskAction::Delete);
+        return self::allows($user, TaskAction::Delete);
     }
 
     /**
@@ -101,15 +106,6 @@ class TaskPolicy
      */
     public function comment(User $user, Task $task): bool
     {
-        return self::allows($user, $task->board, TaskAction::Comment);
-    }
-
-    private function allowedOnAnyBoard(User $user, TaskBoard|string|null $board, TaskAction $action): bool
-    {
-        if ($board !== null) {
-            return self::allows($user, $board, $action);
-        }
-
-        return collect(TaskBoard::cases())->contains(fn (TaskBoard $each): bool => self::allows($user, $each, $action));
+        return self::allows($user, TaskAction::Comment);
     }
 }

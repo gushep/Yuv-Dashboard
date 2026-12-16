@@ -59,7 +59,7 @@ class ArchiveTaskTool extends TaskTool
         app(TaskService::class)->archive($task);
         Log::info('Task arquivada pelo MCP.', ['task' => $task->id, 'name' => $task->name, 'user' => $user->email]);
 
-        return ['archived' => true, ...OwnTasks::summary($task), 'restaurar' => 'No Metrics, filtre as tasks arquivadas do quadro e desarquive a task.'];
+        return ['archived' => true, ...OwnTasks::summary($task), 'restaurar' => 'No Metrics, marque "Arquivadas" na tela Tarefas e desarquive a task.'];
     }
 
     /**

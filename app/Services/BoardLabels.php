@@ -14,13 +14,12 @@ use Illuminate\Validation\ValidationException;
  * Etiquetas (opções com cor) de uma coluna de status ou etiquetas, editadas na própria célula da tabela: renomear,
  * trocar a cor, acrescentar, reordenar e desativar, gravando tudo de uma vez ("Aplicar").
  *
- * - Colunas fixas (status, tipo, prioridade, planejada): as opções do quadro no TaskFieldOption. Se o quadro ainda usa as
- *   opções gerais, passa a ter as suas (as gerais continuam valendo para os outros quadros). Etiqueta retirada é
- *   arquivada (soft), e uma etiqueta com o nome de uma arquivada a reativa.
+ * - Colunas fixas (status, tipo, prioridade, planejada): o catálogo global do TaskFieldOption, que vale para as tasks de
+ *   todos os quadros. Etiqueta retirada é arquivada (soft), e uma etiqueta com o nome de uma arquivada a reativa.
  * - Colunas personalizadas: a lista em settings.options; a retirada sai da lista, mas os valores gravados ficam.
  *
- * Renomear (`from` = rótulo anterior) troca também o valor já gravado nas tasks do quadro, inclusive arquivadas e na
- * lixeira. Essa troca é uma correção do cadastro, não uma mudança da task: é feita em massa, sem evento no histórico
+ * Renomear (`from` = rótulo anterior) troca também o valor já gravado nas tasks (de qualquer quadro, nas fixas),
+ * inclusive arquivadas e na lixeira. Essa troca é uma correção do cadastro, não uma mudança da task: é feita em massa, sem evento no histórico
  * (o histórico antigo continua com o rótulo da época), sem automações e sem espelho no Monday.
  */
 class BoardLabels
@@ -46,17 +45,16 @@ class BoardLabels
             throw ValidationException::withMessages(['options' => 'Mantenha pelo menos uma etiqueta.']);
         }
 
-        return DB::transaction(fn (): array => $column->is_system ? $this->applySystem($column, $field, $options) : $this->applyCustom($column, $options));
+        return DB::transaction(fn (): array => $column->is_system ? $this->applySystem($field, $options) : $this->applyCustom($column, $options));
     }
 
     /**
      * @param  list<array{label: string, color: ?string, from: ?string}>  $options
      * @return list<array{label: string, color: ?string}>
      */
-    private function applySystem(BoardColumn $column, string $field, array $options): array
+    private function applySystem(string $field, array $options): array
     {
-        $board = $column->board;
-        $own = TaskFieldOption::query()->where('field', $field)->where('board', $board->value)->get();
+        $own = TaskFieldOption::query()->global()->where('field', $field)->get();
         $byLabel = $own->keyBy('label');
         $claimed = [];
         $rows = [];
@@ -88,11 +86,11 @@ class BoardLabels
         }
         foreach ($options as $index => $option) {
             $values = ['label' => $option['label'], 'color' => $option['color'], 'position' => $index, 'archived_at' => null];
-            isset($rows[$index]) ? $rows[$index]->update($values) : TaskFieldOption::query()->create(['field' => $field, 'board' => $board->value, ...$values]);
+            isset($rows[$index]) ? $rows[$index]->update($values) : TaskFieldOption::query()->create(['field' => $field, 'board' => null, ...$values]);
         }
         $renames = $this->renames($options);
         if ($renames !== []) {
-            $tasks = fn () => Task::withTrashed()->where('board', $board->value);
+            $tasks = fn () => Task::withTrashed();
             foreach (array_keys($renames) as $index => $from) {
                 $tasks()->where($field, $from)->update([$field => "\u{1}{$index}"]);
             }
@@ -101,7 +99,7 @@ class BoardLabels
             }
         }
 
-        return TaskFieldOption::labels($field, $board);
+        return TaskFieldOption::labels($field);
     }
 
     /**

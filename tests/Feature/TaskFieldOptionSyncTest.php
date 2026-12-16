@@ -53,21 +53,20 @@ class TaskFieldOptionSyncTest extends TestCase
         Http::fake(['api.monday.com/v2' => fn (Request $request) => Http::response(['data' => ['boards' => [['columns' => $byBoard[$request['variables']['board'][0]]]]]])]);
     }
 
-    public function test_sync_copies_active_labels_with_color_and_monday_order_per_board(): void
+    public function test_sync_adds_the_active_labels_of_every_board_with_color_to_the_global_catalog(): void
     {
         MondayConnection::current()->update(['board_id' => '18413632359', 'column_map' => ['Status' => 'status_mapped']]);
         $this->fakeMonday();
 
         $this->artisan('monday:sync-field-options')->assertSuccessful();
 
-        $this->assertSame(['Novo', 'Em análise'], array_column(TaskFieldOption::labels('status', TaskBoard::Funnel), 'label'));
-        $this->assertSame([['label' => 'Bug', 'color' => '#e2445c'], ['label' => 'Melhoria', 'color' => '#00c875']], TaskFieldOption::labels('type', TaskBoard::Funnel));
-        $this->assertSame(['Alta'], array_column(TaskFieldOption::labels('priority', TaskBoard::Funnel), 'label'));
-        $this->assertSame(['Refinar'], array_column(TaskFieldOption::labels('status', TaskBoard::Backlog), 'label'));
-        $this->assertSame(['Backlog', 'Em progresso'], array_column(TaskFieldOption::labels('status', TaskBoard::Tasks), 'label'));
-        $this->assertSame(['Crítica'], array_column(TaskFieldOption::labels('priority', TaskBoard::Tasks), 'label'));
-        $this->assertSame([['label' => 'Planejada', 'color' => '#00c875'], ['label' => 'Não Planejado', 'color' => '#e2445c']], TaskFieldOption::labels('planned', TaskBoard::Tasks));
-        $this->assertSame('#c4c4c4', TaskFieldOption::query()->where(['board' => 'funil', 'label' => 'Novo'])->value('color'));
+        $this->assertSame(['Novo', 'Em análise', 'Refinar', 'Backlog', 'Em progresso'], array_column(TaskFieldOption::labels('status', TaskBoard::Funnel), 'label'));
+        $this->assertSame(TaskFieldOption::labels('status', TaskBoard::Funnel), TaskFieldOption::labels('status', TaskBoard::Tasks));
+        $this->assertSame([['label' => 'Bug', 'color' => '#e2445c'], ['label' => 'Melhoria', 'color' => '#00c875']], TaskFieldOption::labels('type'));
+        $this->assertSame(['Alta', 'Crítica'], array_column(TaskFieldOption::labels('priority'), 'label'));
+        $this->assertSame(['Planejada', 'Não Planejado'], array_column(TaskFieldOption::labels('planned'), 'label'));
+        $this->assertSame('#c4c4c4', TaskFieldOption::query()->whereNull('board')->where('label', 'Novo')->value('color'));
+        $this->assertSame(0, TaskFieldOption::query()->whereNotNull('board')->whereNull('archived_at')->count());
         Http::assertNotSent(fn (Request $request): bool => str_starts_with(trim((string) $request['query']), 'mutation'));
     }
 
@@ -75,19 +74,19 @@ class TaskFieldOptionSyncTest extends TestCase
     {
         $this->fakeMonday();
         $this->artisan('monday:sync-field-options')->assertSuccessful();
-        TaskFieldOption::query()->where(['board' => 'funil', 'label' => 'Em análise'])->update(['archived_at' => now()]);
-        TaskFieldOption::factory()->create(['field' => 'status', 'board' => 'funil', 'label' => 'Só no Metrics', 'position' => 9]);
+        TaskFieldOption::query()->whereNull('board')->where('label', 'Em análise')->update(['archived_at' => now()]);
+        TaskFieldOption::factory()->create(['field' => 'status', 'board' => null, 'label' => 'Só no Metrics', 'position' => 99]);
         $total = TaskFieldOption::query()->count();
 
         $this->artisan('monday:sync-field-options')->assertSuccessful();
 
         $this->assertSame($total, TaskFieldOption::query()->count());
-        $this->assertSame(['Novo', 'Só no Metrics'], array_column(TaskFieldOption::labels('status', TaskBoard::Funnel), 'label'));
+        $this->assertSame(['Novo', 'Refinar', 'Não usar', 'Só no Metrics'], array_column(TaskFieldOption::labels('status'), 'label'));
     }
 
     public function test_a_board_deleted_on_monday_is_skipped_and_keeps_its_options(): void
     {
-        $kept = TaskFieldOption::factory()->create(['field' => 'status', 'board' => 'backlog', 'label' => 'Falta Escopo']);
+        $kept = TaskFieldOption::factory()->create(['field' => 'status', 'board' => null, 'label' => 'Falta Escopo']);
         Http::fake(['api.monday.com/v2' => function (Request $request) {
             if (str_contains((string) $request['query'], 'state: all')) {
                 return Http::response(['data' => ['boards' => [['id' => '18432927592', 'state' => 'deleted']]]]);
@@ -102,7 +101,7 @@ class TaskFieldOptionSyncTest extends TestCase
             ->assertSuccessful();
 
         $this->assertModelExists($kept);
-        $this->assertTrue(TaskFieldOption::query()->where(['board' => 'tarefas', 'field' => 'status', 'label' => 'Novo'])->exists());
+        $this->assertTrue(TaskFieldOption::query()->whereNull('board')->where(['field' => 'status', 'label' => 'Novo'])->exists());
     }
 
     public function test_without_a_monday_token_nothing_is_read(): void

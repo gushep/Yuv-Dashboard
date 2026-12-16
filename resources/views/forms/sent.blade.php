@@ -16,6 +16,6 @@
         <p>Guarde o número do protocolo para acompanhar o pedido com o time:</p>
         <div class="protocol">Protocolo #{{ $protocol }}</div>
     @endif
-    <p>O pedido entrou no Funil de Demandas com o status <strong>Novo</strong>. O time analisa e dá retorno pelo e-mail informado.</p>
+    <p>O pedido entrou como demanda nova, com o status <strong>Novo</strong>. O time analisa e dá retorno pelo e-mail informado.</p>
     <a href="{{ route('forms.create', $form) }}" class="btn ghost" style="min-height:46px">Enviar outro</a>
 </main></body></html>

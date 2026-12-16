@@ -350,7 +350,6 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
 <link rel="stylesheet" href="{{ URL::versioned('kanban.css') }}">
 <link rel="stylesheet" href="{{ URL::versioned('sprint-list.css') }}">
 <link rel="stylesheet" href="{{ URL::versioned('board-cells.css') }}">
-<link rel="stylesheet" href="{{ URL::versioned('move-board.css') }}">
 <link rel="stylesheet" href="{{ URL::versioned('board-automations.css') }}">
 <link rel="stylesheet" href="{{ URL::versioned('responsive.css') }}">
 {{-- Gerado por php artisan theme:dark a partir dos estilos acima; fica por último para valer sobre eles. --}}
@@ -835,7 +834,7 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
     <div class="page" id="page-bombeiro">
       <div class="fire-hero">
         <div class="fire-brand"><img src="{{ asset('yuv-logo.png') }}" alt="YUV"></div>
-        <div class="fire-hero-copy"><div class="fire-eyebrow">PAINEL DO BOMBEIRO{{ config('metrics.tasks_source') === 'metrics' ? '' : ' · MONDAY' }}</div><h1>Sustentação</h1><p id="fire-context">Carregando quadro e sprint...</p></div>
+        <div class="fire-hero-copy"><div class="fire-eyebrow">PAINEL DO BOMBEIRO{{ config('metrics.tasks_source') === 'metrics' ? '' : ' · MONDAY' }}</div><h1>Sustentação</h1><p id="fire-context">Carregando tasks e sprint...</p></div>
         <div class="fire-hero-orb" aria-hidden="true"></div>
       </div>
       <div class="fire-toolbar">
@@ -895,7 +894,7 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
       </div>
       <div class="settings-card" id="final-sync-card">
         <h2>Sincronização final com o Monday</h2>
-        <p>Traz do Monday, uma última vez, todos os dados dos quadros Funil, Backlog e Tarefas (sprints, épicos, colunas, cards, arquivados, comentários, anexos e histórico), as opções dos campos e os responsáveis. Só lê o Monday: nada é alterado lá. A execução começa em até um minuto e pode levar alguns minutos.</p>
+        <p>Traz do Monday, uma última vez, todos os dados das tasks (sprints, épicos, colunas, cards, arquivados, comentários, anexos e histórico), as opções dos campos e os responsáveis. Só lê o Monday: nada é alterado lá. A execução começa em até um minuto e pode levar alguns minutos.</p>
         <div class="settings-actions">
           <button type="button" id="final-sync-run">Sincronização final com o Monday</button>
           <button type="button" class="secondary" id="final-sync-again" hidden>Rodar de novo</button>
@@ -977,10 +976,9 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
       </div>
       <div class="settings-card" id="task-option-settings">
         <h2>Opções dos campos das tasks</h2>
-        <p>Cadastre status, tipos, prioridades e planejamento por quadro. Opções gerais valem quando o quadro não tem opções próprias. Arquivar ou renomear uma opção preserva o texto das tasks e do histórico existentes.</p>
+        <p>Cadastre status, tipos, prioridades e planejamento. As opções valem para todas as tasks. Arquivar ou renomear uma opção preserva o texto das tasks e do histórico existentes.</p>
         <form id="task-option-form">
           <div class="settings-grid">
-            <label class="settings-field">Quadro<select id="task-option-board"><option value="">Geral</option><option value="funil">Funil de Demandas</option><option value="backlog">Backlog</option><option value="tarefas">Tarefas</option></select></label>
             <label class="settings-field">Campo<select id="task-option-field"><option value="status">Status</option><option value="type">Tipo</option><option value="priority">Prioridade</option><option value="planned">Planejamento</option></select></label>
             <label class="settings-field">Rótulo<input id="task-option-label" required maxlength="80"></label>
             <label class="settings-field">Cor<input id="task-option-color" type="color" value="#579bfc"></label>
@@ -989,13 +987,10 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
           <div class="settings-actions"><button type="submit" id="task-option-save">Adicionar opção</button><button type="button" class="secondary" id="task-option-cancel" hidden>Cancelar edição</button></div>
         </form>
         <div class="settings-message" id="task-option-status" aria-live="polite"></div>
-        <div style="overflow:auto"><table class="dt" aria-label="Opções configuradas"><thead><tr><th>Quadro</th><th>Campo</th><th>Rótulo</th><th>Situação</th><th>Ações</th></tr></thead><tbody id="task-option-rows"></tbody></table></div>
+        <div style="overflow:auto"><table class="dt" aria-label="Opções configuradas"><thead><tr><th>Campo</th><th>Rótulo</th><th>Situação</th><th>Ações</th></tr></thead><tbody id="task-option-rows"></tbody></table></div>
       </div>
       <div class="settings-card" id="board-columns-card">
         <style>
-          #board-columns-card .bc-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
-          #board-columns-card .bc-tab{border:1px solid currentColor;background:transparent;color:inherit;opacity:.65;border-radius:999px;padding:4px 12px;cursor:pointer}
-          #board-columns-card .bc-tab.active{opacity:1;font-weight:700}
           #board-columns-card .bc-option{display:inline-flex;align-items:center;gap:4px;margin:0 6px 2px 0;white-space:nowrap}
           #board-columns-card .bc-dot{width:10px;height:10px;border-radius:50%;display:inline-block}
           #board-columns-card .bc-badge{font-size:11px;border:1px solid currentColor;border-radius:4px;padding:0 4px;opacity:.7}
@@ -1004,9 +999,8 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
           #board-columns-card tr.bc-archived{opacity:.55}
           #board-columns-card textarea{width:100%;min-height:90px;font:inherit}
         </style>
-        <h2>Colunas dos quadros</h2>
-        <p>As colunas de cada quadro, na ordem das telas. As fixas são os campos da task: só o nome, a ordem e ocultar mudam. As personalizadas (inclusive as trazidas do Monday) podem ter qualquer tipo; arquivar guarda os valores das tasks.</p>
-        <div class="bc-tabs" id="board-columns-tabs" role="tablist" aria-label="Quadro"></div>
+        <h2>Colunas das tasks</h2>
+        <p>As colunas de todas as tasks, na ordem das telas. As fixas são os campos da task: só o nome, a ordem e ocultar mudam. As personalizadas (inclusive as trazidas do Monday) podem ter qualquer tipo; arquivar guarda os valores das tasks.</p>
         <form id="board-columns-form" hidden>
           <div class="settings-grid">
             <label class="settings-field">Nome da coluna<input id="board-column-label" required maxlength="120"></label>
@@ -1015,26 +1009,10 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
           <label class="settings-field" id="board-column-options-wrap" hidden>Opções (uma por linha; cor opcional no fim, ex.: <code>Cliente #00c875</code>)<textarea id="board-column-options"></textarea></label>
           <div class="settings-actions"><button type="submit" id="board-column-save">Adicionar coluna</button><button type="button" class="secondary" id="board-column-cancel" hidden>Cancelar edição</button></div>
         </form>
-        <p id="board-columns-readonly" hidden>Você vê as colunas, mas só quem pode editar as tasks deste quadro altera.</p>
+        <p id="board-columns-readonly" hidden>Você vê as colunas, mas só quem pode editar as tasks altera.</p>
         <label class="settings-field" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="board-columns-archived"> Mostrar arquivadas</label>
         <div class="settings-message" id="board-columns-status" aria-live="polite"></div>
-        <div style="overflow:auto"><table class="dt" aria-label="Colunas do quadro"><thead><tr><th>Ordem</th><th>Coluna</th><th>Tipo</th><th>Opções</th><th>Situação</th><th>Ações</th></tr></thead><tbody id="board-columns-rows"></tbody></table></div>
-      </div>
-      <div class="settings-card" id="board-mapping-settings">
-        <h2>Mapeamento entre quadros</h2>
-        <p>Ao mover tasks de um quadro para outro, cada valor de status, tipo, prioridade e planejamento vai para a opção correspondente no destino. Sem mapeamento salvo, vale o mesmo rótulo ou um equivalente (sem diferenciar acento e maiúsculas); aqui você define o que fazer com os demais. O diálogo de mover sempre mostra a prévia antes de gravar.</p>
-        <form id="board-mapping-form">
-          <div class="settings-grid">
-            <label class="settings-field">De<select id="board-mapping-from"><option value="tarefas">Tarefas</option><option value="backlog">Backlog</option><option value="funil">Funil de Demandas</option></select></label>
-            <label class="settings-field">Para<select id="board-mapping-to"><option value="funil">Funil de Demandas</option><option value="backlog" selected>Backlog</option><option value="tarefas">Tarefas</option></select></label>
-            <label class="settings-field">Campo<select id="board-mapping-field"><option value="status">Status</option><option value="type">Tipo</option><option value="priority">Prioridade</option><option value="planned">Planejamento</option></select></label>
-            <label class="settings-field">Valor na origem<input id="board-mapping-from-value" list="board-mapping-from-options" required maxlength="80"><datalist id="board-mapping-from-options"></datalist></label>
-            <label class="settings-field">Valor no destino<select id="board-mapping-to-value"><option value="">Deixar vazio</option></select></label>
-          </div>
-          <div class="settings-actions"><button type="submit" id="board-mapping-save">Salvar mapeamento</button><button type="button" class="secondary" id="board-mapping-cancel" hidden>Cancelar edição</button></div>
-        </form>
-        <div class="settings-message" id="board-mapping-status" aria-live="polite"></div>
-        <div style="overflow:auto"><table class="dt" aria-label="Mapeamentos salvos"><thead><tr><th>Quadros</th><th>Campo</th><th>Na origem</th><th>No destino</th><th>Ações</th></tr></thead><tbody id="board-mapping-rows"></tbody></table></div>
+        <div style="overflow:auto"><table class="dt" aria-label="Colunas das tasks"><thead><tr><th>Ordem</th><th>Coluna</th><th>Tipo</th><th>Opções</th><th>Situação</th><th>Ações</th></tr></thead><tbody id="board-columns-rows"></tbody></table></div>
       </div>
       <div class="settings-card">
         <h2>Como os dados aparecem</h2>
@@ -1310,7 +1288,7 @@ function navigate(page,sp=null,{history:mode='push'}={}){
     select.value=String(sp);
   }
   document.getElementById('page-'+page)?.classList.add('active');
-  const titles={dashboard:['Dashboard',SPRINTS.length?`visão geral histórica · sprints ${SPRINTS[0]}–${SPRINTS.at(-1)}`:'aguardando dados do Monday'],sprint:sp===null?['Sprints','todas as sprints · situação, andamento e indicadores']:[`Sprint ${sp}`,`análise detalhada · comparação com sprint ${SPRINTS[SPRINTS.indexOf(sp)-1]||'—'}`],epicos:['Épicos','investimento e histórico por épico'],time:['Time','análise por desenvolvedor'],raw:RAW_IS_BOARD?['Tarefas','Funil, Backlog e Tarefas · tabela, Kanban e visualizações']:['Tarefas','tarefas das sprints · detalhe, status e evidências'],bombeiro:['Painel do Bombeiro','sustentação · atualização a cada 60 segundos'],'sprint-panel':['Painel da Sprint','demandas da sprint · atualização a cada 60 segundos'],carousel:['Apresentação dos Painéis','alternância automática · Sustentação e Sprint'],capacity:['Capacity','capacidade e execução por sprint'],forecast:['Previsibilidade da sprint','demanda restante versus capacidade futura'],consumption:['Consumo de horas | Sprint e Suporte','Onde o esforço do time está sendo consumido'],release:['Release da sprint','Itens implementados, organizados automaticamente por Tipo'],settings:['Configurações','integração com Monday'],users:['Usuários','cadastro e permissões de acesso às telas'],'no-access':['Sem acesso','esta tela não está liberada para o seu usuário'],'control-tower':['Torre de controle','para onde a sprint está indo e quanto tempo resta para manobrar'],burndown:['Burndown','quanto falta implementar na sprint, dia a dia'],planning:['Sprint Planning','planning poker · estimativa em horas dos cards do Backlog do quadro Tarefas'],'daily-scrum':['Daily Scrum','Gerenciamento Ágil · alinhamento diário pessoa por pessoa'],'sprint-review':['Sprint Review','Gerenciamento Ágil · o que foi entregue e o que os interessados acharam'],'sprint-retrospective':['Sprint Retrospective','Gerenciamento Ágil · aprender com a sprint e acompanhar as ações'],okrs:['OKRs do time','Gerenciamento Ágil · se estamos atingindo os resultados-chave'],'scrum-indicators':['Indicadores Scrum','Gerenciamento Ágil · antes e depois das mudanças, no período escolhido']};
+  const titles={dashboard:['Dashboard',SPRINTS.length?`visão geral histórica · sprints ${SPRINTS[0]}–${SPRINTS.at(-1)}`:'aguardando dados do Monday'],sprint:sp===null?['Sprints','todas as sprints · situação, andamento e indicadores']:[`Sprint ${sp}`,`análise detalhada · comparação com sprint ${SPRINTS[SPRINTS.indexOf(sp)-1]||'—'}`],epicos:['Épicos','investimento e histórico por épico'],time:['Time','análise por desenvolvedor'],raw:RAW_IS_BOARD?['Tarefas','lista única das tasks · tabela, Kanban e visualizações']:['Tarefas','tarefas das sprints · detalhe, status e evidências'],bombeiro:['Painel do Bombeiro','sustentação · atualização a cada 60 segundos'],'sprint-panel':['Painel da Sprint','demandas da sprint · atualização a cada 60 segundos'],carousel:['Apresentação dos Painéis','alternância automática · Sustentação e Sprint'],capacity:['Capacity','capacidade e execução por sprint'],forecast:['Previsibilidade da sprint','demanda restante versus capacidade futura'],consumption:['Consumo de horas | Sprint e Suporte','Onde o esforço do time está sendo consumido'],release:['Release da sprint','Itens implementados, organizados automaticamente por Tipo'],settings:['Configurações','integração com Monday'],users:['Usuários','cadastro e permissões de acesso às telas'],'no-access':['Sem acesso','esta tela não está liberada para o seu usuário'],'control-tower':['Torre de controle','para onde a sprint está indo e quanto tempo resta para manobrar'],burndown:['Burndown','quanto falta implementar na sprint, dia a dia'],planning:['Sprint Planning','planning poker · estimativa em horas dos cards do Backlog'],'daily-scrum':['Daily Scrum','Gerenciamento Ágil · alinhamento diário pessoa por pessoa'],'sprint-review':['Sprint Review','Gerenciamento Ágil · o que foi entregue e o que os interessados acharam'],'sprint-retrospective':['Sprint Retrospective','Gerenciamento Ágil · aprender com a sprint e acompanhar as ações'],okrs:['OKRs do time','Gerenciamento Ágil · se estamos atingindo os resultados-chave'],'scrum-indicators':['Indicadores Scrum','Gerenciamento Ágil · antes e depois das mudanças, no período escolhido']};
   const [t,s]=titles[page]||[page,''];
   document.getElementById('tb-title').textContent=t;
   document.getElementById('tb-sub').textContent=s;
@@ -2339,7 +2317,6 @@ window.addEventListener('popstate',()=>{
 <script src="{{ URL::versioned('settings-source.js') }}"></script>
 <script src="{{ URL::versioned('final-sync.js') }}"></script>
 <script src="{{ URL::versioned('board-columns-admin.js') }}"></script>
-<script src="{{ URL::versioned('board-field-mappings.js') }}"></script>
 <script src="{{ URL::versioned('bombeiro.js') }}"></script>
 <script src="{{ URL::versioned('sprint-panel.js') }}"></script>
 <script src="{{ URL::versioned('panel-carousel.js') }}"></script>
@@ -2362,8 +2339,8 @@ window.addEventListener('popstate',()=>{
 <script src="{{ URL::versioned('attachments.js') }}"></script>
 <script src="{{ URL::versioned('board-columns.js') }}"></script>
 <script src="{{ URL::versioned('board-cells.js') }}"></script>
+<script src="{{ URL::versioned('attachment-viewer.js') }}"></script>
 <script src="{{ URL::versioned('item-detail.js') }}"></script>
-<script src="{{ URL::versioned('move-board.js') }}"></script>
 <script src="{{ URL::versioned('bulk-edit.js') }}"></script>
 <script src="{{ URL::versioned('task-views.js') }}"></script>
 <script src="{{ URL::versioned('kanban.js') }}"></script>
