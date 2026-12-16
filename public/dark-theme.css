@@ -790,6 +790,11 @@
 [data-theme=dark] .daily-new input,[data-theme=dark] .daily-new select{border-color:var(--border);background-color:var(--card);color:var(--text)}
 [data-theme=dark] .daily-new button{background-color:var(--blue);color:#fff}
 [data-theme=dark] .daily-new-hint{color:var(--text2)}
+[data-theme=dark] .daily-card-combo-input{border-color:var(--border);background-color:var(--card);color:var(--text)}
+[data-theme=dark] .daily-card-combo-list{border-color:var(--border);background-color:var(--card);box-shadow:var(--shadow,0 8px 24px rgba(0,0,0,.12))}
+[data-theme=dark] .daily-card-combo-group-label{color:var(--text2)}
+[data-theme=dark] .daily-card-combo-option{background-color:transparent;background-image:none;color:var(--text)}
+[data-theme=dark] .daily-card-combo-option:hover,[data-theme=dark] .daily-card-combo-option.active{background-color:color-mix(in srgb,var(--blue) 10%,var(--card))}
 [data-theme=dark] .daily-owner h3{color:var(--text)}
 [data-theme=dark] .daily-owner h3 small{color:var(--text2)}
 [data-theme=dark] .daily-action{border-color:var(--border);border-left-color:var(--yellow);background-color:var(--card)}
@@ -802,6 +807,8 @@
 [data-theme=dark] .daily-resolution small{color:var(--text2)}
 [data-theme=dark] .daily-publish.published{color:var(--green)}
 [data-theme=dark] .daily-publish.failed,[data-theme=dark] .daily-publish.pending{color:var(--red)}
+[data-theme=dark] .daily-action-edit-input{border-color:var(--border);background-color:var(--card);color:var(--text)}
+[data-theme=dark] .daily-action-edit-error{color:var(--red)}
 [data-theme=dark] .daily-retro{border-top-color:#7c3aed}
 [data-theme=dark] .daily-retro-action{border-left-color:#7c3aed}
 [data-theme=dark] .daily-retro-action.late{border-left-color:var(--red)}

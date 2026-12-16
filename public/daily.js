@@ -22,7 +22,7 @@ window.Daily = (() => {
   const minutesOf = value => window.Capacity.minutes(value);
   const day = value => value ? value.slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '—';
   const dateTime = value => value ? new Date(value).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo'}) : '—';
-  const state = {active: false, data: null, sprint: null, date: null, dev: null, filter: 'pending', busy: false, error: '', request: 0, doneAction: null, previewTimer: null, people: [], retroDone: null};
+  const state = {active: false, data: null, sprint: null, date: null, dev: null, filter: 'pending', busy: false, error: '', request: 0, doneAction: null, previewTimer: null, people: [], retroDone: null, editingActionId: null, editDraft: '', editError: '', cardCombo: {open: false, highlight: -1, options: []}};
 
   /** Colunas do Kanban: o backlog (Próximos) primeiro, depois o que trava, o que anda, o que está em QA e o que terminou. */
   const COLUMNS = [['pending', '⏭️ Próximos'], ['blocked', '🔴 Impedidos'], ['progress', '🔵 Em andamento'], ['qa', '🧪 Em QA'], ['done', '✅ Finalizados']];
@@ -117,6 +117,96 @@ window.Daily = (() => {
     }
     return [...unique.values()].filter(row => column(row.Status) !== null);
   }
+  const cardLabel = row => `#${row.Id} · ${row.Nome}`;
+  function cardComboGroups(cards) {
+    if (!state.dev) return [{label: 'Outros cards da sprint', rows: cards}];
+    const mine = cards.filter(row => ownedBy(row, state.dev));
+    const others = cards.filter(row => !mine.includes(row));
+    return [{label: `Cards de ${state.dev}`, rows: mine}, {label: 'Outros cards da sprint', rows: others}];
+  }
+  function cardMatchesQuery(row, query) {
+    const trimmed = query.trim();
+    if (!trimmed) return true;
+    const lower = trimmed.toLowerCase();
+    const id = String(row.Id ?? '');
+    const idQuery = lower.startsWith('#') ? lower.slice(1) : lower;
+    if (id && (id.includes(idQuery) || (`#${id}`).includes(lower))) return true;
+    return String(row.Nome ?? '').toLowerCase().includes(lower);
+  }
+  function buildCardComboOptions(cards, query) {
+    const options = [{value: '', label: 'Sem card', group: '', row: null}];
+    for (const group of cardComboGroups(cards)) {
+      const rows = group.rows.filter(row => cardMatchesQuery(row, query));
+      if (!rows.length) continue;
+      for (const row of rows) options.push({value: String(row.Id), label: cardLabel(row), group: group.label, row});
+    }
+    return options;
+  }
+  function setCardComboSelection(value, label) {
+    const hidden = el('daily-new-item'), input = el('daily-new-item-input');
+    if (!hidden || !input) return;
+    hidden.value = value || '';
+    input.value = label || (value ? `#${value}` : '');
+    closeCardCombo();
+    renderNewHint();
+  }
+  function clearCardCombo() {
+    setCardComboSelection('', '');
+    const input = el('daily-new-item-input');
+    if (input) input.value = '';
+  }
+  function closeCardCombo() {
+    state.cardCombo.open = false;
+    state.cardCombo.highlight = -1;
+    const list = el('daily-new-item-list'), input = el('daily-new-item-input');
+    if (list) list.hidden = true;
+    if (input) input.setAttribute('aria-expanded', 'false');
+  }
+  function renderCardComboList(cards) {
+    const list = el('daily-new-item-list'), input = el('daily-new-item-input');
+    if (!list || !input) return;
+    const query = state.cardCombo.open ? input.value.trim() : '';
+    state.cardCombo.options = buildCardComboOptions(cards, query);
+    if (state.cardCombo.highlight >= state.cardCombo.options.length) state.cardCombo.highlight = Math.max(0, state.cardCombo.options.length - 1);
+    const parts = [];
+    let lastGroup = null;
+    for (const [index, option] of state.cardCombo.options.entries()) {
+      if (option.group && option.group !== lastGroup) {
+        parts.push(`<div class="daily-card-combo-group-label" role="presentation">${escape(option.group)}</div>`);
+        lastGroup = option.group;
+      }
+      parts.push(`<button type="button" class="daily-card-combo-option${index === state.cardCombo.highlight ? ' active' : ''}" role="option" data-card-index="${index}">${escape(option.label)}</button>`);
+    }
+    list.innerHTML = parts.join('') || '<div class="daily-card-combo-group-label">Nenhum card encontrado</div>';
+    list.hidden = !state.cardCombo.open;
+    input.setAttribute('aria-expanded', String(state.cardCombo.open));
+  }
+  function syncCardCombo(cards) {
+    const hidden = el('daily-new-item'), input = el('daily-new-item-input');
+    if (!hidden || !input) return;
+    const current = hidden.value;
+    if (current) {
+      const row = cards.find(item => String(item.Id) === String(current));
+      if (row && document.activeElement !== input) input.value = cardLabel(row);
+    }
+    renderCardComboList(cards);
+  }
+  function pickCardComboHighlight(delta) {
+    if (!state.cardCombo.options.length) return;
+    const max = state.cardCombo.options.length - 1;
+    let next = state.cardCombo.highlight < 0 ? 0 : state.cardCombo.highlight + delta;
+    if (next < 0) next = max;
+    if (next > max) next = 0;
+    state.cardCombo.highlight = next;
+    const list = el('daily-new-item-list');
+    list?.querySelector(`[data-card-index="${next}"]`)?.scrollIntoView({block: 'nearest'});
+    renderCardComboList(sprintCards(state.sprint));
+  }
+  function chooseCardComboOption(index = state.cardCombo.highlight) {
+    const option = state.cardCombo.options[index];
+    if (!option) return;
+    setCardComboSelection(option.value, option.value ? option.label : '');
+  }
   const ownedBy = (row, name) => people(row.Responsavel).some(person => normalize(person) === normalize(name));
   const initials = name => name.split(/\s+/).filter(Boolean).map(part => part[0]).slice(0, 2).join('').toUpperCase();
 
@@ -137,16 +227,45 @@ window.Daily = (() => {
     render();
   }
 
+  async function dailyJson(path, body, method = 'POST') {
+    const response = await fetch(path, {
+      method,
+      headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || ''},
+      body: JSON.stringify(body),
+    });
+    if (response.redirected && new URL(response.url).pathname === '/login') { location.assign('/login'); throw new Error('Sessão encerrada. Faça login novamente.'); }
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || result.message || (result.errors?.description?.[0]) || 'Falha na comunicação com o servidor.');
+    return result;
+  }
+
   async function act(path, body) {
     if (state.busy) return false;
     state.busy = true; render();
     let ok = true;
     try {
       const base = el('page-daily-scrum').dataset.url.replace(/\/$/, '');
-      state.data = await mondayRequest(`${base}${path}`, {...body, date: state.date});
+      state.data = await dailyJson(`${base}${path}`, {...body, date: state.date});
       state.error = ''; state.presenceAt = Date.now();
     } catch (error) {
       state.error = error.message; ok = false;
+    } finally {
+      state.busy = false; state.request++;
+      render();
+    }
+    return ok;
+  }
+
+  async function patchAct(path, body) {
+    if (state.busy) return false;
+    state.busy = true; state.editError = ''; render();
+    let ok = true;
+    try {
+      const base = el('page-daily-scrum').dataset.url.replace(/\/$/, '');
+      state.data = await dailyJson(`${base}${path}`, {...body, date: state.date}, 'PATCH');
+      state.error = ''; state.editingActionId = null; state.editDraft = ''; state.presenceAt = Date.now();
+    } catch (error) {
+      state.editError = error.message; ok = false;
     } finally {
       state.busy = false; state.request++;
       render();
@@ -466,12 +585,7 @@ window.Daily = (() => {
     const responsible = el('daily-new-responsible'), chosenResponsible = responsible.value;
     responsible.replaceChildren(new Option('Sem responsável', ''), ...data.users.map(user => new Option(user.name, String(user.id))));
     responsible.value = chosenResponsible;
-    const item = el('daily-new-item'), chosenItem = item.value;
-    const mine = cards.filter(row => state.dev && ownedBy(row, state.dev)), others = cards.filter(row => !mine.includes(row));
-    const group = (label, rows) => rows.length ? [Object.assign(document.createElement('optgroup'), {label}), ...rows.map(row => new Option(`#${row.Id} · ${row.Nome}`, String(row.Id)))] : [];
-    item.replaceChildren(new Option('Sem card', ''), ...group(`Cards de ${state.dev}`, mine), ...group('Outros cards da sprint', others));
-    item.value = chosenItem;
-    renderNewHint();
+    syncCardCombo(cards);
     const groups = new Map();
     for (const action of visible) {
       const key = action.responsible?.name || 'Sem responsável';
@@ -486,14 +600,21 @@ window.Daily = (() => {
 
   function actionRow(action, data) {
     const earlier = action.origin < data.date;
+    const editing = action.status === 'pending' && state.editingActionId === action.id;
     const card = action.item ? (window.ItemDetail?.link({id: action.item.id, name: action.item.name, url: action.item.url}) || escape(action.item.name)) : '';
     const canRetry = action.status === 'done' && action.item && ['failed', 'pending'].includes(action.publishStatus) && data.canPublish;
     const canNotice = action.item && data.canPublish && [null, undefined, 'failed'].includes(action.noticeStatus);
     const notice = action.item && action.noticeStatus ? `<span class="daily-publish ${escape(action.noticeStatus)}">${NOTICE[action.noticeStatus] || ''}</span>` : '';
+    const mainBody = editing
+      ? `<div class="daily-action-edit">
+          <textarea class="daily-action-edit-input" rows="3" maxlength="2000" data-daily-edit-input="${action.id}" ${state.busy ? 'disabled' : ''}>${escape(state.editDraft ?? action.description)}</textarea>
+          ${state.editError ? `<p class="daily-action-edit-error">${escape(state.editError)}</p>` : ''}
+        </div>`
+      : `<strong>${escape(action.description)}</strong>`;
     return `<li class="daily-action ${action.status}">
       <div class="daily-action-main">
-        <strong>${escape(action.description)}</strong>
-        <span class="daily-action-meta">
+        ${mainBody}
+        <span class="daily-action-meta" ${editing ? 'hidden' : ''}>
           <span class="daily-tag ${earlier ? 'earlier' : ''}">Daily de ${day(action.origin)}${earlier && action.status === 'pending' ? ' · pendente de Daily anterior' : ''}</span>
           ${card ? `<span>🔗 ${card}</span>` : ''}
           <span>📅 aberta ${dateTime(action.openedAt)}${action.openedBy ? ` por ${escape(action.openedBy)}` : ''}</span>
@@ -502,8 +623,12 @@ window.Daily = (() => {
         </span>
         ${action.status === 'done' ? `<p class="daily-resolution">✅ ${escape(action.resolution)}<small>Concluída ${dateTime(action.closedAt)}${action.closedBy ? ` por ${escape(action.closedBy)}` : ''} · tempo de resolução ${escape(action.elapsed)}${action.publishStatus ? ` · <span class="daily-publish ${escape(action.publishStatus)}">${PUBLISH[action.publishStatus] || ''}</span>` : ''}</small></p>` : ''}
       </div>
-      <div class="daily-action-buttons">
-        ${action.status === 'pending' ? `<button type="button" class="pp-primary" data-daily-done="${action.id}" ${state.busy ? 'disabled' : ''}>Feito</button>` : `<button type="button" class="pp-ghost" data-daily-reopen="${action.id}" ${state.busy ? 'disabled' : ''}>Reabrir</button>`}
+      <div class="daily-action-buttons${action.status === 'pending' ? ' pending-actions' : ''}">
+        ${editing
+          ? `<button type="button" class="pp-primary" data-daily-save-edit="${action.id}" ${state.busy ? 'disabled' : ''}>Salvar</button><button type="button" class="pp-ghost" data-daily-cancel-edit ${state.busy ? 'disabled' : ''}>Cancelar</button>`
+          : action.status === 'pending'
+            ? `<button type="button" class="pp-ghost" data-daily-edit="${action.id}" ${state.busy ? 'disabled' : ''}>Editar</button><button type="button" class="pp-primary" data-daily-done="${action.id}" ${state.busy ? 'disabled' : ''}>Feito</button>`
+            : `<button type="button" class="pp-ghost" data-daily-reopen="${action.id}" ${state.busy ? 'disabled' : ''}>Reabrir</button>`}
         ${canRetry ? `<button type="button" class="pp-ghost" data-daily-publish="${action.id}" ${state.busy ? 'disabled' : ''}>Publicar ${publishTarget()}</button>` : ''}
         ${canNotice ? `<button type="button" class="pp-ghost" data-daily-notice="${action.id}" ${state.busy ? 'disabled' : ''} title="Comenta no card que esta responsabilidade está pendente">Avisar no card</button>` : ''}
       </div>
@@ -557,8 +682,8 @@ window.Daily = (() => {
 
   /** Abre a criação de responsabilidade já ligada ao card e à pessoa (quando ela tem login no app). */
   function prefillFromCard(id) {
-    el('daily-new-item').value = String(id);
-    renderNewHint();
+    const row = sprintCards(state.sprint).find(item => String(item.Id) === String(id));
+    setCardComboSelection(String(id), row ? cardLabel(row) : `#${id}`);
     const user = state.data.users.find(person => normalize(person.name) === normalize(state.dev));
     if (user) el('daily-new-responsible').value = String(user.id);
     el('daily-todo').scrollIntoView({behavior: 'smooth', block: 'start'});
@@ -598,6 +723,23 @@ window.Daily = (() => {
     if (retroConfirm) { completeRetroAction(Number(retroConfirm.dataset.retroConfirm)); return; }
     const fromCard = target.closest('[data-daily-card-action]');
     if (fromCard) { prefillFromCard(fromCard.dataset.dailyCardAction); return; }
+    const edit = target.closest('[data-daily-edit]');
+    if (edit) {
+      const action = state.data?.actions?.find(item => item.id === Number(edit.dataset.dailyEdit));
+      if (!action) return;
+      state.editingActionId = action.id;
+      state.editDraft = action.description;
+      state.editError = '';
+      render();
+      el('daily-actions')?.querySelector(`[data-daily-edit-input="${action.id}"]`)?.focus();
+      return;
+    }
+    const saveEdit = target.closest('[data-daily-save-edit]');
+    if (saveEdit) { saveActionDescription(Number(saveEdit.dataset.dailySaveEdit)); return; }
+    const cancelEdit = target.closest('[data-daily-cancel-edit]');
+    if (cancelEdit) { state.editingActionId = null; state.editDraft = ''; state.editError = ''; render(); return; }
+    const cardPick = target.closest('[data-card-index]');
+    if (cardPick) { chooseCardComboOption(Number(cardPick.dataset.cardIndex)); return; }
     const done = target.closest('[data-daily-done]');
     if (done) { openDone(Number(done.dataset.dailyDone)); return; }
     const reopen = target.closest('[data-daily-reopen]');
@@ -606,6 +748,15 @@ window.Daily = (() => {
     if (publish) { act(`/actions/${publish.dataset.dailyPublish}/publish`, {}); return; }
     const notice = target.closest('[data-daily-notice]');
     if (notice) act(`/actions/${notice.dataset.dailyNotice}/notice`, {});
+    if (!target.closest('#daily-new-item-wrap')) closeCardCombo();
+  }
+
+  async function saveActionDescription(id) {
+    const field = el('daily-actions')?.querySelector(`[data-daily-edit-input="${id}"]`);
+    const description = field?.value.trim() ?? '';
+    if (!description) { state.editError = 'Descreva a ação ou a questão.'; render(); field?.focus(); return; }
+    state.editDraft = description;
+    await patchAct(`/actions/${id}`, {description});
   }
 
   /** Dica do formulário: com card escolhido, diz se a responsabilidade vai ser comentada no card como pendente. */
@@ -630,9 +781,13 @@ window.Daily = (() => {
     event.preventDefault();
     const description = el('daily-new-description').value.trim();
     if (!description) { state.error = 'Descreva o que precisa ser feito.'; render(); el('daily-new-description').focus(); return; }
-    const ok = await act('/actions', {sprint: state.sprint, description, responsible_id: el('daily-new-responsible').value || null, item_id: el('daily-new-item').value || null});
+    const itemId = el('daily-new-item')?.value || '';
+    const payload = {sprint: state.sprint, description, responsible_id: el('daily-new-responsible').value || null};
+    if (itemId) payload.item_id = itemId;
+    const ok = await act('/actions', payload);
     if (ok) {
-      el('daily-new-description').value = ''; el('daily-new-item').value = ''; renderNewHint();
+      el('daily-new-description').value = '';
+      clearCardCombo();
       const created = state.data.actions.at(-1);
       if (created?.noticeStatus === 'failed') alert('A responsabilidade foi registrada, mas o Monday recusou o comentário no card. Use "Avisar no card" para tentar de novo.');
     }
@@ -677,7 +832,35 @@ window.Daily = (() => {
     el('daily-sprint').addEventListener('change', event => { state.sprint = Number(event.target.value); state.date = null; state.dev = null; load(); });
     el('daily-date').addEventListener('change', event => { state.date = event.target.value; load(); });
     el('daily-new').addEventListener('submit', submitNew);
-    el('daily-new-item').addEventListener('change', renderNewHint);
+    const cardInput = el('daily-new-item-input');
+    cardInput?.addEventListener('focus', () => {
+      state.cardCombo.open = true;
+      if (state.cardCombo.highlight < 0) state.cardCombo.highlight = 0;
+      renderCardComboList(sprintCards(state.sprint));
+    });
+    cardInput?.addEventListener('input', () => {
+      state.cardCombo.open = true;
+      state.cardCombo.highlight = 0;
+      el('daily-new-item').value = '';
+      renderCardComboList(sprintCards(state.sprint));
+      renderNewHint();
+    });
+    cardInput?.addEventListener('keydown', event => {
+      if (event.key === 'ArrowDown') { event.preventDefault(); state.cardCombo.open = true; pickCardComboHighlight(1); return; }
+      if (event.key === 'ArrowUp') { event.preventDefault(); state.cardCombo.open = true; pickCardComboHighlight(-1); return; }
+      if (event.key === 'Enter') { if (state.cardCombo.open && state.cardCombo.options.length) { event.preventDefault(); chooseCardComboOption(); } return; }
+      if (event.key === 'Escape') { event.preventDefault(); closeCardCombo(); return; }
+    });
+    el('daily-actions')?.addEventListener('input', event => {
+      const field = event.target.closest?.('[data-daily-edit-input]');
+      if (field) state.editDraft = field.value;
+    });
+    el('daily-actions')?.addEventListener('keydown', event => {
+      const field = event.target.closest?.('[data-daily-edit-input]');
+      if (!field) return;
+      if (event.key === 'Escape') { event.preventDefault(); state.editingActionId = null; state.editDraft = ''; state.editError = ''; render(); return; }
+      if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); saveActionDescription(Number(field.dataset.dailyEditInput)); }
+    });
     el('daily-done-form').addEventListener('submit', submitDone);
     el('daily-resolution').addEventListener('input', schedulePreview);
     el('daily-publish').addEventListener('change', schedulePreview);

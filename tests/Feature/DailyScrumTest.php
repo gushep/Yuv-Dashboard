@@ -259,6 +259,46 @@ class DailyScrumTest extends TestCase
         $this->postJson(route('daily.actions.reopen', $action))->assertUnprocessable()->assertJsonPath('error', 'Esta ação já está pendente.');
     }
 
+    public function test_pending_action_description_can_be_updated(): void
+    {
+        $action = DailyAction::factory()->create(['description' => 'Texto original', 'sprint' => 20]);
+        $this->actingAs(User::factory()->withScreens(Screen::DailyScrum)->create());
+
+        $this->patchJson(route('daily.actions.update', $action), ['description' => '  Texto ajustado  '])->assertOk()
+            ->assertJsonPath('actions.0.description', 'Texto ajustado');
+        $this->assertSame('Texto ajustado', $action->fresh()->description);
+    }
+
+    public function test_empty_description_is_rejected_on_update(): void
+    {
+        $action = DailyAction::factory()->create(['sprint' => 20]);
+        $this->actingAs(User::factory()->withScreens(Screen::DailyScrum)->create());
+
+        $this->patchJson(route('daily.actions.update', $action), ['description' => '   '])->assertUnprocessable()
+            ->assertJsonValidationErrors(['description' => 'Descreva a ação ou a questão.']);
+    }
+
+    public function test_done_action_cannot_be_edited(): void
+    {
+        $action = DailyAction::factory()->done()->create(['sprint' => 20]);
+        $this->actingAs(User::factory()->withScreens(Screen::DailyScrum)->create());
+
+        $this->patchJson(route('daily.actions.update', $action), ['description' => 'Novo texto'])->assertUnprocessable()
+            ->assertJsonPath('error', 'Esta ação já foi concluída.');
+    }
+
+    public function test_updating_description_does_not_comment_on_monday(): void
+    {
+        $action = DailyAction::factory()->forItem()->create(['description' => 'Destravar o relatório', 'notice_status' => DailyAction::PUBLISHED, 'sprint' => 20]);
+        $this->actingAs(User::factory()->withScreens(Screen::DailyScrum)->canUpdateItems()->create());
+
+        $this->patchJson(route('daily.actions.update', $action), ['description' => 'Texto revisado na Daily'])->assertOk()
+            ->assertJsonPath('actions.0.description', 'Texto revisado na Daily')
+            ->assertJsonPath('actions.0.noticeStatus', 'published');
+        $this->assertSame(DailyAction::PUBLISHED, $action->fresh()->notice_status);
+        Http::assertNothingSent();
+    }
+
     public function test_the_sprint_history_shows_the_dailies_with_their_actions(): void
     {
         $daily = DailyScrum::factory()->create(['sprint' => 19, 'date' => '2026-11-05']);

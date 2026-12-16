@@ -38,7 +38,13 @@
     <form id="daily-new" class="daily-new" novalidate>
       <label class="daily-new-text">O que precisa ser feito para destravar <input type="text" id="daily-new-description" maxlength="2000" placeholder="Ex.: liberar acesso ao ambiente de QA" autocomplete="off"></label>
       <label>Responsável <select id="daily-new-responsible"></select></label>
-      <label>Card (opcional) <select id="daily-new-item"></select></label>
+      <label>Card (opcional)
+        <div class="daily-card-combo" id="daily-new-item-wrap">
+          <input type="hidden" id="daily-new-item" value="">
+          <input type="text" id="daily-new-item-input" class="daily-card-combo-input" autocomplete="off" spellcheck="false" placeholder="Buscar por # ou nome..." role="combobox" aria-autocomplete="list" aria-controls="daily-new-item-list" aria-expanded="false">
+          <div id="daily-new-item-list" class="daily-card-combo-list" role="listbox" hidden></div>
+        </div>
+      </label>
       <button type="submit" id="daily-new-submit">Adicionar</button>
       <p class="daily-new-hint" id="daily-new-hint" aria-live="polite"></p>
     </form>

@@ -112,6 +112,14 @@
 .daily-new button:disabled{opacity:.6;cursor:default}
 .daily-new-hint{grid-column:1/-1;margin:0;font-size:11.5px;color:var(--text2)}
 .daily-new-hint:empty{display:none}
+.daily-card-combo{position:relative;display:flex;flex-direction:column}
+.daily-card-combo-input{width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:var(--text);font:inherit;font-size:12.5px}
+.daily-card-combo-list{position:absolute;z-index:30;top:calc(100% + 4px);left:0;right:0;max-height:240px;margin:0;padding:4px 0;border:1px solid var(--border);border-radius:7px;background:var(--card);box-shadow:var(--shadow,0 8px 24px rgba(0,0,0,.12));overflow:auto;font-size:12px}
+.daily-card-combo-list[hidden]{display:none}
+.daily-card-combo-group{margin:0;padding:0}
+.daily-card-combo-group-label{margin:4px 10px 2px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.02em;color:var(--text2)}
+.daily-card-combo-option{display:block;width:100%;padding:6px 10px;border:0;background:none;color:var(--text);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.daily-card-combo-option:hover,.daily-card-combo-option.active{background:color-mix(in srgb,var(--blue) 10%,var(--card))}
 .daily-actions{display:flex;flex-direction:column;gap:10px}
 .daily-owner h3{margin:0 0 6px;font-size:12.5px;color:var(--text)}
 .daily-owner h3 small{font-weight:500;color:var(--text2)}
@@ -128,6 +136,11 @@
 .daily-publish.published{color:var(--green);font-weight:600}
 .daily-publish.failed,.daily-publish.pending{color:var(--red);font-weight:600}
 .daily-action-buttons{display:flex;flex-direction:column;gap:6px;flex:none}
+.daily-action-buttons.pending-actions{flex-direction:row;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+.daily-action-edit{display:flex;flex-direction:column;gap:6px;width:100%}
+.daily-action-edit-input{width:100%;min-height:72px;padding:7px 9px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:var(--text);font:inherit;font-size:12.5px;resize:vertical}
+.daily-action-edit-actions{display:flex;flex-wrap:wrap;gap:6px}
+.daily-action-edit-error{margin:0;font-size:11.5px;color:var(--red)}
 
 /* Ações das retrospectivas */
 .daily-retro{border-top:3px solid #7c3aed}

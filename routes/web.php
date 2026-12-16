@@ -277,6 +277,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/start', [DailyController::class, 'start'])->name('start');
         Route::post('/close', [DailyController::class, 'close'])->name('close');
         Route::whereNumber('action')->group(function () {
+            Route::patch('/actions/{action}', [DailyController::class, 'update'])->name('actions.update');
             Route::post('/actions/{action}/complete', [DailyController::class, 'complete'])->name('actions.complete');
             Route::post('/actions/{action}/reopen', [DailyController::class, 'reopen'])->name('actions.reopen');
             Route::post('/actions/{action}/publish', [DailyController::class, 'publish'])->name('actions.publish');

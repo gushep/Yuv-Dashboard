@@ -77,6 +77,22 @@ class DailyController extends Controller
         return $this->respond($request, (int) $data['sprint'], fn () => $this->daily->open($this->connection(), $request->user(), (int) $data['sprint'], $data['description'], $data['responsible_id'] ?? null, TaskIntake::usesMetrics() && isset($data['task_id']) ? (string) $data['task_id'] : ($data['item_id'] ?? null)));
     }
 
+    public function update(Request $request, DailyAction $action): JsonResponse
+    {
+        $data = $request->validate([
+            'description' => ['required', 'string', 'max:2000'],
+        ], [
+            'description.required' => 'Descreva a ação ou a questão.',
+            'description.max' => 'A ação deve ter no máximo 2.000 caracteres.',
+        ]);
+        $description = trim($data['description']);
+        if ($description === '') {
+            return response()->json(['message' => 'Descreva a ação ou a questão.', 'errors' => ['description' => ['Descreva a ação ou a questão.']]], 422);
+        }
+
+        return $this->respond($request, $action->sprint, fn () => $this->daily->updateDescription($action, $description));
+    }
+
     public function complete(Request $request, DailyAction $action): JsonResponse
     {
         $data = $request->validate(

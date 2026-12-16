@@ -510,6 +510,20 @@ class DailyService
         });
     }
 
+    /** Atualiza o texto de uma ação pendente, sem alterar avisos ou publicações já enviados ao card. */
+    public function updateDescription(DailyAction $action, string $description): DailyAction
+    {
+        return DB::transaction(function () use ($action, $description): DailyAction {
+            $locked = DailyAction::query()->lockForUpdate()->findOrFail($action->id);
+            if ($locked->isDone()) {
+                throw new RuntimeException('Esta ação já foi concluída.');
+            }
+            $locked->update(['description' => trim($description)]);
+
+            return $locked;
+        });
+    }
+
     /** Reabre a ação: volta às pendências; a conclusão anterior (e a publicação dela) fica no histórico. */
     public function reopen(User $user, DailyAction $action): DailyAction
     {
