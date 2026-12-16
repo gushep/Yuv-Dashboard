@@ -193,6 +193,7 @@ Estes comportamentos foram pedidos pelo time e já foram desfeitos por PRs grand
 7. Caixa de filtro e menus abrem **por cima** da lista, sem ser cortados pelo contêiner da tabela.
 8. Horas no formato das células (`1,5 hora`, `101,5 horas`), também no rodapé. Nunca `101,5h`.
 9. Rodapé do grupo: barra de % por cor em Status, Prioridade, Tipo e Planejado; total de horas em Tempo estimado/real; contagem Sim/Não em Mockup, Retrabalho e Bug produção.
+9a. **Prioridade classifica por criticidade** (Crítica → Muito Alta → Alta → Média → Baixa → vazio), nunca alfabética: rank único por rótulo sem acento e sem diferenciar maiúsculas (`BoardColumns.priorityRank`, em `public/board-columns.js`), usado por `sortTasks` em `public/kanban.js`. Na decrescente a ordem inverte e vazio ou rótulo desconhecido continuam no fim. O `/api/tasks` não classifica (pagina por `position`): a ordem é do cliente.
 
 ### Visão padrão "Sprint atual"
 10. Ordem padrão das colunas, nesta sequência:
@@ -204,7 +205,7 @@ Estes comportamentos foram pedidos pelo time e já foram desfeitos por PRs grand
 13. `/tarefas/visao360`, `/tarefas/backlog`, `/tarefas/sprint-atual` e `/tarefas/suporte` abrem a aba certa (mapa fixo em `DashboardController::TASK_TABS`); `?pessoa=<e-mail>` abre já filtrado pela pessoa; trocar de aba atualiza o endereço; `/tarefas` e `?task=ID` continuam funcionando.
 
 ### Checklist do PR (tela Tarefas)
-- [ ] Rodei os testes de regressão do contrato e passaram: `tests/Feature/TaskCommentApiTest.php` (espaços do comentário e ordem dos comentários), `tests/Feature/TaskModalApiTest.php` (ordem do histórico), `tests/Feature/SprintAtualDefaultColumnsMigrationTest.php` (ordem e ocultas da Sprint atual), `tests/Feature/ScreenRoutesTest.php` (rotas das abas) e `tests/Feature/TaskSavedViewApiTest.php` (largura das colunas).
+- [ ] Rodei os testes de regressão do contrato e passaram: `tests/Feature/TaskCommentApiTest.php` (espaços do comentário e ordem dos comentários), `tests/Feature/TaskModalApiTest.php` (ordem do histórico), `tests/Feature/SprintAtualDefaultColumnsMigrationTest.php` (ordem e ocultas da Sprint atual), `tests/Feature/ScreenRoutesTest.php` (rotas das abas), `tests/Feature/TaskSavedViewApiTest.php` (largura das colunas) e `tests/priority-rank.tests.html` (ordem da Prioridade; página de navegador, abrir servindo a raiz do repositório e conferir `ALL PASSED`).
 - [ ] Conferi na tela os itens que o meu diff toca.
 - [ ] PR pequeno e por tema. PR de +10 mil linhas misturando assuntos não permite revisar o contrato; quebre em partes.
 - [ ] Rodei `php artisan theme:dark` se mexi em CSS.

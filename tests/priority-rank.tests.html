@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><title>Prioridade por criticidade · testes</title>
+<pre id="test-result">RUNNING</pre>
+<script src="../public/board-columns.js"></script>
+<script>
+(() => {
+  const checks = [];
+  const check = (name, condition) => { checks.push(`${condition ? 'PASS' : 'FAIL'} ${name}`); if (!condition) throw new Error(name); };
+  try {
+    const rank = BoardColumns.priorityRank;
+    const ordered = ['Crítica', 'Muito Alta', 'Alta', 'Média', 'Baixa'].map(rank);
+    check('Crítica → Muito Alta → Alta → Média → Baixa em ordem crescente de rank', ordered.every((value, index) => value === index));
+    check('Sem acento e sem diferenciar maiúsculas: "Critica", "CRÍTICA" e "crítica" são iguais', ['Critica', 'CRÍTICA', 'crítica'].every(label => rank(label) === 0));
+    check('"muito  alta" (espaços extras) e "MEDIA" entram na lista', rank(' muito  alta ') === 1 && rank('MEDIA') === 3);
+    check('"Crítico" vale como "Crítica"', rank('Crítico') === 0);
+    check('Vazio e rótulo desconhecido não têm rank (vão para o fim)', [null, undefined, '', '  ', 'Urgente', 'constructor'].every(label => rank(label) === null));
+    const sorted = (labels, sign) => labels.map((label, index) => ({label, index})).sort((a, b) => {
+      const left = rank(a.label), right = rank(b.label);
+      if (left === null || right === null) return left === right ? a.index - b.index : left === null ? 1 : -1;
+      return left === right ? a.index - b.index : (left - right) * sign;
+    }).map(item => item.label);
+    const labels = ['Baixa', 'Crítica', '', 'Média', 'Alta', 'Muito Alta'];
+    check('Crescente: Crítica … Baixa e vazio no fim', JSON.stringify(sorted(labels, 1)) === JSON.stringify(['Crítica', 'Muito Alta', 'Alta', 'Média', 'Baixa', '']));
+    check('Decrescente: Baixa … Crítica e vazio continua no fim', JSON.stringify(sorted(labels, -1)) === JSON.stringify(['Baixa', 'Média', 'Alta', 'Muito Alta', 'Crítica', '']));
+    document.getElementById('test-result').textContent = checks.join('\n') + '\nALL PASSED';
+  } catch (error) { document.getElementById('test-result').textContent = checks.join('\n') + '\nERROR ' + error.stack; }
+})();
+</script></html>

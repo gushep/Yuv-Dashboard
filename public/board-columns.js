@@ -46,6 +46,14 @@ window.BoardColumns = (() => {
     return `${formatted}${amount < 2 ? ' hora' : ' horas'}`;
   }
 
+  /** Prioridade por criticidade (Contrato de UI), nunca alfabética. Rótulo sem acento e sem diferenciar maiúsculas; "Crítico" vale como "Crítica". */
+  const PRIORITY_RANKS = {critica:0, critico:0, 'muito alta':1, alta:2, media:3, baixa:4};
+  /** Posição do rótulo na ordem crescente (0 = mais crítica); null para vazio ou rótulo fora da lista. */
+  function priorityRank(label) {
+    const key = String(label ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
+    return Object.hasOwn(PRIORITY_RANKS, key) ? PRIORITY_RANKS[key] : null;
+  }
+
   const FIXED = [
     {key:'id', label:'Código', type:'number', width:80, readonly:true},
     {key:'name', label:'Nome', type:'text', width:320, field:'name', fixed:true},
@@ -137,7 +145,7 @@ window.BoardColumns = (() => {
   return {
     OPERATORS, FIXED,
     all: () => withTimeTracking(list),
-    get, family, value, text, formatHours, isCustom, useOptions,
+    get, family, value, text, formatHours, priorityRank, isCustom, useOptions,
     operators: column => OPERATORS[family(typeof column === 'string' ? get(column) : column)],
     needsValue: (column, operator) => (OPERATORS[family(typeof column === 'string' ? get(column) : column)] || []).find(item => item[0] === operator)?.[2] !== false,
   };

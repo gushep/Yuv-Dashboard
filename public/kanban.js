@@ -1527,6 +1527,14 @@ window.Kanban = (() => {
     const {key, direction} = state.config.sort;
     if (key === 'position') return [...tasks].sort(byPosition);
     const sign = direction === 'desc' ? -1 : 1;
+    if (key === 'priority') {
+      // Criticidade (Crítica → Baixa); vazio e rótulo desconhecido ficam no fim nos dois sentidos.
+      return [...tasks].sort((a, b) => {
+        const left = Columns().priorityRank(a.priority), right = Columns().priorityRank(b.priority);
+        if (left === null || right === null) return left === right ? byPosition(a, b) : left === null ? 1 : -1;
+        return left === right ? byPosition(a, b) : (left - right) * sign;
+      });
+    }
     return [...tasks].sort((a, b) => {
       const left = sortValue(a, key), right = sortValue(b, key);
       if (left < right) return -sign;
