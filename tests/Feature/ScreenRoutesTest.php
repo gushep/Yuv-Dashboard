@@ -42,6 +42,28 @@ class ScreenRoutesTest extends TestCase
             ->assertSee('Sprint atual');
     }
 
+    /**
+     * Contrato de UI da tela Tarefas (AGENTS.md): cada aba padrão tem endereço próprio, o link pode vir filtrado por
+     * responsável (?pessoa=<e-mail>) e /tarefas e ?task=ID continuam funcionando.
+     */
+    public function test_each_default_tasks_tab_has_its_own_address_and_can_open_filtered_by_person(): void
+    {
+        $person = User::factory()->create(['email' => 'pessoa.responsavel@example.com']);
+        $this->actingAs(User::factory()->create());
+
+        foreach (['visao360' => 'Visão 360°', 'backlog' => 'Backlog', 'sprint-atual' => 'Sprint atual', 'suporte' => 'Suporte'] as $slug => $view) {
+            $route = $this->get("/tarefas/{$slug}")->assertOk()->assertSee('SCREEN_SLUGS', false)->viewData('taskRoute');
+            $this->assertSame(['tab' => $slug, 'view' => $view, 'person' => null], $route);
+        }
+        $this->assertSame(
+            ['tab' => 'sprint-atual', 'view' => 'Sprint atual', 'person' => $person->id],
+            $this->get('/tarefas/sprint-atual?pessoa=pessoa.responsavel@example.com&task=12')->assertOk()->viewData('taskRoute'),
+        );
+        $this->assertNull($this->get('/tarefas/sprint-atual?pessoa=ninguem@example.com')->assertOk()->viewData('taskRoute')['person']);
+        $this->get('/tarefas/nao-existe')->assertNotFound();
+        $this->get('/tarefas?task=12')->assertOk()->assertSee('window.TASK_ROUTE = null', false);
+    }
+
     public function test_old_raw_data_address_redirects_to_the_tasks_screen(): void
     {
         $this->actingAs(User::factory()->create());

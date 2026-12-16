@@ -22,7 +22,7 @@ class TaskSavedViewRequest extends FormRequest
     public const FILTERS = ['assignee', 'type', 'priority', 'sprint', 'epic', 'search', 'archived', 'sort', 'direction'];
 
     /** Partes da configuração da tela que a visão guarda. */
-    public const CONFIG = ['filter', 'people', 'search', 'hiddenColumns', 'groupBy', 'sort', 'showEmptyGroups', 'archived', 'columnOrder', 'collapsedColumns', 'allBoards'];
+    public const CONFIG = ['filter', 'people', 'search', 'hiddenColumns', 'groupBy', 'sort', 'showEmptyGroups', 'archived', 'columnOrder', 'collapsedColumns', 'columnWidths', 'allBoards'];
 
     public function authorize(): bool
     {
@@ -85,6 +85,8 @@ class TaskSavedViewRequest extends FormRequest
             'config.columnOrder.*' => ['string', 'max:80', 'distinct'],
             'config.collapsedColumns' => ['nullable', 'array', 'max:300'],
             'config.collapsedColumns.*' => ['string', 'max:80'],
+            'config.columnWidths' => ['nullable', 'array', 'max:300'],
+            'config.columnWidths.*' => ['integer', 'min:40', 'max:2000'],
             'config.allBoards' => ['nullable', 'boolean'],
         ];
     }

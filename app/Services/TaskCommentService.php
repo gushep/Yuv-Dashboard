@@ -33,7 +33,7 @@ class TaskCommentService
     public function create(Task $task, User $author, string $body, array $files = []): TaskComment
     {
         $comment = DB::transaction(function () use ($task, $author, $body, $files): TaskComment {
-            $comment = $task->comments()->create(['user_id' => $author->getKey(), 'body' => trim($body)]);
+            $comment = $task->comments()->create(['user_id' => $author->getKey(), 'body' => self::body($body)]);
             $comment->syncMentions();
             foreach ($files as $file) {
                 $this->attachments->store($task, $file, $author, $comment);
@@ -60,7 +60,7 @@ class TaskCommentService
         }
         $before = $comment->mentions()->pluck('users.id')->map(fn ($id): int => (int) $id)->all();
         DB::transaction(function () use ($comment, $body): void {
-            $comment->update(['body' => trim($body), 'edited_at' => now()]);
+            $comment->update(['body' => self::body($body), 'edited_at' => now()]);
             $comment->syncMentions();
         });
         $added = array_values(array_diff($comment->mentions()->pluck('users.id')->map(fn ($id): int => (int) $id)->all(), $before));
@@ -85,6 +85,15 @@ class TaskCommentService
             $comment->delete();
             $comment->task?->recordEvent('comment', $comment->getKey(), null, $actor);
         });
+    }
+
+    /**
+     * Texto do comentário como foi digitado ou colado: espaços, indentação e quebras de linha ficam. O trim só decide se
+     * ele está vazio (só espaços vira texto vazio, para o comentário que tem apenas anexos).
+     */
+    public static function body(string $body): string
+    {
+        return trim($body) === '' ? '' : $body;
     }
 
     public function canEdit(TaskComment $comment, User $user): bool

@@ -144,6 +144,25 @@ class TaskSavedViewApiTest extends TestCase
         $this->assertDatabaseHas('task_saved_views', ['user_id' => $user->id, 'name' => 'Bugs da sprint', 'board' => null, 'shared' => false]);
     }
 
+    /**
+     * Contrato de UI da tela Tarefas (AGENTS.md): a largura das colunas arrastada no cabeçalho fica na visão e no
+     * rascunho da pessoa, como a ordem das colunas.
+     */
+    public function test_column_widths_are_kept_in_the_view_and_in_the_draft(): void
+    {
+        $user = User::factory()->create();
+        $widths = ['name' => 420, 'custom:origem' => 90];
+
+        $view = $this->actingAs($user)->postJson('/api/task-saved-views', ['name' => 'Larguras', 'mode' => 'list', 'config' => ['columnWidths' => $widths]])
+            ->assertCreated()
+            ->assertJsonPath('view.config.columnWidths', $widths)
+            ->json('view');
+        $this->putJson("/api/task-saved-views/{$view['id']}/draft", ['mode' => 'list', 'config' => ['columnWidths' => ['status' => 200]]])
+            ->assertOk()->assertJsonPath('draft.config.columnWidths', ['status' => 200]);
+        $this->putJson("/api/task-saved-views/{$view['id']}/draft", ['mode' => 'list', 'config' => ['columnWidths' => ['status' => 'largo']]])
+            ->assertUnprocessable()->assertJsonValidationErrors('config.columnWidths.status');
+    }
+
     public function test_invalid_names_filters_and_configuration_are_rejected(): void
     {
         $user = User::factory()->managesDefaultViews()->create();

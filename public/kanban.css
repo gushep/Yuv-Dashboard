@@ -48,7 +48,8 @@
 .kb-tool:hover{background:var(--bg);color:var(--text)}
 .kb-tool.on{background:var(--blue-bg);border-color:var(--blue-bg2);color:var(--blue)}
 .kb-tool[hidden]{display:none}
-.kb-pop{position:absolute;z-index:40;min-width:280px;max-width:min(760px,calc(100% - 16px));max-height:70vh;overflow:auto;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-md);padding:12px 14px}
+/* position:fixed: o .tcard corta com overflow o que passa dele; a posição vem do botão âncora (positionPop em kanban.js). */
+.kb-pop{position:fixed;z-index:70;min-width:280px;max-width:min(760px,calc(100vw - 16px));max-height:70vh;overflow:auto;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-md);padding:12px 14px}
 .kb-pop[hidden]{display:none}
 .kb-pop h4{margin:0 0 8px;font-size:13px;color:var(--text);display:flex;gap:8px;align-items:baseline;justify-content:space-between}
 .kb-pop p{margin:0 0 8px;font-size:12px}
@@ -57,7 +58,7 @@
 .kb-pop-row{display:flex;gap:8px;flex-wrap:wrap}
 .kb-pop-form{display:flex;flex-direction:column;gap:8px}
 .kb-pop-form .raw-views label{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:4px 8px;cursor:pointer}
-.kb-pop[data-pop=filter]{min-width:min(680px,calc(100% - 16px))}
+.kb-pop[data-pop=filter]{min-width:min(680px,calc(100vw - 16px))}
 .kb-quick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:10px}
 .kb-chip{border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--text2);font:inherit;font-size:11.5px;font-weight:600;padding:3px 10px;cursor:pointer}
 .kb-chip:hover{border-color:var(--blue);color:var(--blue)}
@@ -103,7 +104,9 @@
 .kb-grid th{padding:6px 10px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);font-size:11px;text-align:center;vertical-align:middle;background:var(--card);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kb-grid td{padding:5px 10px;border-right:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:34px;box-sizing:border-box;vertical-align:middle}
 .kb-grid td.kb-cell{text-align:center}
-.kb-grid td.kb-type-text{text-align:left}
+/* Tudo centralizado (vertical e horizontal), menos a coluna Nome (.kb-sticky), que fica à esquerda. */
+.kb-grid td.kb-cell .bc-cell{justify-content:center}
+.kb-grid td.kb-cell .bc-num{margin-left:0}
 .kb-grid td[data-col="estimateHours"],.kb-grid td[data-col="realHours"],.kb-grid td[data-col="client"]{text-align:center}
 .kb-grid td[data-col="estimateHours"] .bc-cell,.kb-grid td[data-col="realHours"] .bc-cell,.kb-grid td[data-col="client"] .bc-cell{justify-content:center}
 .kb-grid tbody tr:hover td{background:var(--bg)}
@@ -116,6 +119,10 @@
 .kb-comments{font-size:10.5px;color:var(--muted);flex:none}
 .kb-grid tfoot td{border-bottom:0;font-size:11.5px;font-weight:600;color:var(--text2);text-align:center;font-family:'DM Mono',monospace}
 .kb-grid td>*{vertical-align:middle}
+/* Rodapé do grupo: barra de % por opção e contagem Sim/Não. */
+.kb-bar{display:flex;width:100%;height:14px;border-radius:3px;overflow:hidden;background:var(--border)}
+.kb-bar-seg{flex:none;height:100%}
+.kb-foot-count{font-size:11px;white-space:nowrap}
 /* Altura única das linhas: a célula editável (34px + borda) somava ao padding de 5px da td e ia a 45px; pessoas, chips e
    textos longos mudavam a altura de uma linha para outra. A td fica sem padding vertical e o conteúdo cabe em 34px. */
 .kb-grid tbody td{height:36px;padding-top:0;padding-bottom:0}
@@ -124,6 +131,12 @@
 .kb-grid .bc-chip{height:100%}
 .kb-grid .bc-cell>:not(textarea){max-height:34px}
 .kb-th{display:flex;align-items:center;justify-content:center;gap:2px;min-width:0}
+.kb-grid th.kb-sticky .kb-th{justify-content:flex-start}
+/* Alça de largura na borda direita do cabeçalho (kanban.js, bindColumnResize). */
+.kb-grid th:not(.kb-sticky){position:relative}
+.kb-col-resize{position:absolute;top:0;right:0;bottom:0;width:6px;cursor:col-resize;z-index:3}
+.kb-col-resize:hover{background:var(--blue)}
+body.kb-resizing{cursor:col-resize;user-select:none}
 .kb-th .kb-sort{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .kb-grid th[draggable=true]{cursor:grab}
 .kb-col-menu{flex:none;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;line-height:1;padding:1px 4px;border-radius:4px;cursor:pointer;opacity:0}

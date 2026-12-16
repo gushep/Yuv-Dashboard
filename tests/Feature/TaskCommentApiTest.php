@@ -78,6 +78,46 @@ class TaskCommentApiTest extends TestCase
             ->assertJsonValidationErrors(['body' => 'Escreva um comentário ou anexe pelo menos um arquivo.']);
     }
 
+    /**
+     * Contrato de UI da tela Tarefas (AGENTS.md): o comentário fica como foi digitado ou colado, sem trim nem colapso
+     * de espaços, na criação e na edição.
+     */
+    public function test_comment_keeps_blank_lines_indentation_and_double_spaces_on_create_and_edit(): void
+    {
+        $author = $this->editor();
+        $task = Task::factory()->create();
+        $typed = "  Passos:\n\n    1.  abrir  o modal\n\t2. salvar\n\nfim  \n";
+
+        $created = $this->actingAs($author)->postJson("/api/tasks/{$task->id}/comments", ['body' => $typed])
+            ->assertCreated()
+            ->assertJsonPath('comment.body', $typed);
+        $comment = TaskComment::query()->findOrFail($created->json('comment.id'));
+        $this->assertSame($typed, $comment->body);
+
+        $edited = "\n  Linha  com  espaços\n\n\n  e recuo  ";
+        $this->patchJson("/api/task-comments/{$comment->id}", ['body' => $edited])
+            ->assertOk()
+            ->assertJsonPath('comment.body', $edited);
+        $this->assertSame($edited, $comment->refresh()->body);
+        $this->getJson("/api/tasks/{$task->id}/comments")->assertOk()->assertJsonPath('comments.0.body', $edited);
+    }
+
+    public function test_comment_with_only_spaces_and_line_breaks_is_still_refused(): void
+    {
+        $author = $this->editor();
+        $task = Task::factory()->create();
+        $comment = TaskComment::factory()->for($task)->create(['user_id' => $author->id, 'body' => 'Antes']);
+
+        $this->actingAs($author)->postJson("/api/tasks/{$task->id}/comments", ['body' => " \n\t \n "])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['body' => 'Escreva um comentário ou anexe pelo menos um arquivo.']);
+        $this->patchJson("/api/task-comments/{$comment->id}", ['body' => "  \n  "])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['body' => 'Escreva o comentário.']);
+        $this->assertSame('Antes', $comment->refresh()->body);
+        $this->assertSame(1, $task->comments()->count());
+    }
+
     public function test_comment_files_are_stored_with_the_comment_and_bytes_stay_out_of_the_json(): void
     {
         $task = Task::factory()->create();

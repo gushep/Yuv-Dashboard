@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Epic;
 use App\Models\Sprint;
 use App\Models\Task;
+use App\Models\TaskEvent;
 use App\Models\TaskFieldOption;
 use App\Models\User;
 use App\Notifications\FormSubmissionNotification;
@@ -64,6 +65,25 @@ class TaskModalApiTest extends TestCase
         $this->getJson("/api/tasks/{$task->id}/events?page=2")->assertOk()
             ->assertJsonCount($total - 30, 'events')
             ->assertJsonPath('events.'.($total - 31).'.field', 'created');
+    }
+
+    /**
+     * Contrato de UI da tela Tarefas (AGENTS.md): o feed Atividade vem do mais recente para o mais antigo, e o empate de
+     * horário desempata pelo id, também decrescente.
+     */
+    public function test_history_is_newest_first_with_ties_broken_by_id_descending(): void
+    {
+        $this->actingAs(User::factory()->withScreens(Screen::RawData)->canUpdateItems()->create());
+        $task = Task::factory()->create();
+        $task->events()->delete();
+        $at = now()->subHour()->startOfSecond();
+        $older = TaskEvent::factory()->for($task)->create(['to_value' => 'antigo', 'occurred_at' => $at->copy()->subMinute()]);
+        TaskEvent::factory()->for($task)->create(['to_value' => 'primeiro', 'occurred_at' => $at]);
+        TaskEvent::factory()->for($task)->create(['to_value' => 'segundo', 'occurred_at' => $at]);
+        $expected = ['segundo', 'primeiro', $older->to_value];
+
+        $this->assertSame($expected, array_column($this->getJson("/api/tasks/{$task->id}/events")->assertOk()->json('events'), 'to'));
+        $this->assertSame($expected, array_column($this->getJson("/api/tasks/{$task->id}")->assertOk()->json('task.history'), 'to'));
     }
 
     public function test_history_shows_names_and_flow_steps_instead_of_internal_codes(): void

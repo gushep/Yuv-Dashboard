@@ -173,6 +173,42 @@ Mais de uma IA pode estar trabalhando neste projeto ao mesmo tempo. Para não pi
 
 Modelo do mural: seções "Quem está trabalhando agora" (IA, tema, branch/pasta, arquivos, status), "Prontos para juntar", "Recados" e "Decisões combinadas".
 
+## Contrato de UI da tela Tarefas (não reverter)
+
+Estes comportamentos foram pedidos pelo time e já foram desfeitos por PRs grandes mais de uma vez (o #41 desfez a ordem do feed do #39). **Todo PR que mexer em `public/kanban.*`, `public/item-detail.*`, `public/board-*`, visões (`task_saved_views`) ou comentários precisa preservar esta lista.** Se uma mudança precisar alterar um item, isso vai escrito no `## O que muda` do PR e é combinado antes com o time (Gabriel Taveira). Não basta "ficou melhor assim".
+
+### Regra global de comentários
+- **Toda lista de comentários (e o feed Atividade, com comentários e eventos juntos) vem do mais recente para o mais antigo**: `created_at DESC, id DESC`, no backend (`TaskCommentController::index`, `TaskController::events`, `TaskService::detail`) e no render (`historySection` em `public/item-detail.js`). Comentário novo entra no topo e "Ver atividades anteriores" fica no fim. Nunca ordem crescente "estilo chat".
+- **Comentário é gravado e exibido exatamente como foi digitado ou colado**: sem `trim`, sem colapsar espaços ou quebras de linha (no envio e na edição em `public/item-detail.js`, na exceção do `TrimStrings` em `bootstrap/app.php`, em `TaskCommentService::body` e no render, que usa `white-space: pre-wrap`). `trim()` só para checar se o comentário está vazio.
+
+### Modal da task
+1. Caixa de comentário alta (≈2,5x a original) e redimensionável à mão (`resize: vertical`).
+2. Modal largo, com a coluna **Atividade** larga (o ganho de largura vai para ela).
+3. A menção aparece na caixa como `@Nome`; o `@[Nome](user:ID)` só existe no que vai para a API.
+4. "Mostrar outros campos" **abre recolhido por padrão**. Só lembra o estado se a pessoa marcar a flag "Lembrar dessa configuração" (`localStorage`). Sem a flag, não grava nada; desmarcar apaga o que estava guardado.
+
+### Tabela (todas as visões)
+5. Largura das colunas ajustável arrastando o cabeçalho e guardada na visão ou no rascunho (`config.columnWidths`).
+6. Células e cabeçalhos centralizados na vertical e na horizontal, **menos Nome** (à esquerda).
+7. Caixa de filtro e menus abrem **por cima** da lista, sem ser cortados pelo contêiner da tabela.
+8. Horas no formato das células (`1,5 hora`, `101,5 horas`), também no rodapé. Nunca `101,5h`.
+9. Rodapé do grupo: barra de % por cor em Status, Prioridade, Tipo e Planejado; total de horas em Tempo estimado/real; contagem Sim/Não em Mockup, Retrabalho e Bug produção.
+
+### Visão padrão "Sprint atual"
+10. Ordem padrão das colunas, nesta sequência:
+    Seleção → Código → Nome → Status → Prioridade → Tipo → Planejado → Tempo estimado → Tempo real → Mockup → Retrabalho → Bug produção → Nome solicitante → Origem → Data do registro → Solução proposta → Quem é afetado? → Motivação para demanda do negócio → Possível MRR → `+`
+11. Pessoas, Submission link, Form View e Espelho **não** são colunas padrão (ficam ocultas).
+12. Seed ou migration que recriar ou alterar as visões padrão mantém 10 e 11. A ordem está gravada no banco (`task_saved_views`, migration `2026_12_16_120000_set_sprint_atual_default_columns`): mudar por migration, nunca só no JS.
+
+### Rotas
+13. `/tarefas/visao360`, `/tarefas/backlog`, `/tarefas/sprint-atual` e `/tarefas/suporte` abrem a aba certa (mapa fixo em `DashboardController::TASK_TABS`); `?pessoa=<e-mail>` abre já filtrado pela pessoa; trocar de aba atualiza o endereço; `/tarefas` e `?task=ID` continuam funcionando.
+
+### Checklist do PR (tela Tarefas)
+- [ ] Rodei os testes de regressão do contrato e passaram: `tests/Feature/TaskCommentApiTest.php` (espaços do comentário e ordem dos comentários), `tests/Feature/TaskModalApiTest.php` (ordem do histórico), `tests/Feature/SprintAtualDefaultColumnsMigrationTest.php` (ordem e ocultas da Sprint atual), `tests/Feature/ScreenRoutesTest.php` (rotas das abas) e `tests/Feature/TaskSavedViewApiTest.php` (largura das colunas).
+- [ ] Conferi na tela os itens que o meu diff toca.
+- [ ] PR pequeno e por tema. PR de +10 mil linhas misturando assuntos não permite revisar o contrato; quebre em partes.
+- [ ] Rodei `php artisan theme:dark` se mexi em CSS.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

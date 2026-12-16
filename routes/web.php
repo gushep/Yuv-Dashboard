@@ -88,6 +88,8 @@ Route::middleware('auth')->group(function () {
 
         return redirect('/tarefas'.($query === '' ? '' : "?{$query}"), 301);
     })->where('sprint', '[0-9]{1,6}');
+    // Cada aba padrão da tela Tarefas tem endereço próprio (mapa fixo em DashboardController::TASK_TABS).
+    Route::get('/tarefas/{tab}', [DashboardController::class, 'tasksTab'])->whereIn('tab', array_keys(DashboardController::TASK_TABS))->name('tasks.tab');
     Route::get('/{screen}/{sprint?}', DashboardController::class)
         ->where(['screen' => implode('|', Screen::slugs()), 'sprint' => '[0-9]{1,6}'])
         ->name('screen');

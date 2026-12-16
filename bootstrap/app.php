@@ -18,6 +18,11 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
         $middleware->alias(['screen' => EnsureScreenAccess::class]);
+        // Comentário de task é gravado como foi digitado ou colado (espaços e quebras de linha); o "vazio" é conferido na
+        // validação (FormRequest), sem mudar o texto.
+        $middleware->trimStrings(except: [
+            fn (Request $request): bool => $request->is('api/tasks/*/comments', 'api/task-comments/*'),
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

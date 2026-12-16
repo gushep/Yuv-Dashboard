@@ -1224,6 +1224,9 @@
 [data-theme=dark] .td-kind{border-color:var(--border);color:var(--text2)}
 [data-theme=dark] .td-fields-other{border-top-color:var(--border)}
 [data-theme=dark] .td-fields-toggle-row{border-bottom-color:var(--border)}
+[data-theme=dark] .td-fields-remember{color:var(--muted)}
+[data-theme=dark] .td-fields-remember input{accent-color:var(--blue)}
+[data-theme=dark] .td-fields-remember:hover{color:var(--text2)}
 [data-theme=dark] .td-fields-toggle{color:var(--text2)}
 [data-theme=dark] .td-tracked-list{background-color:transparent;background-image:none;color:var(--muted)}
 [data-theme=dark] .td-tracked-list:hover,[data-theme=dark] .td-tracked-list[aria-expanded="true"]{background-color:var(--bg);color:var(--blue)}
@@ -1475,6 +1478,8 @@
 [data-theme=dark] .kb-grid .kb-sticky{background-color:var(--card)}
 [data-theme=dark] .kb-comments{color:var(--muted)}
 [data-theme=dark] .kb-grid tfoot td{color:var(--text2)}
+[data-theme=dark] .kb-bar{background-color:var(--border)}
+[data-theme=dark] .kb-col-resize:hover{background-color:var(--blue)}
 [data-theme=dark] .kb-col-menu{background-color:transparent;background-image:none;color:var(--muted)}
 [data-theme=dark] .kb-col-menu:hover{background-color:var(--bg);color:var(--text)}
 [data-theme=dark] .kb-grid .kb-col-collapsed{background-color:var(--bg)}

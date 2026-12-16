@@ -10,6 +10,12 @@
 <script src="{{ URL::versioned('theme.js') }}"></script>
 <script src="{{ URL::versioned('account-menu.js') }}"></script>
 <script>window.USER_AVATARS = @json(App\Models\User::avatarMap());</script>
+<script>
+// Abas da tela Tarefas com endereço próprio (/tarefas/sprint-atual) e a aba/pessoa pedidas na URL desta página.
+window.TASK_TABS = @json(App\Http\Controllers\DashboardController::TASK_TABS);
+window.TASK_ROUTE = @json($taskRoute ?? null);
+window.TASK_TAB_SLUG = window.TASK_ROUTE?.tab || null;
+</script>
 <script src="{{ URL::versioned('avatars.js') }}"></script>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -1231,7 +1237,9 @@ function screenUrl(page,sp=null){
   if(page==='sprint'){ ['task','item'].forEach(k=>{ if(current.has(k)) keep.set(k,current.get(k)); }); return (sp?`/${slug}/${sp}`:`/${slug}`)+(keep.toString()?`?${keep}`:''); }
   if(sp) keep.set('sprint',sp);
   ['task','item'].forEach(k=>{ if(current.has(k)) keep.set(k,current.get(k)); });
-  return `/${slug}${keep.toString()?`?${keep}`:''}`;
+  // Na tela Tarefas, a aba padrão aberta fica no caminho (/tarefas/sprint-atual; public/kanban.js atualiza TASK_TAB_SLUG).
+  const path=page==='raw'&&window.TASK_TAB_SLUG?`/${slug}/${window.TASK_TAB_SLUG}`:`/${slug}`;
+  return `${path}${keep.toString()?`?${keep}`:''}`;
 }
 /** Tela e sprint pedidas na URL atual; aceita os links antigos com #tela. */
 function screenFromUrl(){

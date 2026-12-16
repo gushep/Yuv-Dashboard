@@ -37,7 +37,7 @@ window.Kanban = (() => {
   const defaultConfig = ({hidden = true, groupBy = 'sprints'} = {}) => ({
     filter:{conjunction:'and', rules:[]}, people:[], search:'', groupBy,
     hiddenColumns:hidden ? (window.BoardColumns?.all() || []).filter(column => column.hidden && !column.fixed).map(column => column.key) : [],
-    sort:{key:'position', direction:'asc'}, showEmptyGroups:false, archived:false, columnOrder:[], collapsedColumns:[], allBoards:true,
+    sort:{key:'position', direction:'asc'}, showEmptyGroups:false, archived:false, columnOrder:[], collapsedColumns:[], columnWidths:{}, allBoards:true,
   });
   /** Espera (ms) antes de gravar no servidor os ajustes não salvos da visão. */
   const DRAFT_DELAY = 800;
@@ -84,6 +84,10 @@ window.Kanban = (() => {
   // ── Configuração da visualização ────────────────────────────────────────────
   const clone = value => JSON.parse(JSON.stringify(value));
 
+  /** Larguras por coluna ({chave: px}); o servidor devolve [] quando está vazio, e valor inválido é descartado. */
+  const cleanWidths = widths => Object.fromEntries(Object.entries(widths && !Array.isArray(widths) ? widths : {})
+    .filter(([, width]) => Number.isFinite(Number(width)) && Number(width) > 0).map(([key, width]) => [key, Math.round(Number(width))]));
+
   /**
    * Configuração de uma aba salva (ou dos ajustes não salvos dela); as visões antigas (só com `filters`) viram condições
    * do filtro avançado. Ordenar ou agrupar pelo antigo "Quadro" volta ao padrão.
@@ -98,7 +102,7 @@ window.Kanban = (() => {
         sort:saved.sort?.key && saved.sort.key !== 'board' ? {key:saved.sort.key, direction:saved.sort.direction === 'desc' ? 'desc' : 'asc'} : base.sort,
         people:(saved.people || []).map(Number), hiddenColumns:saved.hiddenColumns || [],
         groupBy:saved.groupBy === 'board' ? 'status' : saved.groupBy ?? '', showEmptyGroups:Boolean(saved.showEmptyGroups), archived:Boolean(saved.archived), search:saved.search || '',
-        columnOrder:saved.columnOrder || [], collapsedColumns:saved.collapsedColumns || [], allBoards:true,
+        columnOrder:saved.columnOrder || [], collapsedColumns:saved.collapsedColumns || [], columnWidths:cleanWidths(saved.columnWidths), allBoards:true,
       };
     }
     const legacy = view.filters || {};
@@ -120,6 +124,7 @@ window.Kanban = (() => {
       mode, filter:config.filter, people:[...config.people].sort(), search:config.search.trim(), hiddenColumns:[...config.hiddenColumns].sort(),
       groupBy:config.groupBy || '', sort:config.sort, showEmptyGroups:Boolean(config.showEmptyGroups), archived:Boolean(config.archived),
       columnOrder:config.columnOrder || [], collapsedColumns:[...(config.collapsedColumns || [])].sort(),
+      columnWidths:Object.fromEntries(Object.entries(cleanWidths(config.columnWidths)).sort()),
     });
   }
 
@@ -136,7 +141,7 @@ window.Kanban = (() => {
     return {
       filter:config.filter, people:config.people, search:config.search.trim(), hiddenColumns:config.hiddenColumns,
       groupBy:config.groupBy || null, sort:config.sort, showEmptyGroups:config.showEmptyGroups, archived:config.archived,
-      columnOrder:config.columnOrder || [], collapsedColumns:config.collapsedColumns || [], allBoards:true,
+      columnOrder:config.columnOrder || [], collapsedColumns:config.collapsedColumns || [], columnWidths:cleanWidths(config.columnWidths), allBoards:true,
     };
   }
 
@@ -381,8 +386,16 @@ window.Kanban = (() => {
       renderBody();
       return;
     }
-    // Abre a visão que o servidor indicou (a fixada, senão a última usada, senão a primeira padrão).
-    applyView(state.views.find(view => String(view.id) === String(state.initialViewId)) || firstDefaultView(), false);
+    // Abre a aba pedida no endereço (/tarefas/sprint-atual); senão a que o servidor indicou (a fixada, senão a última
+    // usada, senão a primeira padrão).
+    const route = takeRoute();
+    const routed = route ? state.views.find(view => view.shared && view.name === route.view) : null;
+    applyView(routed || state.views.find(view => String(view.id) === String(state.initialViewId)) || firstDefaultView(), false);
+    if (routed) {
+      rememberLastView(routed);
+      // ?pessoa=<e-mail>: abre filtrada pela pessoa, sem gravar o filtro no rascunho (só vira ajuste se a pessoa mexer de novo).
+      if (route.person) { state.config.people = [Number(route.person)]; state.draftSig = snapshot(); }
+    }
     renderToolbar();
     await loadTasks(catalog);
   }
@@ -542,6 +555,28 @@ window.Kanban = (() => {
     rememberLastView(view);
   }
 
+  /** Aba e pessoa pedidas no endereço da página (window.TASK_ROUTE, do servidor); valem só na primeira abertura. */
+  function takeRoute() {
+    const route = window.TASK_ROUTE || null;
+    window.TASK_ROUTE = null;
+    return route;
+  }
+
+  /**
+   * Endereço da aba aberta: as abas padrão com slug (window.TASK_TABS) ficam em /tarefas/<slug>, as outras em /tarefas.
+   * Troca o endereço sem nova entrada no histórico e mantém ?task=ID e ?sprint=; o ?pessoa= já foi aplicado e sai.
+   */
+  function syncTabUrl() {
+    const view = currentView();
+    const slug = view?.shared ? Object.keys(window.TASK_TABS || {}).find(key => window.TASK_TABS[key] === view.name) || null : null;
+    window.TASK_TAB_SLUG = slug;
+    if (!/^\/tarefas(\/|$)/.test(location.pathname)) return;
+    const params = new URLSearchParams(location.search);
+    params.delete('pessoa');
+    const url = `/tarefas${slug ? `/${slug}` : ''}${params.toString() ? `?${params}` : ''}`;
+    if (url !== location.pathname + location.search) history.replaceState(history.state, '', url);
+  }
+
   /** Aplica a aba salva e, por cima, os ajustes não salvos que a pessoa deixou nela. */
   function applyView(view, reload = true) {
     if (state.options) Columns().useOptions(state.options);
@@ -556,6 +591,7 @@ window.Kanban = (() => {
     }
     state.draftSig = snapshot();
     state.selected.clear();
+    syncTabUrl();
     if (!reload) return;
     renderToolbar();
     loadTasks();
@@ -785,13 +821,25 @@ window.Kanban = (() => {
     anchor.setAttribute('aria-expanded', 'true');
     renderPop();
     const pop = el('kb-pop');
-    const host = el('kb-tasks').getBoundingClientRect();
-    const box = anchor.getBoundingClientRect();
     pop.hidden = false;
-    const left = Math.max(8, Math.min(box.left - host.left, host.width - pop.offsetWidth - 8));
-    pop.style.left = `${left}px`;
-    pop.style.top = `${box.bottom - host.top + 6}px`;
+    positionPop();
     pop.querySelector('input:not([type=checkbox]), select')?.focus();
+  }
+
+  /**
+   * A janelinha é `position:fixed` (kanban.css), fora do corte de overflow do contêiner da tabela: a posição vem do botão
+   * âncora e é refeita ao rolar ou redimensionar. Se o botão sair da tela, ela fecha.
+   */
+  function positionPop() {
+    const pop = el('kb-pop');
+    const anchor = state.pop?.anchor;
+    if (!state.pop || pop.hidden || !anchor?.isConnected) return;
+    const box = anchor.getBoundingClientRect();
+    if (box.bottom < 0 || box.top > window.innerHeight || box.right < 0 || box.left > window.innerWidth) { closePop(); return; }
+    const top = Math.min(box.bottom + 6, window.innerHeight - 120);
+    pop.style.maxHeight = `${Math.max(160, Math.min(window.innerHeight * 0.7, window.innerHeight - top - 12))}px`;
+    pop.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - pop.offsetWidth - 8))}px`;
+    pop.style.top = `${top}px`;
   }
 
   function renderPop() {
@@ -1142,6 +1190,47 @@ window.Kanban = (() => {
     input.select();
   }
 
+  const MIN_COLUMN_WIDTH = 60, MAX_COLUMN_WIDTH = 800;
+  /** Largura da coluna na tabela: a da visualização (config.columnWidths) ou a padrão da coluna. */
+  const columnWidth = column => Number(state.config.columnWidths?.[column.key]) || Number(column.width) || 140;
+
+  /**
+   * Alça na borda direita do cabeçalho: arrastar muda a largura da coluna em todos os grupos na hora; ao soltar, a
+   * largura vai para a visualização (config.columnWidths), como a ordem das colunas. Não dispara o arrastar de reordenar.
+   */
+  function bindColumnResize(body) {
+    // O clique ao soltar a alça não pode ordenar a coluna nem abrir menu.
+    body.addEventListener('click', event => { if (event.target.closest?.('.kb-col-resize')) event.stopPropagation(); });
+    body.addEventListener('mousedown', event => {
+      const handle = event.target.closest?.('.kb-col-resize');
+      if (!handle || event.button !== 0) return;
+      event.preventDefault();
+      const th = handle.closest('th');
+      const key = handle.dataset.colResize;
+      const cols = [...body.querySelectorAll('col[data-col-width]')].filter(col => col.dataset.colWidth === key);
+      const startX = event.clientX;
+      const startWidth = th.getBoundingClientRect().width;
+      let width = startWidth;
+      // Sem isso o navegador começaria a arrastar o cabeçalho (reordenar) em vez de redimensionar.
+      body.querySelectorAll('th[draggable="true"]').forEach(each => each.removeAttribute('draggable'));
+      document.body.classList.add('kb-resizing');
+      const move = moveEvent => {
+        width = Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, Math.round(startWidth + moveEvent.clientX - startX)));
+        cols.forEach(col => { col.style.width = `${width}px`; });
+      };
+      const finish = () => {
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', finish);
+        document.body.classList.remove('kb-resizing');
+        if (Math.round(width) === Math.round(startWidth)) { renderBody(); return; }
+        state.config.columnWidths = {...cleanWidths(state.config.columnWidths), [key]:width};
+        afterLocalChange();
+      };
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', finish);
+    });
+  }
+
   /** Arrastar o cabeçalho: a nova ordem fica na visualização atual (Salvar a esta visualização grava). */
   function bindColumnDrag(body) {
     const clear = () => body.querySelectorAll('.kb-col-drop-before, .kb-col-drop-after, .kb-col-dragging').forEach(th => th.classList.remove('kb-col-drop-before', 'kb-col-drop-after', 'kb-col-dragging'));
@@ -1320,6 +1409,9 @@ window.Kanban = (() => {
       createView(form);
     });
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && state.pop) closePop(); });
+    window.addEventListener('resize', positionPop);
+    // Rolagem da página ou do corpo da tabela; a rolagem dentro da própria janelinha não reposiciona.
+    window.addEventListener('scroll', event => { if (state.pop && !(event.target instanceof Element && event.target.closest('#kb-pop'))) positionPop(); }, true);
     document.addEventListener('mousedown', event => {
       if (!state.pop) return;
       if (event.target.closest('#kb-pop') || event.target.closest('[data-kb-pop]')) return;
@@ -1524,12 +1616,40 @@ window.Kanban = (() => {
     return `${dates}<span class="b bval">Sprint atual</span>${complete}`;
   }
 
-  function sumCell(tasks, column) {
+  /** Barra horizontal de % por opção (status, tipo, prioridade, planejada), nas cores do catálogo; tooltip com rótulo, quantidade e %. */
+  function optionBar(tasks, column, note) {
+    const counts = new Map();
+    tasks.forEach(task => { const label = Columns().value(task, column.key) || ''; counts.set(label, (counts.get(label) || 0) + 1); });
+    const known = fieldOptions(column.option).map(option => option.label);
+    const labels = [...known.filter(label => counts.has(label)), ...[...counts.keys()].filter(label => label && !known.includes(label)), ...(counts.has('') ? [''] : [])];
+    const segments = labels.map(label => {
+      const count = counts.get(label);
+      const share = count / tasks.length * 100;
+      const color = label ? optionColor(column.option, label) || 'var(--muted)' : 'var(--border)';
+      const text = `${label || 'Sem valor'}: ${count} (${share.toLocaleString('pt-BR', {maximumFractionDigits:1})}%)${note}`;
+      return `<span class="kb-bar-seg" style="width:${share}%;background:${escape(color)}" title="${escape(text)}"></span>`;
+    }).join('');
+    return `<div class="kb-bar" role="img" aria-label="Distribuição de ${escape(column.label)} no grupo">${segments}</div>`;
+  }
+
+  /**
+   * Rodapé do grupo, só com as tasks carregadas dele (`partial`: o grupo tem mais tasks no servidor): barra de % nas colunas de
+   * opção, total nas de número (horas em "101,5 horas") e "Sim N · Não M" nas caixas de seleção. As demais ficam vazias.
+   */
+  function sumCell(tasks, column, partial = false) {
+    const note = partial ? ' · só as tasks carregadas' : '';
+    if (!tasks.length) return '';
+    if (column.option) return optionBar(tasks, column, note);
+    if (column.type === 'checkbox') {
+      const yes = tasks.filter(task => Columns().value(task, column.key)).length;
+      return `<span class="kb-foot-count" title="Tasks marcadas e não marcadas no grupo${note}">Sim ${yes} · Não ${tasks.length - yes}</span>`;
+    }
     if (column.type !== 'number' || column.key === 'id') return '';
     const values = tasks.map(task => Columns().value(task, column.key)).filter(value => value !== null && value !== undefined && value !== '');
     if (!values.length) return '';
     const total = values.reduce((sum, value) => sum + Number(value), 0);
-    return `<span title="Soma do grupo">${total.toLocaleString('pt-BR', {maximumFractionDigits:1})}${column.unit || ''}</span>`;
+    const text = column.unit === 'h' ? Columns().formatHours(total) : `${total.toLocaleString('pt-BR', {maximumFractionDigits:1})}${column.unit || ''}`;
+    return `<span title="Soma do grupo${note}">${text}</span>`;
   }
 
   /** Colunas visíveis, recolhidas e a célula final (coluna "+") da tabela: o que renderTable e updateSavedTask usam. */
@@ -1551,7 +1671,7 @@ window.Kanban = (() => {
 
   /** Linha de somas do grupo (colunas de número). */
   function groupFoot(group, {columns, isCollapsed, tail}) {
-    return `<tr><td></td>${columns.map(column => `<td class="kb-sum">${isCollapsed(column) ? '' : sumCell(group.tasks, column)}</td>`).join('')}${tail}</tr>`;
+    return `<tr><td></td>${columns.map(column => `<td class="kb-sum">${isCollapsed(column) ? '' : sumCell(group.tasks, column, group.count > group.tasks.length)}</td>`).join('')}${tail}</tr>`;
   }
 
   const countLabel = count => `${count} task${count === 1 ? '' : 's'}`;
@@ -1609,7 +1729,7 @@ window.Kanban = (() => {
     const {key:sortKey, direction} = state.config.sort;
     const layout = tableLayout();
     const {columns, isCollapsed, addColumn, tail} = layout;
-    const colgroup = `<colgroup><col style="width:36px">${columns.map(column => `<col style="width:${isCollapsed(column) ? 40 : Number(column.width) || 140}px">`).join('')}${addColumn ? '<col style="width:44px">' : ''}</colgroup>`;
+    const colgroup = `<colgroup><col style="width:36px">${columns.map(column => `<col data-col-width="${escape(column.key)}" style="width:${isCollapsed(column) ? 40 : columnWidth(column)}px">`).join('')}${addColumn ? '<col style="width:44px">' : ''}</colgroup>`;
     const head = groupKey => `<thead><tr><th class="kb-check" scope="col"><input type="checkbox" data-select-group="${escape(groupKey)}" aria-label="Selecionar todas do grupo"></th>${columns.map(column => {
       const key = escape(column.key);
       const menu = `<button type="button" class="kb-col-menu" data-kb-pop="col-menu" data-col-key="${key}" aria-label="Opções da coluna ${escape(column.label)}" title="Opções da coluna">⋯</button>`;
@@ -1619,7 +1739,7 @@ window.Kanban = (() => {
       const sorted = column.key === sortKey;
       const aria = sorted ? (direction === 'asc' ? 'ascending' : 'descending') : 'none';
       const drag = column.key === 'name' ? '' : ' draggable="true"';
-      return `<th scope="col" aria-sort="${aria}" class="${column.fixed ? 'kb-sticky' : ''}" data-col-key="${key}"${drag}><div class="kb-th"><button type="button" class="kb-sort" data-sort="${key}" title="Classificar por ${escape(column.label)}${drag ? ' · arraste para mudar a ordem' : ''}">${escape(column.label)}${sorted ? (direction === 'asc' ? ' ▲' : ' ▼') : ''}</button>${menu}</div></th>`;
+      return `<th scope="col" aria-sort="${aria}" class="${column.fixed ? 'kb-sticky' : ''}" data-col-key="${key}"${drag}><div class="kb-th"><button type="button" class="kb-sort" data-sort="${key}" title="Classificar por ${escape(column.label)}${drag ? ' · arraste para mudar a ordem' : ''}">${escape(column.label)}${sorted ? (direction === 'asc' ? ' ▲' : ' ▼') : ''}</button>${menu}</div><span class="kb-col-resize" data-col-resize="${key}" draggable="false" aria-hidden="true"></span></th>`;
     }).join('')}${addColumn ? '<th scope="col" class="kb-col-add-cell"><button type="button" class="kb-col-add" data-kb-pop="col-add" aria-label="Adicionar coluna" title="Adicionar coluna">+</button></th>' : ''}</tr></thead>`;
     const row = task => tableRow(task, layout);
 
@@ -2110,6 +2230,7 @@ window.Kanban = (() => {
 
     const body = el('kb-body');
     bindColumnDrag(body);
+    bindColumnResize(body);
     body.addEventListener('dragstart', event => {
       const cardEl = event.target.closest?.('.tv-card[draggable="true"]');
       if (!cardEl) return;

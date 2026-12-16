@@ -690,7 +690,7 @@ window.ItemDetail = (() => {
     Object.assign(ts, {id:String(id), task:null, error:'', deleted:false, busy:false, saving:false, editing:null, richEditing:null,
       options:null, columns:null, people:null, epics:null, sprints:null, comments:null, commentsRequest:0, commentsError:'', commentEditing:null, attachments:null, attachmentsError:'',
       uploading:'', checklist:null, checklistError:'', checklistEditing:null, time:null, timeError:'', timeBusy:false, history:[], historyPage:0, historyLastPage:1, historyTotal:0,
-      historyLoading:false, historyError:'', choosing:null, mention:null, quickOpen:{}, feedKeepBottom:false,
+      historyLoading:false, historyError:'', choosing:null, mention:null, mentionNames:new Map(), quickOpen:{}, fieldsOpen:null,
       draft:'', files:[], sending:false, preparing:false, pendingUpdateId:null, composerMessage:'', composerKind:''});
   }
   resetTaskState('');
@@ -840,8 +840,6 @@ window.ItemDetail = (() => {
     const node = modal.querySelector(`[data-task-section="${name}"]`);
     if (!node) return;
     const feed = name === 'history' ? modal.querySelector('.td-feed') : null;
-    const atBottom = feed ? feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40 : false;
-    const fromBottom = feed ? feed.scrollHeight - feed.scrollTop : 0;
     const top = feed ? feed.scrollTop : 0;
     // Os campos personalizados ficam dentro da seção dos campos: com um deles em digitação, o trecho fica como está.
     const keepCustom = name === 'fields' && isCustomKey(ts.editing) ? node.querySelector('[data-task-section="custom"]') : null;
@@ -849,16 +847,17 @@ window.ItemDetail = (() => {
     if (keepCustom) modal.querySelector('[data-task-section="custom"]')?.replaceWith(keepCustom);
     if (feed) {
       const fresh = modal.querySelector('.td-feed');
-      // No fim do feed, continua no fim (o mais novo); ao carregar os antigos no topo, mantém o que estava à vista.
-      if (fresh) fresh.scrollTop = atBottom ? fresh.scrollHeight : ts.feedKeepBottom ? fresh.scrollHeight - fromBottom : top;
+      // O mais novo fica no topo: perto do topo, continua no topo (vê o que acabou de entrar); os antigos carregam
+      // embaixo, sem mexer no que estava à vista.
+      if (fresh) fresh.scrollTop = top < 40 ? 0 : top;
     }
     if (QUICK_SECTIONS.includes(name)) refreshSection('quick');
     if (name === 'time') refreshSection('tracked');
   }
 
-  function scrollFeedToEnd() {
+  function scrollFeedToTop() {
     const feed = el('item-modal').querySelector('.td-feed');
-    if (feed) feed.scrollTop = feed.scrollHeight;
+    if (feed) feed.scrollTop = 0;
   }
 
   function refreshSections(names) { names.forEach(refreshSection); }
@@ -877,7 +876,7 @@ window.ItemDetail = (() => {
         <div class="td-main">${task ? taskMain() : `<h2 class="td-title">Task #${escape(ts.id)}</h2><div class="td-message ${ts.error ? 'error' : ''}" id="td-message">${escape(ts.error || 'Carregando a task...')}</div>`}</div>
         <aside class="td-activity">${task ? `${historySection()}${composerSection()}` : '<div class="td-feed-note">Carregando comentários e histórico...</div>'}</aside>
       </div>`;
-    requestAnimationFrame(scrollFeedToEnd);
+    requestAnimationFrame(scrollFeedToTop);
   }
 
   /** Ações da task no topo do modal, só as que a pessoa pode fazer (objeto `can` calculado pela TaskPolicy). */
@@ -1166,7 +1165,10 @@ window.ItemDetail = (() => {
    */
   const PRIMARY_FIELDS = ['status', 'assignees', 'priority', 'sprints', 'type', 'planned', 'estimate_hours', 'tracked'];
   const SHOW_ALL_KEY = 'metrics.taskDetail.showAllFields';
-  const showAllFields = () => localStorage.getItem(SHOW_ALL_KEY) === '1';
+  /** Com a flag "Lembrar dessa configuração" ligada, o navegador guarda se "outros campos" fica aberto; sem ela, abre recolhido. */
+  const REMEMBER_FIELDS_KEY = 'metrics.taskDetail.rememberFields';
+  function rememberFields() { return localStorage.getItem(REMEMBER_FIELDS_KEY) === '1'; }
+  const showAllFields = () => ts.fieldsOpen ?? (rememberFields() && localStorage.getItem(SHOW_ALL_KEY) === '1');
 
   /** Nas linhas principais o valor já mostra a unidade (1 h): o rótulo sai sem o (h), para caber sem cortar. */
   const primaryField = key => { const field = TASK_FIELDS.find(entry => entry.key === key); return {...field, label:field.label.replace(/ \(h\)$/, '')}; };
@@ -1187,16 +1189,32 @@ window.ItemDetail = (() => {
       </section>`;
   }
 
-  /** Botão que mostra ou esconde os campos fora das três linhas principais (preferência guardada no navegador). */
+  /**
+   * Botão que mostra ou esconde os campos fora das três linhas principais. Abre recolhido; a flag ao lado faz o
+   * navegador lembrar a escolha (contrato de UI da tela Tarefas, AGENTS.md).
+   */
   function fieldsToggleSection() {
     const open = showAllFields();
     return `<div class="td-fields-toggle-row" data-task-section="fieldsToggle"><button type="button" class="td-quick-link td-fields-toggle" data-fields-toggle aria-expanded="${open}">
-        <span class="td-caret-icon ${open ? 'open' : ''}" aria-hidden="true">›</span>${open ? 'Ocultar outros campos' : 'Mostrar outros campos'}</button></div>`;
+        <span class="td-caret-icon ${open ? 'open' : ''}" aria-hidden="true">›</span>${open ? 'Ocultar outros campos' : 'Mostrar outros campos'}</button>
+        <label class="td-fields-remember" title="Ligada, o navegador lembra se os outros campos ficam abertos ou fechados."><input type="checkbox" data-fields-remember ${rememberFields() ? 'checked' : ''}>Lembrar dessa configuração</label></div>`;
   }
 
   function toggleAllFields() {
-    localStorage.setItem(SHOW_ALL_KEY, showAllFields() ? '0' : '1');
+    ts.fieldsOpen = !showAllFields();
+    if (rememberFields()) localStorage.setItem(SHOW_ALL_KEY, ts.fieldsOpen ? '1' : '0');
     refreshSections(['fields', 'fieldsToggle']);
+  }
+
+  /** Liga a flag (guarda o estado atual) ou desliga (apaga a chave e deixa de lembrar). */
+  function setRememberFields(on) {
+    if (on) {
+      localStorage.setItem(REMEMBER_FIELDS_KEY, '1');
+      localStorage.setItem(SHOW_ALL_KEY, showAllFields() ? '1' : '0');
+    } else {
+      localStorage.removeItem(REMEMBER_FIELDS_KEY);
+      localStorage.removeItem(SHOW_ALL_KEY);
+    }
   }
 
   /**
@@ -1365,7 +1383,7 @@ window.ItemDetail = (() => {
     const actions = !editing && !ts.deleted && (entry.canEdit || entry.canDelete)
       ? `<div class="td-comment-actions">${entry.canEdit ? `<button type="button" class="td-link-btn" data-comment-edit="${entry.id}">Editar</button>` : ''}${entry.canDelete ? `<button type="button" class="td-link-btn td-danger" data-comment-delete="${entry.id}">Excluir</button>` : ''}</div>` : '';
     const body = editing
-      ? `<form class="td-editor" data-comment-form="${entry.id}"><div class="td-mention-wrap"><textarea class="td-input" name="body" rows="4" maxlength="20000" data-mention aria-label="Editar comentário">${escape(entry.body)}</textarea><div class="td-mention-menu" data-mention-menu role="listbox" hidden></div></div>
+      ? `<form class="td-editor" data-comment-form="${entry.id}"><div class="td-mention-wrap"><textarea class="td-input" name="body" rows="4" maxlength="20000" data-mention aria-label="Editar comentário">\n${escape(mentionsToText(entry.body))}</textarea><div class="td-mention-menu" data-mention-menu role="listbox" hidden></div></div>
           <div class="td-editor-actions"><button type="submit" class="td-send">Salvar</button><button type="button" class="td-link-btn" data-comment-cancel>Cancelar</button></div></form>`
       : `<div class="td-comment-text">${entry.body ? commentHtml(entry.body) : '<span class="td-empty">(sem texto)</span>'}</div>`;
     return `<div class="td-comment">
@@ -1387,7 +1405,7 @@ window.ItemDetail = (() => {
         <div class="td-composer-tabs"><span class="active">${retrying ? 'Anexos pendentes' : 'Comentário'}</span></div>
         ${retrying
           ? '<div class="td-composer-note">O comentário já foi publicado. Reenvie os anexos que falharam ou descarte-os.</div>'
-          : `<div class="td-mention-wrap"><textarea name="text" rows="3" maxlength="20000" placeholder="Escreva um comentário. Digite @ para mencionar alguém (Ctrl+Enter envia)" data-mention ${busy ? 'disabled' : ''}>${escape(ts.draft)}</textarea><div class="td-mention-menu" data-mention-menu role="listbox" hidden></div></div>`}
+          : `<div class="td-mention-wrap"><textarea name="text" rows="3" maxlength="20000" placeholder="Escreva um comentário. Digite @ para mencionar alguém (Ctrl+Enter envia)" data-mention ${busy ? 'disabled' : ''}>\n${escape(ts.draft)}</textarea><div class="td-mention-menu" data-mention-menu role="listbox" hidden></div></div>`}
         <div class="td-files" data-files>${renderFiles()}</div>
         <div class="td-composer-foot">
           <label class="td-drop td-drop-compact" data-drop title="Arraste arquivos, cole um print (Ctrl+V) ou clique. Até ${MAX_FILES} arquivos · ${escape(fileSize(uploadLimit()))} cada">
@@ -1442,18 +1460,20 @@ window.ItemDetail = (() => {
   }
 
   /**
-   * Feed de atividade da direita, como no ClickUp: histórico e comentários juntos, do mais antigo ao mais novo, separados
-   * por dia ("Hoje", "Ontem", "segunda-feira, 30 de outubro de 2023"). Com os comentários carregados, a linha "comentou"
-   * do histórico sai, porque o próprio comentário já aparece no feed.
+   * Feed de atividade da direita: histórico e comentários juntos, do mais novo (no topo) ao mais antigo, separados por
+   * dia ("Hoje", "Ontem", "segunda-feira, 30 de outubro de 2023"). Regra global de comentários do contrato de UI
+   * (AGENTS.md): created_at DESC, id DESC; no mesmo instante, o comentário fica acima do evento. Com os comentários
+   * carregados, a linha "comentou" do histórico sai, porque o próprio comentário já aparece no feed. "Ver atividades
+   * anteriores" fica no fim e carrega os mais antigos embaixo.
    */
   function historySection() {
     const list = ts.history || [];
     const comments = ts.comments || [];
     const more = ts.historyPage === 0 ? ts.historyTotal > list.length : ts.historyPage < ts.historyLastPage;
     const entries = [
-      ...list.filter(event => !(ts.comments && event.field === 'comment' && event.to)).map(event => ({at:event.occurredAt, html:taskHistoryLine(event)})),
-      ...comments.map(entry => ({at:entry.createdAt, html:taskComment(entry)})),
-    ].sort((a, b) => new Date(a.at) - new Date(b.at));
+      ...list.filter(event => !(ts.comments && event.field === 'comment' && event.to)).map((event, index) => ({at:event.occurredAt, kind:0, order:-index, html:taskHistoryLine(event)})),
+      ...comments.map(entry => ({at:entry.createdAt, kind:1, order:entry.id, html:taskComment(entry)})),
+    ].sort((a, b) => new Date(b.at) - new Date(a.at) || b.kind - a.kind || b.order - a.order);
     let lastDay = '';
     const feed = entries.map(entry => {
       const day = dayKey(entry.at);
@@ -1464,10 +1484,10 @@ window.ItemDetail = (() => {
     return `<div class="td-history-box" data-task-section="history">
         <div class="td-activity-head">${icon('chat')}Atividade${ts.comments ? ` <span class="td-count" title="Comentários">${comments.length} ${comments.length === 1 ? 'comentário' : 'comentários'}</span>` : ''}</div>
         <div class="td-feed">
-          ${more ? `<button type="button" class="td-link-btn td-more" data-history-more ${ts.historyLoading ? 'disabled' : ''}>${ts.historyLoading ? 'Carregando...' : 'Ver atividades anteriores'}</button>` : ''}
-          ${feed || '<div class="td-feed-note">Nenhuma atividade registrada.</div>'}
           ${ts.comments === null ? `<div class="td-feed-note">${escape(ts.commentsError ? `Comentários indisponíveis: ${ts.commentsError}` : 'Carregando comentários...')}</div>` : ''}
           ${ts.historyError ? `<div class="td-feed-note">${escape(`Histórico indisponível: ${ts.historyError}`)}</div>` : ''}
+          ${feed || '<div class="td-feed-note">Nenhuma atividade registrada.</div>'}
+          ${more ? `<button type="button" class="td-link-btn td-more" data-history-more ${ts.historyLoading ? 'disabled' : ''}>${ts.historyLoading ? 'Carregando...' : 'Ver atividades anteriores'}</button>` : ''}
         </div>
       </div>`;
   }
@@ -1597,9 +1617,7 @@ window.ItemDetail = (() => {
       ts.historyError = error.message;
     }
     ts.historyLoading = false;
-    ts.feedKeepBottom = true;
     refreshSection('history');
-    ts.feedKeepBottom = false;
   }
 
   /* ---- Edição dos campos e da descrição ---- */
@@ -1963,7 +1981,8 @@ window.ItemDetail = (() => {
   /** Publica o comentário (com o primeiro anexo no mesmo envio) e manda os demais anexos um por vez, como nos cards do Monday. */
   async function sendTaskComment() {
     if (ts.sending || ts.preparing) return;
-    const text = ts.draft.trim();
+    // Vai como foi digitado (espaços e quebras de linha); o trim só confere se está vazio.
+    const text = ts.draft.trim() ? mentionsToApi(ts.draft) : '';
     if (!text && !ts.files.length) { composerMessage('Escreva um comentário ou anexe um arquivo.', 'error'); return; }
     const tooBig = ts.files.map(entry => entry.file).filter(file => file.size > uploadLimit());
     if (tooBig.length) { composerMessage(tooBigMessage(tooBig), 'error'); return; }
@@ -2017,8 +2036,9 @@ window.ItemDetail = (() => {
 
   async function saveCommentEdit(form) {
     const id = Number(form.dataset.commentForm);
-    const body = form.elements.body.value.trim();
-    if (!body) { message('O comentário não pode ficar vazio; para apagá-lo, use “Excluir”.', 'error'); return; }
+    const typed = form.elements.body.value;
+    if (!typed.trim()) { message('O comentário não pode ficar vazio; para apagá-lo, use “Excluir”.', 'error'); return; }
+    const body = mentionsToApi(typed);
     const request = state.request;
     form.querySelectorAll('button, textarea').forEach(control => { control.disabled = true; });
     try {
@@ -2082,19 +2102,44 @@ window.ItemDetail = (() => {
     if (textarea?.isConnected) renderMentionMenu(mentionMenu(textarea));
   }
 
-  /** Troca o "@texto" pela menção no formato que o servidor reconhece: @[Nome](user:ID). */
+  /**
+   * Troca o "@texto" por "@Nome" na caixa e guarda Nome → id; no envio, mentionsToApi devolve o formato que o servidor
+   * reconhece (@[Nome](user:ID)). A caixa nunca mostra o formato da API.
+   */
   function pickMention(index) {
     const mention = ts.mention;
     const user = mention?.matches[index];
     if (!user) return;
     const textarea = mention.textarea;
-    const token = `@[${String(user.name).replace(/[[\]\n]/g, '').slice(0, 120)}](user:${user.id}) `;
+    const name = mentionName(user.name);
+    ts.mentionNames.set(name, user.id);
+    const token = `@${name} `;
     textarea.value = textarea.value.slice(0, mention.start) + token + textarea.value.slice(mention.end);
     const caret = mention.start + token.length;
     textarea.focus();
     textarea.setSelectionRange(caret, caret);
     if (textarea.matches('[data-composer] textarea')) ts.draft = textarea.value;
     closeMentions();
+  }
+
+  /** Nome como entra na menção (sem colchetes nem quebra de linha, até 120 caracteres: TaskComment::MENTION_PATTERN). */
+  function mentionName(name) { return String(name).replace(/[[\]\n]/g, '').slice(0, 120); }
+
+  /** Texto da API para a caixa: @[Nome](user:ID) vira @Nome, lembrando Nome → id para o envio. */
+  function mentionsToText(body) {
+    return String(body ?? '').replace(/@\[([^\]\n]{1,120})\]\(user:(\d{1,20})\)/g, (match, name, id) => {
+      ts.mentionNames.set(name, Number(id));
+      return `@${name}`;
+    });
+  }
+
+  /** Texto da caixa para a API: cada @Nome escolhido na lista (ou que já era menção) volta a ser @[Nome](user:ID). */
+  function mentionsToApi(text) {
+    const names = [...ts.mentionNames.keys()].sort((a, b) => b.length - a.length);
+    if (!names.length) return text;
+    const literal = name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`@(${names.map(literal).join('|')})(?![\\p{L}\\p{N}_])`, 'gu');
+    return text.replace(pattern, (match, name) => `@[${name}](user:${ts.mentionNames.get(name)})`);
   }
 
   /** Há algo digitado que ainda não foi gravado (comentário, anexos escolhidos, texto rico ou comentário em edição). */
@@ -2385,6 +2430,7 @@ window.ItemDetail = (() => {
     modal.addEventListener('change', event => {
       if (event.target.matches('[data-file-input]')) { addFiles(event.target.files); event.target.value = ''; return; }
       if (mode === 'task') {
+        if (event.target.matches('[data-fields-remember]')) { setRememberFields(event.target.checked); return; }
         if (event.target.matches('[data-task-attach]')) { uploadTaskFiles([...event.target.files]); event.target.value = ''; return; }
         if (event.target.matches('[data-task-flag]')) {
           const custom = customField(event.target.dataset.taskFlag);
