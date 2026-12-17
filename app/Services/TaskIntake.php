@@ -24,7 +24,7 @@ use RuntimeException;
  * - Demanda: task no Funil com status "Novo" e o tipo escolhido (a opção equivalente do Funil, ou "Demanda" quando não
  *   há), igual à do formulário público (PublicForm): campos com
  *   coluna vão para ela, os demais para o fim da descrição.
- * - Ticket de suporte: igual ao card que o botão cria no Monday (SupportTicketService): Tarefas, Suporte, "A fazer", não
+ * - Ticket de suporte: igual ao card que o botão cria no Monday (SupportTicketService): Tarefas, Suporte, Backlog, não
  *   planejado, na sprint atual e com o comentário inicial.
  *
  * O histórico registra a criação com a origem "metrics" e o autor; com o espelho ligado, a task vai ao Monday pela fila.
@@ -116,7 +116,7 @@ class TaskIntake
 
     /**
      * Ticket de suporte aberto por quem está logado, igual ao que o botão cria no Monday (SupportTicketService::create):
-     * em Tarefas, tipo Suporte, status "A fazer", não planejado e na sprint atual (sem sprint aberta hoje, fica sem sprint).
+     * em Tarefas, tipo Suporte, status Backlog, não planejado e na sprint atual (sem sprint aberta hoje, fica sem sprint).
      * O comentário inicial identifica quem abriu, guarda a descrição e recebe as imagens coladas na descrição.
      *
      * @param  SupportTicket  $ticket
@@ -160,7 +160,7 @@ class TaskIntake
 
     /**
      * Chamado do formulário público de suporte, igual ao ticket do botão Novo Ticket: em Tarefas, tipo Suporte, status
-     * "A fazer", não planejado e na sprint atual. A urgência vira a prioridade de Tarefas equivalente (sem diferenciar
+     * Backlog, não planejado e na sprint atual. A urgência vira a prioridade de Tarefas equivalente (sem diferenciar
      * acento e maiúsculas) ou fica como veio. Como no Novo Ticket, o comentário inicial (assinado pelo solicitante) guarda
      * o cliente e a descrição e recebe os anexos; histórico com a origem "form" e aviso são do PublicFormService.
      *
@@ -227,12 +227,10 @@ class TaskIntake
         return $labels !== [] ? array_values(array_unique($labels)) : $this->choices(PublicForm::Support, 'priority');
     }
 
-    /** Status do ticket: o rótulo "A fazer" das opções (sem diferenciar acento e maiúsculas), ou "A fazer". */
+    /** Status do ticket: o rótulo "Backlog" das opções de Tarefas (sem diferenciar acento e maiúsculas), ou "Backlog". */
     public function supportStatus(): string
     {
-        $status = SprintRules::normalize(SupportTicketService::STATUS);
-
-        return $this->matchingLabel('status', fn (string $normalized): bool => $normalized === $status) ?? SupportTicketService::STATUS;
+        return $this->matchingLabel('status', fn (string $normalized): bool => $normalized === 'backlog') ?? SupportTicketService::STATUS;
     }
 
     /** Rótulo de não planejado nas opções de Tarefas; com opções e nenhum equivalente, fica vazio. */

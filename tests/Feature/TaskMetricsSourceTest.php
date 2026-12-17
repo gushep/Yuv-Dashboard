@@ -29,18 +29,6 @@ class TaskMetricsSourceTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_planning_backlog_includes_ready_cards_in_backlog_stage_without_polluting_sprint_rows(): void
-    {
-        $this->useMetrics();
-        $ready = Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'Backlog', 'type' => 'Melhoria']);
-        Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'Roadmap']);
-        Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'Backlog', 'archived_at' => now()]);
-        $snapshot = app(TaskSnapshotService::class)->snapshot();
-        $this->assertSame([(string) $ready->id], array_column($snapshot['backlog'], 'Id'));
-        $this->assertSame([], $snapshot['rows']);
-        Http::assertNothingSent();
-    }
-
     private function useMetrics(): void
     {
         config(['metrics.tasks_source' => 'metrics']);
@@ -122,7 +110,7 @@ class TaskMetricsSourceTest extends TestCase
         Task::factory()->create(['archived_at' => now()]);
         Task::factory()->create()->delete();
         Task::factory()->inBoard(TaskBoard::Funnel)->create();
-        Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'Roadmap']);
+        Task::factory()->inBoard(TaskBoard::Backlog)->create();
         $support = Task::factory()->create(['type' => 'Suporte']);
         $backlog = Task::factory()->create(['status' => 'Backlog', 'type' => 'Melhoria']);
 
@@ -234,7 +222,7 @@ class TaskMetricsSourceTest extends TestCase
         $sprint = Sprint::factory()->create(['number' => 42, 'starts_on' => '2026-12-01', 'ends_on' => '2026-12-11']);
         $item = Task::factory()->inBoard(TaskBoard::Backlog)->create(['estimate_hours' => 5]);
         $this->travelTo(Carbon::parse('2026-12-01 10:00:00', 'America/Sao_Paulo'));
-        app(TaskFlow::class)->toExecution($item, null, $sprint, User::factory()->create());
+        app(TaskFlow::class)->plan($item, $sprint, User::factory()->create());
         $this->travelTo(Carbon::parse('2026-12-01 15:00:00', 'America/Sao_Paulo'));
         $item->update(['status' => 'Implementado', 'real_hours' => 4]);
         $this->travelTo(Carbon::parse('2026-12-02 12:00:00', 'America/Sao_Paulo'));

@@ -48,7 +48,7 @@ class McpOwnTasksTest extends TestCase
         config(['metrics.tasks_source' => 'metrics']);
         Http::preventStrayRequests();
         Notification::fake();
-        foreach (['Backlog', 'A fazer', 'Em andamento', 'Em análise'] as $position => $label) {
+        foreach (['Backlog', 'Em andamento', 'Ag. Validação'] as $position => $label) {
             TaskFieldOption::create(['field' => 'status', 'board' => null, 'label' => $label, 'position' => $position]);
         }
         foreach (['Planejada', 'Não Planejado'] as $position => $label) {
@@ -114,7 +114,7 @@ class McpOwnTasksTest extends TestCase
         Sprint::factory()->create(['number' => 20, 'name' => 'Sprint 20']);
 
         OwnTasksTestServer::actingAs($this->editor())->tool(TaskOptionsTool::class, ['board' => 'tarefas'])->assertOk()
-            ->assertSee(['"nome":"Tarefas"', '"options":["Backlog","A fazer","Em andamento","Em análise"]', '"name":"Carla Editora"', '"name":"Sprint 20"', 'data AAAA-MM-DD']);
+            ->assertSee(['"nome":"Tarefas"', '"options":["Backlog","Em andamento","Ag. Validação"]', '"name":"Carla Editora"', '"name":"Sprint 20"', 'data AAAA-MM-DD']);
     }
 
     public function test_create_task_creates_the_own_task_with_defaults_and_the_token_person_as_author(): void
@@ -126,7 +126,7 @@ class McpOwnTasksTest extends TestCase
             ->assertOk()->assertSee(['"created":true', '"board":"tarefas"', '"defaults":["Status","Sprints","Planejada"]']);
 
         $task = Task::query()->sole();
-        $this->assertSame(['Exportar jornada em PDF', 'A fazer', 'Não Planejado', 'Alta', 8.0, $editor->id], [$task->name, $task->status, $task->planned, $task->priority, (float) $task->estimate_hours, $task->created_by]);
+        $this->assertSame(['Exportar jornada em PDF', 'Backlog', 'Não Planejado', 'Alta', 8.0, $editor->id], [$task->name, $task->status, $task->planned, $task->priority, (float) $task->estimate_hours, $task->created_by]);
         $this->assertSame([$sprint->id], $task->sprints()->pluck('sprints.id')->all());
         $this->assertSame($editor->id, $task->events()->where('field', 'created')->value('user_id'));
         $this->assertSame($editor->id, $task->events()->where('field', 'sprints')->value('user_id'));
@@ -239,10 +239,10 @@ class McpOwnTasksTest extends TestCase
         $task = Task::factory()->create(['estimate_hours' => null, 'description' => "Cliente pediu exportar.\nUrgente."]);
 
         OwnTasksTestServer::actingAs($editor)->tool(PublishScopeTool::class, ['task_id' => $task->id, 'scope' => "## Objetivo\nExportar.\n\n## Requisitos\n- RN01 exportar CSV", 'hours' => 12, 'responsible' => 'ana souza'])
-            ->assertOk()->assertSee(['"acao":"preenchida"', 'alterado para Em análise', 'preenchida (12h)', 'preenchido (Ana Souza)', '"completo":true']);
+            ->assertOk()->assertSee(['"acao":"preenchida"', 'alterado para Ag. Validação', 'preenchida (12h)', 'preenchido (Ana Souza)', '"completo":true']);
 
         $task->refresh();
-        $this->assertSame(['Em análise', 12.0, [$ana->id]], [$task->status, (float) $task->estimate_hours, $task->assignees()->pluck('users.id')->all()]);
+        $this->assertSame(['Ag. Validação', 12.0, [$ana->id]], [$task->status, (float) $task->estimate_hours, $task->assignees()->pluck('users.id')->all()]);
         $this->assertStringStartsWith('<p><strong>Escopo Funcional V1</strong></p>', (string) $task->description);
         $this->assertStringContainsString('RN01 exportar CSV', (string) $task->description);
         $this->assertStringEndsWith('<h2>📝 Descrição original</h2>Cliente pediu exportar.<br>Urgente.', (string) $task->description);
@@ -270,36 +270,6 @@ class McpOwnTasksTest extends TestCase
         OwnTasksTestServer::actingAs($editor)->tool(PublishScopeTool::class, ['task_id' => $task->id, 'scope' => 'Novo'])
             ->assertHasErrors(['A task já tem um Escopo Funcional V1. Para corrigir, revise com o usuário e informe replace_existing=true.']);
         $this->assertNull($task->refresh()->description);
-    }
-
-    public function test_publish_scope_keeps_the_status_of_a_task_in_an_open_sprint(): void
-    {
-        $task = Task::factory()->create(['status' => 'A fazer']);
-        $task->sprints()->attach(Sprint::factory()->create(['number' => 20]));
-
-        OwnTasksTestServer::actingAs($this->editor())->tool(PublishScopeTool::class, ['task_id' => $task->id, 'scope' => 'Escopo'])
-            ->assertOk()->assertSee(['não alterado: a task está numa sprint', '"completo":false']);
-
-        $task->refresh();
-        $this->assertSame('A fazer', $task->status);
-        $this->assertStringStartsWith('<p><strong>Escopo Funcional V1</strong></p>', (string) $task->description);
-    }
-
-    public function test_list_tasks_filters_archived_tasks_with_three_options_and_the_old_boolean(): void
-    {
-        Task::factory()->create(['name' => 'Ativa']);
-        Task::factory()->create(['name' => 'Guardada', 'archived_at' => now()]);
-        $reader = User::factory()->withScreens(Screen::RawData)->withTaskPermissions(['view'])->create();
-        $list = fn (array $arguments) => OwnTasksTestServer::actingAs($reader)->tool(ListTasksTool::class, $arguments)->assertOk();
-
-        $list([])->assertSee(['"total":1', 'Ativa'])->assertDontSee('Guardada');
-        $list(['archived' => 'active'])->assertSee(['"total":1', 'Ativa'])->assertDontSee('Guardada');
-        $list(['archived' => 'only'])->assertSee(['"total":1', 'Guardada'])->assertDontSee('Ativa');
-        $list(['archived' => 'all'])->assertSee(['"total":2', 'Ativa', 'Guardada']);
-        $list(['archived' => true])->assertSee(['"total":1', 'Guardada'])->assertDontSee('Ativa');
-        $list(['archived' => false])->assertSee(['"total":1', 'Ativa'])->assertDontSee('Guardada');
-        OwnTasksTestServer::actingAs($reader)->tool(ListTasksTool::class, ['archived' => 'lixeira'])
-            ->assertHasErrors(['Informe as arquivadas como active']);
     }
 
     public function test_monday_card_reads_the_task_with_the_demand_chain(): void

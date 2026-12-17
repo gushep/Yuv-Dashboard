@@ -18,7 +18,7 @@ use RuntimeException;
  * grupo de status, totais por quadro e demandas únicas (cards ligados contam uma vez).
  */
 #[Name('client-report')]
-#[Description('Relatório por cliente desde uma sprint (padrão: 16): para cada cliente, demandas do Funil de Demandas e do Backlog, tarefas (sem suporte) e suporte do quadro Tarefas por grupo de status (pendente, planejado, andamento, concluido, removido; regra dos 12 status oficiais), totais por quadro e demandas únicas. Tarefas entram se passaram pela sprint informada ou posterior (sem sprint, se criadas a partir do início dela); Funil e Backlog entram se criados a partir do início da sprint ou ligados a uma tarefa do período. Card sem cliente herda o cliente de outro card da mesma demanda. Status de hoje (fotografia atual).')]
+#[Description('Relatório por cliente desde uma sprint (padrão: 16): para cada cliente, demandas do Funil de Demandas e do Backlog, tarefas (sem suporte) e suporte do quadro Tarefas por grupo de status (pendente, andamento, teste, concluido, removido), totais por quadro e demandas únicas. Tarefas entram se passaram pela sprint informada ou posterior (sem sprint, se criadas a partir do início dela); Funil e Backlog entram se criados a partir do início da sprint ou ligados a uma tarefa do período. Card sem cliente herda o cliente de outro card da mesma demanda. Status de hoje (fotografia atual).')]
 #[IsReadOnly]
 class ClientReportTool extends BoardQueryTool
 {

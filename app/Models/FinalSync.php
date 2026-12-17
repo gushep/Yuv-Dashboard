@@ -8,9 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * Sincronização final com o Monday: trazia todos os dados uma última vez (só leitura no Monday). Está BLOQUEADA de forma
- * definitiva desde a simplificação para os 12 status (16/12/2026): reimportar do Monday traria de volta os status antigos
- * e sobrescreveria o que mudou no Metrics. Os registros ficam só como histórico das execuções feitas antes do bloqueio.
+ * Sincronização final com o Monday: traz todos os dados uma última vez (só leitura no Monday). O botão das Configurações
+ * grava o pedido como pendente e o agendador (metrics:final-sync --pending) executa; pela linha de comando roda na hora.
  *
  * @property int $id
  * @property int|null $requested_by
@@ -32,9 +31,6 @@ class FinalSync extends Model
     public const SUCCEEDED = 'succeeded';
 
     public const FAILED = 'failed';
-
-    /** Motivo do bloqueio, mostrado no comando, na API e no botão das Configurações. */
-    public const BLOCKED_MESSAGE = 'A sincronização final com o Monday está bloqueada de forma definitiva desde a simplificação para os 12 status (16/12/2026): o Metrics é a única fonte das tasks e reimportar do Monday traria de volta os status antigos.';
 
     /**
      * Etapas, na ordem, com o comando e os argumentos de cada uma. A importação sem --only roda todas as etapas
@@ -62,18 +58,6 @@ class FinalSync extends Model
     public function requester(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requested_by');
-    }
-
-    /**
-     * Recusa os pedidos que ficaram pendentes antes do bloqueio, com o motivo, para nada mais rodar a partir deles.
-     *
-     * @return int pedidos recusados
-     */
-    public static function refusePending(): int
-    {
-        return self::query()->where('status', self::PENDING)->update([
-            'status' => self::FAILED, 'finished_at' => now(), 'current_step' => null, 'error' => self::BLOCKED_MESSAGE,
-        ]);
     }
 
     /** Pedido ainda não concluído (pendente ou em execução). */

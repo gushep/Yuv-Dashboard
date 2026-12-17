@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\MondayConnection;
-use App\Models\TaskEvent;
 use App\Services\MondayService;
 use App\Services\SprintTimeline;
 use App\Support\SprintRules;
@@ -172,31 +171,6 @@ class SprintTimelineTest extends TestCase
         $this->assertCount(15, $samples);
         $this->assertSame(2, array_sum($samples));
         $this->assertSame(1, max($samples));
-    }
-
-    public function test_status_migration_events_are_not_deliveries_and_keep_the_status_age_and_the_old_name_in_closed_sprints(): void
-    {
-        $event = fn (string $task, string $at, string $from, string $to, string $source = 'metrics'): TaskEvent => new TaskEvent([
-            'task_id' => $task, 'field' => 'status', 'from_value' => $from, 'to_value' => $to, 'source' => $source, 'occurred_at' => $at,
-        ]);
-        $card = fn (string $id, string $status): array => ['Id' => $id, 'Nome' => "Card {$id}", 'Sprint' => 30, 'Status' => $status, 'Tipo' => 'Melhoria', 'Planejada' => 'Planejada'];
-        $timeline = new SprintTimeline(['source' => 'metrics', 'rows' => [$card('1', 'Em andamento'), $card('2', 'Concluído'), $card('3', 'Concluído')]], [], [
-            new TaskEvent(['task_id' => '1', 'field' => 'created', 'source' => 'metrics', 'occurred_at' => '2026-10-01T12:00:00Z']),
-            $event('1', '2026-10-02T12:00:00Z', 'Pronto para começar', 'Em progresso'),
-            $event('2', '2026-10-05T12:00:00Z', 'Em progresso', 'Implementado'),
-            $event('1', '2026-10-06T12:00:00Z', 'Em progresso', 'Em andamento', SprintTimeline::MIGRATION_SOURCE),
-            $event('2', '2026-10-06T12:00:00Z', 'Implementado', 'Concluído', SprintTimeline::MIGRATION_SOURCE),
-            $event('3', '2026-10-06T12:00:00Z', 'QA - Aprovado', 'Concluído', SprintTimeline::MIGRATION_SOURCE),
-        ]);
-
-        // Só a entrega real de 05/10 conta; o dia da migração (06/10) fica sem pico.
-        $this->assertSame([0, 1, 0, 0], $timeline->dailyThroughput(60, '2026-10-08'));
-        $age = collect($timeline->statusAges(30, '2026-10-08'))->firstWhere('id', '1');
-        $this->assertSame(['2026-10-02', 4], [$age['since'], $age['workingDays']]);
-        $this->assertSame('2026-10-05', $timeline->enteredStatusAt('2', 'Concluído', SprintRules::endOfDay('2026-10-08'))->toDateString());
-        // A sprint encerrada antes da migração continua lendo o nome antigo.
-        $this->assertSame('QA - Aprovado', $timeline->stateAt('3', SprintRules::endOfDay('2026-10-05'))['Status']);
-        $this->assertSame('Concluído', $timeline->stateAt('3', SprintRules::endOfDay('2026-10-07'))['Status']);
     }
 
     public function test_sync_reads_status_labels_and_sprint_item_ids_used_by_the_history(): void

@@ -7,7 +7,6 @@ use App\Models\Task;
 use App\Models\TaskFieldOption;
 use App\Models\User;
 use App\Support\SprintRules;
-use App\Support\TaskStatuses;
 use App\TaskBoard;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -21,12 +20,7 @@ class TaskSnapshotService
         return config('metrics.tasks_source', 'monday') === 'metrics';
     }
 
-    /**
-     * Linhas das sprints e, para o Planning Poker, o backlog: só as tasks sem sprint no status Backlog (ou num nome
-     * antigo que vira Backlog, como "Próx. Sprint"), as prontas para planning.
-     *
-     * @return array<string, mixed>
-     */
+    /** @return array<string, mixed> */
     public function snapshot(): array
     {
         $tasks = $this->tasks()->where('board', TaskBoard::Tasks)->whereNull('archived_at')->get();
@@ -40,7 +34,7 @@ class TaskSnapshotService
                 $skipped++;
                 if (SprintRules::normalize((string) $task->type) === 'suporte') {
                     $unassignedSupport[] = [...$row, 'Sprint' => null];
-                } elseif (TaskStatuses::canonical($task->status) === TaskStatuses::BACKLOG) {
+                } elseif (SprintRules::isNotStarted($task->status ?? '')) {
                     $backlog[] = [...$row, 'Sprint' => null];
                 }
 
@@ -48,12 +42,6 @@ class TaskSnapshotService
             }
             foreach ($task->sprints as $sprint) {
                 $rows[] = [...$row, 'Sprint' => $sprint->number];
-            }
-        }
-        $planningCards = $this->tasks()->where('board', TaskBoard::Backlog)->whereNull('archived_at')->doesntHave('sprints')->get();
-        foreach ($planningCards as $task) {
-            if (TaskStatuses::canonical($task->status) === TaskStatuses::BACKLOG && SprintRules::normalize((string) $task->type) !== 'suporte') {
-                $backlog[] = [...$this->row($task, $taskListUrl, $linkedNames), 'Sprint' => null];
             }
         }
         $sprints = Sprint::query()->orderBy('number')->get();

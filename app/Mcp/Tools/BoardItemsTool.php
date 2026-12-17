@@ -18,7 +18,7 @@ use RuntimeException;
  * mudou entre uma página e outra, a listagem precisa recomeçar, para não pular nem repetir cards.
  */
 #[Name('board-items')]
-#[Description('Lista os cards dos quadros Funil de Demandas, Backlog e Tarefas, com cliente, status como está no card e grupo de status (pendente, planejado, andamento, concluido, removido), tipo, responsável, prioridade, sprints, data de criação, horas, vínculos e demandId (a demanda a que o card pertence). Filtros por quadro, cliente, status, grupo de status, tipo, responsável, sprint, data de criação e nome. Paginada: page_size padrão 200, máximo 500; enquanto houver next_cursor, chame de novo com cursor para buscar a próxima página. Para contagens, prefira board-summary ou client-report, que agrupam no servidor.')]
+#[Description('Lista os cards dos quadros Funil de Demandas, Backlog e Tarefas, com cliente, status original e grupo de status, tipo, responsável, prioridade, sprints, data de criação, horas, vínculos e demandId (a demanda a que o card pertence). Filtros por quadro, cliente, status, grupo de status, tipo, responsável, sprint, data de criação e nome. Paginada: page_size padrão 200, máximo 500; enquanto houver next_cursor, chame de novo com cursor para buscar a próxima página. Para contagens, prefira board-summary ou client-report, que agrupam no servidor.')]
 #[IsReadOnly]
 class BoardItemsTool extends BoardQueryTool
 {

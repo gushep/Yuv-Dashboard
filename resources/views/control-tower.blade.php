@@ -12,7 +12,7 @@
       <div class="tower-facts">
         <div data-indicator="days"><span>Dias úteis restantes</span><strong id="tower-days"></strong></div>
         <div data-indicator="commitment"><span>Compromisso concluído</span><strong id="tower-commitment"></strong></div>
-        <div data-indicator="implemented"><span>Tasks concluídas</span><strong id="tower-scope"></strong></div>
+        <div data-indicator="implemented"><span>Tasks implementadas</span><strong id="tower-scope"></strong></div>
         <div data-indicator="notStarted"><span>Não iniciados</span><strong id="tower-not-started"></strong></div>
         <div data-indicator="inProgress"><span>Em andamento</span><strong id="tower-in-progress"></strong></div>
       </div>

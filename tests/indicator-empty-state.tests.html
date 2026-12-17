@@ -20,7 +20,6 @@
       return source.slice(start,end+2);
     };
     const app=new Function(`
-      const RAW_IS_BOARD=false;
       const DATA=[],SPRINTS=[],charts={};let currentPage='dashboard',currentSprint=null;
       const ALLOWED_SCREENS=['dashboard','sprint'],PAL=[],FONT={};
       const SprintRules={isRemoved:()=>false,isExcludedPerson:()=>false,isDone:()=>false};
@@ -66,9 +65,7 @@
     check('Sprint vazia destrói gráficos e limpa KPIs e tabela anteriores',sprintChart.destroyed && !app.charts.sStatus && !document.getElementById('sprint-kpis').childNodes.length && !document.getElementById('sprint-table-wrap').childNodes.length);
     check('Limpar Sprint preserva gráficos do Dashboard',!app.charts.cConclusion.destroyed);
     app.setRows([{...task,Sprint:43}]);app.navigate('sprint',42,{history:'none'});
-    check('Sprint escolhida continua vazia quando só outra sprint tem dados',sprint.querySelector('[data-indicators-content]').hidden && !sprint.querySelector('[data-indicators-empty]').hidden);
-    app.navigate('sprint',43,{history:'none'});
-    check('Sprint se recupera ao escolher a sprint com dados',!sprint.querySelector('[data-indicators-content]').hidden && sprint.querySelector('[data-indicators-empty]').hidden && document.getElementById('sprint-kpis').textContent.includes('1') && app.charts.sStatus!==sprintChart);
+    check('Sprint se recupera e abre uma seleção válida quando os dados voltam',!sprint.querySelector('[data-indicators-content]').hidden && sprint.querySelector('[data-indicators-empty]').hidden && document.getElementById('sprint-kpis').textContent.includes('1') && app.charts.sStatus!==sprintChart);
     document.getElementById('test-result').textContent=checks.join('\n')+'\nALL PASSED';
   } catch(error) {
     document.getElementById('test-result').textContent=checks.join('\n')+'\nFAIL '+error.message;

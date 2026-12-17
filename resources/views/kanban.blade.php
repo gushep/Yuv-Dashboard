@@ -3,9 +3,8 @@
      pessoais), filtro avançado, filtro por pessoa, busca, ocultar colunas, agrupar e classificar, grupos de sprint com
      "Concluir sprint". As colunas da tabela vêm de public/board-columns.js. Os dados vêm de /api/tasks,
      /api/task-field-options, /api/task-saved-views e /api/sprints; o que cada pessoa pode fazer vem das permissões das
-     tasks. A gestão das sprints fica na tela Sprints. data-sprint-statuses: os status que um card em sprint pode ter
-     (App\Support\TaskStatuses::SPRINT), únicos no seletor de status das visões Sprint atual e Suporte. --}}
-<div class="page kb-page" id="page-raw" data-sprint-statuses="{{ json_encode(App\Support\TaskStatuses::SPRINT, JSON_UNESCAPED_UNICODE) }}">
+     tasks. A gestão das sprints fica na tela Sprints. --}}
+<div class="page kb-page" id="page-raw">
   <section class="tcard" id="kb-tasks">
     <div class="tbar">
       <span class="tcnt" id="kb-count"></span>
@@ -27,11 +26,7 @@
       <button type="button" class="kb-tool" data-kb-pop="sort" id="kb-tool-sort" aria-haspopup="dialog">⇅ Classificar</button>
       <button type="button" class="kb-tool kb-table-only" data-kb-pop="hide" id="kb-tool-hide" aria-haspopup="dialog">◌ Ocultar</button>
       <button type="button" class="kb-tool kb-table-only" data-kb-pop="group" id="kb-tool-group" aria-haspopup="dialog">▤ Agrupar por</button>
-      <select class="kb-select" id="kb-f-archived" aria-label="Arquivadas" title="Arquivadas">
-        <option value="active">Não arquivadas</option>
-        <option value="only">Só arquivadas</option>
-        <option value="all">Todas</option>
-      </select>
+      <label class="tv-check"><input type="checkbox" id="kb-f-archived"> Arquivadas</label>
       <button type="button" class="raw-clear" id="kb-clear" hidden>Limpar filtros</button>
       <button type="button" class="raw-clear" id="kb-view-restore" hidden title="Descarta os seus ajustes e volta ao que está salvo na visão">Restaurar visão</button>
       <button type="button" class="kb-btn kb-primary" id="kb-view-save" hidden>Salvar a esta visualização</button>

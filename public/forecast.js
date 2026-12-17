@@ -9,7 +9,7 @@ window.Forecast = (() => {
   function blocker(row) {
     const text = String(row.Impedimento || '').trim();
     if (text && !['nao','nenhum','sem impedimento','sem bloqueio','false','0','desbloqueado'].includes(normalize(text))) return text;
-    return SprintRules.isBlocked(row.Status) ? `Status: ${row.Status}` : '';
+    return ['parado','bloqueado','impedido','limitacao externa'].includes(normalize(row.Status)) ? `Status: ${row.Status}` : '';
   }
   const state = {active:false, sprint:null, developer:'all', reference:null, expanded:new Set(), overrides:{}, reserves:{}, defaultReserve:0, loaded:false, error:'', syncError:'', loading:false};
   const labels = {over:'Acima da capacidade', limit:'No limite', unknown:'Sem previsão', within:'Dentro da capacidade', low:'Baixa carga prevista', empty:'Sem demandas abertas'};

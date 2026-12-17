@@ -47,7 +47,7 @@ class BoardAutomationEngineTest extends TestCase
         BoardAutomation::query()->where('board', 'tarefas')->where('name', 'Data de início ao entrar em andamento')->update(['enabled' => false]);
         $task = Task::factory()->create(['status' => 'Backlog']);
 
-        $task->update(['status' => 'Em andamento']);
+        $task->update(['status' => 'Em progresso']);
 
         $this->assertNull($task->fresh()->starts_on);
     }
@@ -64,25 +64,23 @@ class BoardAutomationEngineTest extends TestCase
     public function test_status_rule_from_monday_records_the_person_change_and_then_the_automation_change(): void
     {
         $user = User::factory()->create();
-        BoardAutomation::factory()->triggeredBy(['type' => 'status_changed', 'to' => ['Em QA'], 'on_create' => false])
-            ->doing([['type' => 'set_field', 'field' => 'status', 'value' => 'Concluído']])->create();
-        $task = Task::factory()->create(['status' => 'Em andamento']);
+        $task = Task::factory()->create(['status' => 'QA - Testes']);
 
         $this->actingAs($user);
-        app(TaskService::class)->update($task, ['status' => 'Em QA'], $user);
+        app(TaskService::class)->update($task, ['status' => 'QA - Aprovado'], $user);
 
-        $this->assertSame('Concluído', $task->fresh()->status);
+        $this->assertSame('CR - Aguardando', $task->fresh()->status);
         $events = $task->events()->where('field', 'status')->get();
-        $this->assertSame([['Em andamento', 'Em QA', 'metrics'], ['Em QA', 'Concluído', 'automation']],
+        $this->assertSame([['QA - Testes', 'QA - Aprovado', 'metrics'], ['QA - Aprovado', 'CR - Aguardando', 'automation']],
             $events->map(fn ($event): array => [$event->from_value, $event->to_value, $event->source])->all());
         $this->assertSame($user->id, $events[1]->user_id);
     }
 
     public function test_status_rule_fills_another_field_in_the_same_save(): void
     {
-        $task = Task::factory()->create(['status' => 'Em QA', 'rework' => false]);
+        $task = Task::factory()->create(['status' => 'QA - Testes', 'rework' => false]);
 
-        $task->update(['status' => 'Em andamento']);
+        $task->update(['status' => 'QA - Reprovado']);
 
         $this->assertTrue($task->fresh()->rework);
         $this->assertSame('automation', $task->events()->where('field', 'rework')->sole()->source);
@@ -122,7 +120,7 @@ class BoardAutomationEngineTest extends TestCase
     {
         $dev = User::factory()->create();
         BoardAutomation::factory()->triggeredBy(['type' => 'assignee_added', 'user_id' => $dev->id])
-            ->doing([['type' => 'set_field', 'field' => 'status', 'value' => 'Em andamento']])->create();
+            ->doing([['type' => 'set_field', 'field' => 'status', 'value' => 'Em progresso']])->create();
         $task = Task::factory()->create(['status' => 'Backlog']);
 
         $task->syncAssignees([User::factory()->create()->id]);
@@ -131,7 +129,7 @@ class BoardAutomationEngineTest extends TestCase
         $task->syncAssignees([$dev->id]);
         $task->refresh();
 
-        $this->assertSame(['Em andamento', '2026-12-03'], [$task->status, $task->starts_on->toDateString()]);
+        $this->assertSame(['Em progresso', '2026-12-03'], [$task->status, $task->starts_on->toDateString()]);
         $this->assertSame(['automation', 'automation'], [
             $task->events()->where('field', 'status')->sole()->source,
             $task->events()->where('field', 'starts_on')->sole()->source,
@@ -268,12 +266,12 @@ class BoardAutomationEngineTest extends TestCase
 
     public function test_changes_coming_from_monday_only_get_the_same_save_fields(): void
     {
-        $task = Task::factory()->create(['status' => 'Em andamento', 'starts_on' => '2026-12-01', 'rework' => false]);
+        $task = Task::factory()->create(['status' => 'QA - Testes', 'rework' => false]);
 
-        MondayMirror::withoutMirroring(fn () => $task->update(['status' => 'Em QA']));
-        MondayMirror::withoutMirroring(fn () => $task->update(['status' => 'Em andamento']));
+        MondayMirror::withoutMirroring(fn () => $task->update(['status' => 'QA - Aprovado']));
+        MondayMirror::withoutMirroring(fn () => $task->update(['status' => 'QA - Reprovado']));
 
-        $this->assertSame('Em andamento', $task->fresh()->status);
+        $this->assertSame('QA - Reprovado', $task->fresh()->status);
         $this->assertTrue($task->fresh()->rework);
         $this->assertSame(0, TaskAutomationRun::query()->count());
     }

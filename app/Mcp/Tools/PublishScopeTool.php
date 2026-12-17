@@ -14,7 +14,6 @@ use App\Screen;
 use App\Services\MondayService;
 use App\Services\TaskService;
 use App\Support\SprintRules;
-use App\Support\TaskStatuses;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\JsonSchema\Types\Type;
 use Illuminate\Support\Facades\Cache;
@@ -30,12 +29,12 @@ use RuntimeException;
 
 /**
  * Publica o Escopo Funcional V1 no card do Monday (Backlog, Tarefas ou Funil de Demandas): comentário assinado com o
- * nome de quem pediu, status "Em análise" e estimativa/responsável só onde estiverem vazios. Um card tem um
+ * nome de quem pediu, status de validação do quadro e estimativa/responsável só onde estiverem vazios. Um card tem um
  * único Escopo V1: publicar de novo substitui o comentário existente. Exige a permissão "Atualizar cards" (a mesma
  * das edições de card na tela Tarefas, onde ficam as abas Backlog e Funil).
  */
 #[Name('publish-scope')]
-#[Description('Publica no card do Monday o Escopo Funcional V1 revisado pelo usuário. Use SOMENTE quando o usuário pedir explicitamente a publicação. Cria o comentário (ou substitui o Escopo V1 que já existir no card), muda o status para "Em análise" e preenche estimativa e responsável apenas se estiverem vazios. Exige a permissão de atualizar cards.')]
+#[Description('Publica no card do Monday o Escopo Funcional V1 revisado pelo usuário. Use SOMENTE quando o usuário pedir explicitamente a publicação. Cria o comentário (ou substitui o Escopo V1 que já existir no card), muda o status para o de validação do quadro e preenche estimativa e responsável apenas se estiverem vazios. Exige a permissão de atualizar cards.')]
 #[IsReadOnly(false)]
 #[IsDestructive(true)]
 class PublishScopeTool extends Tool
@@ -51,7 +50,7 @@ class PublishScopeTool extends Tool
     public function description(): string
     {
         return OwnTasks::enabled()
-            ? 'Publica na task do Metrics (Funil, Backlog ou Tarefas) o Escopo Funcional V1 revisado pelo usuário. Use SOMENTE quando o usuário pedir explicitamente a publicação. Identifique a task por task_id (ou item_id do Monday). Grava o escopo, com os requisitos, na DESCRIÇÃO da task (nunca em comentário); o texto que a descrição já tinha fica no fim, em "Descrição original". Com replace_existing, substitui o Escopo V1 da descrição. Muda o status para "Em análise" (a validação do escopo pelo PO; numa task ligada a sprint aberta o status não muda, porque a sprint só aceita os status operacionais) e preenche tempo estimado e responsável apenas se estiverem vazios; tudo fica no histórico da task. Exige permissão de comentar e editar no quadro.'
+            ? 'Publica na task do Metrics (Funil, Backlog ou Tarefas) o Escopo Funcional V1 revisado pelo usuário. Use SOMENTE quando o usuário pedir explicitamente a publicação. Identifique a task por task_id (ou item_id do Monday). Grava o escopo, com os requisitos, na DESCRIÇÃO da task (nunca em comentário); o texto que a descrição já tinha fica no fim, em "Descrição original". Com replace_existing, substitui o Escopo V1 da descrição. Muda o status para o de validação do quadro e preenche tempo estimado e responsável apenas se estiverem vazios; tudo fica no histórico da task. Exige permissão de comentar e editar no quadro.'
             : parent::description();
     }
 
@@ -138,8 +137,8 @@ class PublishScopeTool extends Tool
     }
 
     /**
-     * Publicação na task própria: o escopo vai para a descrição (comentários ficam só para a conversa), com o status
-     * "Em análise" e tempo estimado/responsável só onde estiverem vazios, numa única edição (histórico assinado
+     * Publicação na task própria: o escopo vai para a descrição (comentários ficam só para a conversa), com o status de
+     * validação do quadro e tempo estimado/responsável só onde estiverem vazios, numa única edição (histórico assinado
      * pela pessoa do token).
      */
     private function handleOwn(Request $request): Response
@@ -185,7 +184,7 @@ class PublishScopeTool extends Tool
         if (($inDescription || $legacyComment) && ! ($data['replace_existing'] ?? false)) {
             return Response::error('A task já tem um Escopo Funcional V1. Para corrigir, revise com o usuário e informe replace_existing=true.');
         }
-        $validation = ConsultingBoards::VALIDATION_STATUS;
+        $validation = (new ConsultingBoards(MondayConnection::current()))->config($task->board->value)['validationLabel'];
         $result = [
             ...OwnTasks::summary($task),
             'quadro' => $task->board->label(),
@@ -193,14 +192,11 @@ class PublishScopeTool extends Tool
         ];
 
         $changes = ['description' => $this->scopeDescription($data['scope'], $this->originalDescription($current, $inDescription))];
-        $result['status'] = match (true) {
-            $task->status === $validation => "mantido ({$validation})",
-            ! TaskFieldOption::allows('status', $task->board, $validation) => "não alterado: o status {$validation} não é uma opção válida",
-            $this->inOpenSprint($task) => 'não alterado: a task está numa sprint, que só aceita os status operacionais ('.implode(', ', TaskStatuses::SPRINT)."); tire da sprint antes de mandar para {$validation}",
-            default => "alterado para {$validation}",
-        };
-        if (str_starts_with($result['status'], 'alterado')) {
+        if (TaskFieldOption::allows('status', $task->board, $validation)) {
             $changes['status'] = $validation;
+            $result['status'] = "alterado para {$validation}";
+        } else {
+            $result['status'] = "não alterado: o status {$validation} não é uma opção válida";
         }
         $result['estimativa'] = match (true) {
             $task->estimate_hours !== null => 'mantida ('.(float) $task->estimate_hours.'h, já preenchida)',
@@ -220,16 +216,6 @@ class PublishScopeTool extends Tool
         Log::info('Escopo publicado pelo MCP', ['user_id' => $user->id, 'task_id' => $task->id, 'result' => $result]);
 
         return Response::json($result);
-    }
-
-    /**
-     * Se a task está ligada a uma sprint ainda aberta: ali só valem os 6 status operacionais, e "Em análise" não é um
-     * deles. A publicação não tira o card da sprint por conta própria.
-     */
-    private function inOpenSprint(Task $task): bool
-    {
-        return ! TaskStatuses::allowedInSprint(ConsultingBoards::VALIDATION_STATUS)
-            && $task->sprints()->whereNull('sprints.completed_at')->exists();
     }
 
     /**

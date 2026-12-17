@@ -8,8 +8,7 @@ use Illuminate\Http\JsonResponse;
 
 /**
  * "Alterar campo" da seleção em massa da tela Tarefas (TaskBulkUpdater): grava o mesmo valor em cada task que a pessoa
- * pode editar e devolve o resumo com as atualizadas e as puladas (com o motivo). Status que tira card de sprint
- * responde 409 (`leaves_sprint`) até vir `confirm_leave_sprint` = true.
+ * pode editar e devolve o resumo com as atualizadas e as puladas (com o motivo).
  */
 class TaskBulkUpdateController extends Controller
 {
@@ -21,7 +20,6 @@ class TaskBulkUpdateController extends Controller
             $request->validated('value'),
             $request->validated('mode', TaskBulkUpdater::MODES[0]),
             $request->user(),
-            $request->boolean('confirm_leave_sprint'),
         ));
     }
 }

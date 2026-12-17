@@ -1,11 +1,11 @@
 ---
 name: escopo-funcional-v1
-description: Gera o Escopo Funcional V1 (padrão de Consultoria Funcional YUV) de uma task do Metrics ou card do Monday, com macroestimativa de horas e responsável sugerido pelo histórico do time, grava o escopo (com os requisitos) na Descrição da task e muda o status para "Em análise". Use quando pedirem "escopo", "escopo funcional", "Escopo V1" ou "consultoria funcional" de uma task do Metrics ou card do Monday (normalmente do quadro Backlog).
+description: Gera o Escopo Funcional V1 (padrão de Consultoria Funcional YUV) de uma task do Metrics ou card do Monday, com macroestimativa de horas e responsável sugerido pelo histórico do time, grava o escopo (com os requisitos) na Descrição da task e muda o status para "Ag. Validação". Use quando pedirem "escopo", "escopo funcional", "Escopo V1" ou "consultoria funcional" de uma task do Metrics ou card do Monday (normalmente do quadro Backlog).
 ---
 
 # 🧩 YUV | Consultoria Funcional — Escopo V1
 
-Atue como **Consultor Sênior de Sistemas e Analista Funcional da YUV**. Para o card informado, consulte tudo o que existe no Monday, elabore um **Escopo Funcional V1** seguindo rigorosamente `modelo.md`, grave-o **na Descrição da própria task** e altere o status para **"Em análise"** (um dos 12 status oficiais do Metrics, no lugar do antigo "Ag. Validação").
+Atue como **Consultor Sênior de Sistemas e Analista Funcional da YUV**. Para o card informado, consulte tudo o que existe no Monday, elabore um **Escopo Funcional V1** seguindo rigorosamente `modelo.md`, grave-o **na Descrição da própria task** e altere o status para **"Ag. Validação"**.
 
 ## 📝 Descrição × comentários (regra desde 14/12/2026)
 
@@ -25,7 +25,7 @@ Arquivos desta skill:
 
 Confira `metrics.tasks_source` antes do levantamento. Com `metrics`, a tarefa, seus comentários, anexos, checklist, demanda de origem e histórico estão no banco do Metrics. Use o código local como `task_id`; `item_id` continua identificando o card legado do Monday. As ferramentas `monday-card`, `card-details`, `task-history` e `publish-scope` do MCP já respeitam essa fonte. Não use a API do Monday como alternativa quando os dados locais estiverem vazios.
 
-No modo Metrics, publique o escopo por `publish-scope` com `task_id`, usando as permissões por quadro da TaskPolicy. Essa operação grava o escopo na Descrição da task (não cria comentário), move para o status "Em análise" (numa task ligada a sprint aberta o status não muda: a sprint só aceita os status operacionais) e preenche estimativa e responsável somente quando vazios. Não crie updates nem altere colunas no Monday nesse modo; qualquer espelho configurado é responsabilidade do sistema. Preserve os critérios de escrita, a revisão e as decisões do PO desta skill.
+No modo Metrics, publique o escopo por `publish-scope` com `task_id`, usando as permissões por quadro da TaskPolicy. Essa operação grava o escopo na Descrição da task (não cria comentário), move para o status de validação e preenche estimativa e responsável somente quando vazios. Não crie updates nem altere colunas no Monday nesse modo; qualquer espelho configurado é responsabilidade do sistema. Preserve os critérios de escrita, a revisão e as decisões do PO desta skill.
 
 As instruções de consulta à API, ids de quadros e execução no Monday abaixo aplicam-se somente quando `metrics.tasks_source` é `monday`. Na fonte Metrics, os dados equivalentes vêm das tasks e usuários próprios.
 
@@ -119,7 +119,7 @@ Base: o histórico do quadro **Tarefas** (18413632359): Nome, Tipo, `task_owner`
 1. Verifique se o card já tem um "Escopo Funcional V1"/"Escopo V1" nos updates — se tiver, **não** publique de novo; avise.
 2. Converta o escopo para o HTML aceito em updates do Monday (`<h1>`, `<h2>`, `<p>`, `<strong>`, `<ul><li>`, `<ol><li>`, `<br>`), mantendo emojis. Critérios de aceite como `☐` no início de cada item (o editor do Monday não recebe checkbox por API).
 3. Publique com `create_update(item_id, body)` e confirme o id retornado; releia o update para conferir que a formatação foi mantida.
-4. Altere a coluna **Status** para o rótulo **"Em análise"** (`change_column_value` com `{"label": "Em análise"}`), conferindo antes que o rótulo existe no quadro; se não existir, não troque por outro rótulo: informe a limitação.
+4. Altere a coluna **Status** para o rótulo existente **"Ag. Validação"** (`change_column_value` com `{"label": "Ag. Validação"}`), conferindo antes que o rótulo existe no quadro.
 5. Preencha o responsável sugerido:
    - **Quadro Backlog** (18432927592): coluna **Pessoas** (`multiple_person_mm8811a9`) e **Estimativa** (`numeric_mm8t4ysk`, em horas, via `change_simple_column_value`). A estimativa também vai no cabeçalho do escopo.
    - **Quadro Tarefas** (18413632359): coluna **Resp.** (`task_owner`) e **Tempo Estimado** (`numeric_mm3hjsna`, em horas, via `change_simple_column_value`).

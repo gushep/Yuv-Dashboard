@@ -1,6 +1,5 @@
-/* Sincronização final com o Monday (Configurações). Bloqueada de vez desde a simplificação para os 12 status: com
- * `blocked` na resposta, o botão fica desabilitado com o motivo e só o último resultado aparece. O código do pedido fica
- * para o caso de a API voltar a aceitar. "Recarregar opções das colunas" continua (status: só os 12 oficiais). */
+/* Sincronização final com o Monday (Configurações): registra o pedido, que o agendador executa em até um minuto, e mostra
+ * o andamento e o último resultado. Enquanto há pedido em andamento, confere de novo a cada 10 segundos. */
 (() => {
   'use strict';
   const el = id => document.getElementById(id);
@@ -11,7 +10,7 @@
     const response = await fetch('/api/final-sync', { method, credentials: 'same-origin', headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '' }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
     if (response.status === 401) { location.assign('/login'); throw new Error('Entre novamente para continuar.'); }
     const result = await response.json().catch(() => ({}));
-    if (!response.ok && response.status !== 409 && response.status !== 423) throw new Error(result.message || 'Não foi possível consultar a sincronização final.');
+    if (!response.ok && response.status !== 409) throw new Error(result.message || 'Não foi possível consultar a sincronização final.');
     return result;
   }
   function message(text, kind = '') {
@@ -24,19 +23,6 @@
     const latest = data.latest;
     const run = el('final-sync-run');
     const again = el('final-sync-again');
-    if (data.blocked) {
-      // Bloqueada de vez (12 status): o botão fica desabilitado com o motivo; o resultado da última execução segue visível.
-      run.disabled = true;
-      run.textContent = 'Sincronização final bloqueada';
-      run.title = data.blockedReason || '';
-      again.hidden = true;
-      again.disabled = true;
-      message(data.blockedReason || 'A sincronização final com o Monday está bloqueada.');
-      el('final-sync-details').hidden = !latest?.output;
-      el('final-sync-output').textContent = latest?.output || '';
-      clearTimeout(state.timer);
-      return;
-    }
     run.disabled = data.inProgress || Boolean(data.lastSucceededAt);
     run.textContent = data.lastSucceededAt ? `Última sincronização: ${when(data.lastSucceededAt)}` : 'Sincronização final com o Monday';
     again.hidden = !data.lastSucceededAt;

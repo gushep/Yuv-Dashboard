@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\MondayConnection;
 use App\Models\TaskFieldOption;
-use App\Support\TaskStatuses;
 use App\TaskBoard;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -61,7 +60,7 @@ class TaskFieldOptionSyncTest extends TestCase
 
         $this->artisan('monday:sync-field-options')->assertSuccessful();
 
-        $this->assertSame(['Novo', 'Em análise', 'Backlog'], array_column(TaskFieldOption::labels('status', TaskBoard::Funnel), 'label'));
+        $this->assertSame(['Novo', 'Em análise', 'Refinar', 'Backlog', 'Em progresso'], array_column(TaskFieldOption::labels('status', TaskBoard::Funnel), 'label'));
         $this->assertSame(TaskFieldOption::labels('status', TaskBoard::Funnel), TaskFieldOption::labels('status', TaskBoard::Tasks));
         $this->assertSame([['label' => 'Bug', 'color' => '#e2445c'], ['label' => 'Melhoria', 'color' => '#00c875']], TaskFieldOption::labels('type'));
         $this->assertSame(['Alta', 'Crítica'], array_column(TaskFieldOption::labels('priority'), 'label'));
@@ -82,22 +81,7 @@ class TaskFieldOptionSyncTest extends TestCase
         $this->artisan('monday:sync-field-options')->assertSuccessful();
 
         $this->assertSame($total, TaskFieldOption::query()->count());
-        $this->assertSame(['Novo', 'Só no Metrics'], array_column(TaskFieldOption::labels('status'), 'label'));
-    }
-
-    public function test_old_statuses_archived_by_the_simplification_are_neither_recreated_nor_reactivated(): void
-    {
-        MondayConnection::current()->update(['board_id' => '18413632359', 'column_map' => ['Status' => 'status_mapped']]);
-        $archived = TaskFieldOption::factory()->create(['field' => 'status', 'board' => null, 'label' => 'Em progresso', 'archived_at' => now()]);
-        $this->fakeMonday();
-
-        $this->artisan('monday:sync-field-options')->assertSuccessful();
-
-        $this->assertNotNull($archived->fresh()->archived_at);
-        $this->assertSame(1, TaskFieldOption::query()->where('field', 'status')->where('label', 'Em progresso')->count());
-        $this->assertFalse(TaskFieldOption::query()->where('field', 'status')->whereIn('label', ['Refinar', 'Antigo', 'Não usar'])->exists());
-        $this->assertSame([], array_diff(TaskFieldOption::query()->where('field', 'status')->whereNull('archived_at')->pluck('label')->all(), TaskStatuses::OFFICIAL));
-        $this->assertTrue(TaskFieldOption::query()->where(['field' => 'type', 'label' => 'Melhoria'])->exists());
+        $this->assertSame(['Novo', 'Refinar', 'Não usar', 'Só no Metrics'], array_column(TaskFieldOption::labels('status'), 'label'));
     }
 
     public function test_a_board_deleted_on_monday_is_skipped_and_keeps_its_options(): void

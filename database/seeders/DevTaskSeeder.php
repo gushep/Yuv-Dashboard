@@ -7,7 +7,6 @@ use App\Models\Task;
 use App\Models\TaskFieldOption;
 use App\Models\User;
 use App\Support\SprintRules;
-use App\Support\TaskStatuses;
 use App\TaskBoard;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -19,7 +18,7 @@ use Illuminate\Support\Str;
 class DevTaskSeeder extends Seeder
 {
     private const OPTIONS = [
-        'status' => TaskStatuses::SPRINT,
+        'status' => ['Backlog', 'Pronto para começar', 'Em andamento', 'QA - Testes', 'QA - Reprovado', 'QA - Aprovado', 'Aguardando Deploy', 'Implementado'],
         'type' => ['Melhoria', 'Bug', 'Suporte'],
         'priority' => ['Baixa', 'Média', 'Alta'],
     ];
@@ -45,7 +44,7 @@ class DevTaskSeeder extends Seeder
                     'priority' => self::OPTIONS['priority'][$index % 3],
                     'planned' => 'Planejada',
                     'estimate_hours' => [2, 4, 8][$index % 3],
-                    'completed_on' => $status === TaskStatuses::DONE ? SprintRules::today() : null,
+                    'completed_on' => $status === 'Implementado' ? SprintRules::today() : null,
                     'position' => $index,
                 ]);
                 if ($task->wasRecentlyCreated) {
@@ -58,12 +57,12 @@ class DevTaskSeeder extends Seeder
 
     private function createMissingOptions(): void
     {
-        foreach ([...self::OPTIONS, 'status' => TaskStatuses::OFFICIAL] as $field => $labels) {
-            if (TaskFieldOption::labels($field) !== []) {
+        foreach (self::OPTIONS as $field => $labels) {
+            if (TaskFieldOption::labels($field, TaskBoard::Tasks) !== []) {
                 continue;
             }
             foreach ($labels as $position => $label) {
-                TaskFieldOption::firstOrCreate(['field' => $field, 'board' => null, 'label' => $label], ['position' => $position, 'color' => TaskStatuses::COLORS[$label] ?? null]);
+                TaskFieldOption::firstOrCreate(['field' => $field, 'board' => TaskBoard::Tasks->value, 'label' => $label], ['position' => $position]);
             }
         }
     }

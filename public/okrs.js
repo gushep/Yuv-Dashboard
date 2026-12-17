@@ -21,7 +21,7 @@ window.Okrs = (() => {
   const OBJECTIVE = 'Aumentar capacidade de entrega, reduzir retrabalho e melhorar previsibilidade das sprints e do backlog.';
   const KEY_RESULTS = [
     {key: 'productivity', title: 'Elevar a produtividade de desenvolvimento', target: 90, better: 'higher', goal: '≥ 90% dos cards da sprint entregues',
-      unit: 'card(s) entregue(s)', method: 'Cards com status Concluído (nas sprints antigas, Implementado) ÷ todos os cards da sprint (planejados, não planejados e suporte), sem os retirados (Cancelado; nas sprints antigas, também Descontinuado e Despriorizado). Em QA ainda não conta. Mesma conta da Conclusão do Dashboard.'},
+      unit: 'card(s) entregue(s)', method: 'Cards com status Implementado ÷ todos os cards da sprint (planejados, não planejados e suporte), sem os retirados (cancelado, descontinuado, despriorizado). Mesma conta da Conclusão do Dashboard.'},
     {key: 'rework', title: 'Manter retrabalho abaixo de 10%', target: 10, better: 'lower', goal: '≤ 10% dos cards com retrabalho',
       unit: 'card(s) com retrabalho', method: 'Cards com a coluna Retrabalho marcada ÷ todos os cards da sprint (planejados, não planejados e suporte), sem os retirados. Mesma conta do Dashboard.'},
     {key: 'backlog', title: 'Manter backlog preparado', target: 80, better: 'higher', goal: '≥ 80% da capacidade da sprint utilizada', hours: true,
@@ -403,7 +403,7 @@ window.Okrs = (() => {
   ];
   /**
    * Cards registrados na sprint por origem e entregues, com as contas do Dashboard: Suporte = Tipo Suporte; os demais
-   * se dividem pela coluna Planejada; entregues = status Concluído (nas sprints antigas, Implementado). Retirados (Cancelado etc.) ficam de fora.
+   * se dividem pela coluna Planejada; entregues = status Implementado. Retirados (cancelado etc.) ficam de fora.
    */
   function growthOf(sprint) {
     const rows = (typeof DATA === 'undefined' ? [] : DATA).filter(row => Number(row.Sprint) === Number(sprint));

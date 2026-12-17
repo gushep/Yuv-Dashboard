@@ -647,7 +647,7 @@ window.ItemDetail = (() => {
   /* ===================== Tasks próprias do Metrics (lista única: demanda, backlog e execução) ===================== */
 
   /** Etapa da task (`board` no JSON): só aparece no histórico ("alterou Etapa") e no rótulo do topo do modal. */
-  const STAGE_LABELS = {funil:'Triagem', backlog:'Roadmap/Backlog', tarefas:'Execução'};
+  const STAGE_LABELS = {funil:'Demanda', backlog:'Backlog', tarefas:'Execução'};
   const KIND_LABELS = {funil:'Demanda', backlog:'Item do backlog', tarefas:'Task'};
   const SOURCE_LABELS = {form:'Formulário', import:'Importação', automation:'Automação', monday:'Monday'};
   const FIELD_LABELS = {assignees:'Responsáveis', sprints:'Sprints', checklist:'Checklist'};
@@ -690,7 +690,7 @@ window.ItemDetail = (() => {
     Object.assign(ts, {id:String(id), task:null, error:'', deleted:false, busy:false, saving:false, editing:null, richEditing:null,
       options:null, columns:null, people:null, epics:null, sprints:null, comments:null, commentsRequest:0, commentsError:'', commentEditing:null, attachments:null, attachmentsError:'',
       uploading:'', checklist:null, checklistError:'', checklistEditing:null, time:null, timeError:'', timeBusy:false, history:[], historyPage:0, historyLastPage:1, historyTotal:0,
-      historyLoading:false, historyError:'', mention:null, mentionNames:new Map(), quickOpen:{}, fieldsOpen:null,
+      historyLoading:false, historyError:'', choosing:null, mention:null, mentionNames:new Map(), quickOpen:{}, fieldsOpen:null,
       draft:'', files:[], sending:false, preparing:false, pendingUpdateId:null, composerMessage:'', composerKind:''});
   }
   resetTaskState('');
@@ -758,7 +758,6 @@ window.ItemDetail = (() => {
     if (response.redirected && new URL(response.url).pathname === '/login') { location.assign('/login'); throw new Error('Sessão encerrada. Faça login novamente.'); }
     const result = await response.json().catch(() => null);
     if (!response.ok) {
-      if (response.status === 409 && result?.code === 'leaves_sprint') throw Object.assign(new Error(result.message), {leavesSprint:result});
       const validation = Object.values(result?.errors || {}).flat()[0];
       if (validation) throw new Error(validation);
       if (response.status === 403) throw new Error(result?.message && result.message !== 'This action is unauthorized.' ? result.message : 'Você não tem permissão para esta ação.');
@@ -824,7 +823,7 @@ window.ItemDetail = (() => {
 
   /** Seções redesenhadas sozinhas, para não apagar o que está sendo digitado em outra parte do modal. */
   const SECTIONS = {
-    title: () => taskTitle(), fields: () => fieldsSection(), custom: () => customSection(), links: () => linksSection(),
+    title: () => taskTitle(), choose: () => chooseSection(), fields: () => fieldsSection(), custom: () => customSection(), links: () => linksSection(),
     description: () => richSection('description'), requirements: () => richSection('requirements'), checklist: () => checklistSection(),
     time: () => timeSection(), attachments: () => attachmentsSection(), composer: () => composerSection(), history: () => historySection(), quick: () => quickSection(),
     fieldsToggle: () => fieldsToggleSection(), tracked: () => trackedField(),
@@ -888,13 +887,13 @@ window.ItemDetail = (() => {
     if (ts.deleted) return can.delete ? button('restore', 'Restaurar', 'td-btn-primary') : '';
     const actions = [];
     if (!task.archivedAt) {
-      if (can.approve) actions.push(button('approve', 'Aprovar', 'td-btn-primary', 'Aprova a demanda (Produto): ela segue para o Roadmap'));
-      if (can.support) actions.push(button('support', 'Encaminhar para Sustentação', '', 'Tipo Suporte, status “A fazer”, na sprint atual'));
-      if (can.reject) actions.push(button('reject', 'Recusar', '', 'Recusa a demanda (Cancelado); o motivo vira comentário'));
-      if (can.generate && !can.approve && !can.support) actions.push(button('generate', 'Levar para execução', '', 'Leva esta task para a execução, sem sprint (status Backlog)'));
+      if (can.approve) actions.push(button('approve', 'Aprovar', 'td-btn-primary', 'Aprova a demanda: ela segue para o backlog'));
+      if (can.reject) actions.push(button('reject', 'Recusar', '', 'Recusa a demanda; o motivo vira comentário'));
+      if (can.plan) actions.push(button('plan', 'Planejar na sprint', 'td-btn-primary', 'Coloca esta task na sprint escolhida, já em execução'));
+      if (can.generate && !can.approve && !can.plan) actions.push(button('generate', 'Levar para execução', '', 'Leva esta task para a execução, sem sprint'));
     }
     const more = [];
-    if (can.generate && (can.approve || can.support) && !task.archivedAt) more.push(['generate', 'Levar para execução']);
+    if (can.generate && (can.approve || can.plan) && !task.archivedAt) more.push(['generate', 'Levar para execução']);
     if (can.duplicate) more.push(['duplicate', 'Duplicar']);
     if (can.archive) more.push([task.archivedAt ? 'unarchive' : 'archive', task.archivedAt ? 'Desarquivar' : 'Arquivar']);
     if (can.delete) more.push(['delete', 'Excluir']);
@@ -913,6 +912,7 @@ window.ItemDetail = (() => {
       <div class="td-meta-line">Criada por ${escape(task.createdBy?.name || '—')} em ${dateTime(task.createdAt)} · Atualizada em ${dateTime(task.updatedAt)}${requester ? ` · Solicitante: ${escape(requester)}` : ''}</div>
       <div class="td-message" id="td-message" aria-live="polite"></div>
       ${ts.deleted ? '<div class="td-message error">Esta task foi excluída. Quem tem permissão pode restaurá-la pelo botão “Restaurar”.</div>' : ''}
+      ${chooseSection()}
       ${fieldsSection()}
       ${fieldsToggleSection()}
       ${richSection('description')}
@@ -957,6 +957,19 @@ window.ItemDetail = (() => {
       <button type="button" class="td-link-btn" data-task-cancel ${ts.saving ? 'disabled' : ''}>Cancelar</button>
       ${clear ? `<button type="button" class="td-link-btn td-clear" data-task-clear ${ts.saving ? 'disabled' : ''}>Limpar campo</button>` : ''}
     </div>`;
+
+  /** Escolha que uma ação pede antes de seguir: a sprint (planejar o item do Backlog). */
+  function chooseSection() {
+    const choosing = ts.choosing;
+    if (!choosing) return '<div data-task-section="choose"></div>';
+    const intro = 'Em qual sprint a task vai ser feita?';
+    const buttons = choosing.sprints.map(sprint => `<button type="button" class="td-choose-option" data-choose="${escape(sprint.id)}">${escape(sprintLabel(sprint))}${sprint.isCurrent ? ' · atual' : ''}</button>`);
+    return `<div class="td-choose-box" data-task-section="choose">
+        <div>${intro}</div>
+        <div class="td-choose-options">${buttons.join('') || '<span class="td-empty">Nenhuma sprint aberta. Crie uma na tela Sprints.</span>'}
+          <button type="button" class="td-link-btn" data-choose-cancel>Cancelar</button></div>
+      </div>`;
+  }
 
   function taskFieldValue(field) {
     const task = ts.task;
@@ -1621,23 +1634,9 @@ window.ItemDetail = (() => {
     refreshSections(['title', 'fields', 'custom']);
   }
 
-  /**
-   * Grava campos da task (PATCH) e mostra a task como o servidor guardou, com o histórico atualizado. Status que tira o
-   * card da sprint (409 leaves_sprint) pede a confirmação do SprintExit e, no OK, grava de novo com a confirmação.
-   */
+  /** Grava campos da task (PATCH) e mostra a task como o servidor guardou, com o histórico atualizado. */
   async function saveTask(patch, label) {
     if (ts.saving) return;
-    try {
-      await saveTaskOnce(patch, label);
-    } catch (error) {
-      if (!error.leavesSprint) return;
-      const ok = await window.SprintExit.confirm(ts.task, patch.status);
-      if (!ok) { message('Status mantido: o card continua na sprint.'); return; }
-      await saveTaskOnce({...patch, confirm_leave_sprint:true}, label).catch(() => {});
-    }
-  }
-
-  async function saveTaskOnce(patch, label) {
     const request = state.request;
     ts.saving = true;
     const controls = [...el('item-modal').querySelectorAll('[data-task-editor] button, [data-task-editor] input, [data-task-editor] select, [data-task-flag], [data-rich-form] button, [data-task-pick]')];
@@ -1651,14 +1650,12 @@ window.ItemDetail = (() => {
       if (Object.keys(patch).some(key => key in RICH_FIELDS)) ts.richEditing = null;
       setTask(result.task);
       refreshSections(['title', 'fields', 'custom', 'links', ...(ts.richEditing ? [] : ['description', 'requirements']), 'history']);
-      if (patch.confirm_leave_sprint) reloadComments(request);
       message(`“${label}” salvo.`, 'success');
       taskChanged();
     } catch (error) {
       if (request !== state.request) return;
       ts.saving = false;
       controls.forEach(control => { control.disabled = false; });
-      if (error.leavesSprint) throw error;
       message(error.message, 'error');
     }
   }
@@ -1770,28 +1767,28 @@ window.ItemDetail = (() => {
   const ACTION_TEXTS = {
     archive:['Arquivando...', 'Task arquivada.'], unarchive:['Desarquivando...', 'Task desarquivada.'], restore:['Restaurando...', 'Task restaurada.'],
     duplicate:['Duplicando...', 'Cópia criada: você está vendo a nova task.'], generate:['Levando para execução...', 'Task levada para execução.'],
-    approve:['Aprovando a demanda...', 'Demanda aprovada: agora ela está no Roadmap.'], reject:['Recusando a demanda...', 'Demanda recusada; o motivo ficou nos comentários.'],
-    support:['Encaminhando para a Sustentação...', 'Encaminhada para a Sustentação: Suporte, “A fazer”, na sprint atual.'], delete:['Excluindo...', 'Task excluída. Use “Restaurar” para desfazer.'],
+    approve:['Aprovando a demanda...', 'Demanda aprovada: agora ela está no backlog.'], reject:['Recusando a demanda...', 'Demanda recusada; o motivo ficou nos comentários.'],
+    plan:['Planejando na sprint...', 'Task planejada na sprint e em execução.'], delete:['Excluindo...', 'Task excluída. Use “Restaurar” para desfazer.'],
   };
 
   /**
-   * Arquivar, duplicar, excluir, restaurar e as etapas da task (aprovar, recusar, encaminhar para a Sustentação, levar
-   * para execução). As etapas agem na própria task e devolvem ela atualizada ({task}). Quem leva o card para a sprint é
-   * o Planning Poker.
+   * Arquivar, duplicar, excluir, restaurar e as etapas da task (aprovar, recusar, planejar na sprint, levar para
+   * execução). As etapas agem na própria task e devolvem ela atualizada ({task}).
    */
   async function taskAction(action, body = {}) {
     if (ts.busy || !ACTION_TEXTS[action]) return;
     if (action === 'delete' && !confirm(`Excluir a task “${ts.task.name}”? Ela vai para a lixeira e pode ser restaurada.`)) return;
-    if (action === 'approve' && !confirm('Aprovar a demanda? Ela segue para o Roadmap.')) return;
-    if (action === 'support' && !confirm('Encaminhar para a Sustentação? Ela vira Suporte, “A fazer”, na sprint atual.')) return;
+    if (action === 'approve' && !confirm('Aprovar a demanda? Ela segue para o backlog.')) return;
     if (action === 'reject' && !body.reason) {
       const reason = (prompt('Motivo da recusa (vai como comentário na demanda):') || '').trim();
       if (!reason) return;
       body = {reason};
     }
+    if (action === 'plan' && !body.sprint_id) { choosePlanSprint(); return; }
     const request = state.request;
     const [progress, done] = ACTION_TEXTS[action];
     ts.busy = true;
+    ts.choosing = null;
     message(progress);
     try {
       const result = action === 'delete' ? await taskRequest(taskApi(), 'DELETE') : await taskRequest(taskApi(`/${action}`), 'POST', body);
@@ -1817,6 +1814,24 @@ window.ItemDetail = (() => {
       ts.busy = false;
       message(error.message, 'error');
     }
+  }
+
+  async function choosePlanSprint() {
+    const request = state.request;
+    try {
+      const sprints = await sprintList();
+      if (request !== state.request) return;
+      ts.choosing = {kind:'plan', sprints:sprints.filter(sprint => !sprint.completedAt).sort((a, b) => a.number - b.number)};
+      refreshSection('choose');
+    } catch (error) {
+      if (request === state.request) message(error.message, 'error');
+    }
+  }
+
+  function choose(value) {
+    const choosing = ts.choosing;
+    if (!choosing) return;
+    taskAction('plan', {sprint_id:Number(value)});
   }
 
   /* ---- Checklist ---- */
@@ -2143,6 +2158,9 @@ window.ItemDetail = (() => {
     if (ts.quickOpen?.time && !target.closest('[data-task-section="tracked"]')) closeTimePopover();
     const action = target.closest('[data-task-action]');
     if (action) { action.closest('details')?.removeAttribute('open'); taskAction(action.dataset.taskAction); return; }
+    const chosen = target.closest('[data-choose]');
+    if (chosen) { choose(chosen.dataset.choose); return; }
+    if (target.closest('[data-choose-cancel]')) { ts.choosing = null; refreshSection('choose'); return; }
     const optionPick = target.closest('[data-task-pick]');
     if (optionPick) {
       optionPick.closest('details')?.removeAttribute('open');
@@ -2249,6 +2267,7 @@ window.ItemDetail = (() => {
   function cancelTaskEditing() {
     if (ts.mention) { closeMentions(); return true; }
     if (ts.quickOpen?.time) { closeTimePopover(); return true; }
+    if (ts.choosing) { ts.choosing = null; refreshSection('choose'); return true; }
     if (ts.editing) { if (!ts.saving) cancelTaskEdit(); return true; }
     if (ts.richEditing) { if (!ts.saving && confirm('Descartar as alterações do texto?')) cancelRichEdit(); return true; }
     if (ts.checklistEditing) { ts.checklistEditing = null; refreshSection('checklist'); return true; }

@@ -4,7 +4,6 @@ namespace Database\Factories;
 
 use App\Models\Task;
 use App\Models\TaskEvent;
-use App\Support\TaskStatuses;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -20,8 +19,8 @@ class TaskEventFactory extends Factory
         return [
             'task_id' => Task::factory(),
             'field' => 'status',
-            'from_value' => TaskStatuses::BACKLOG,
-            'to_value' => TaskStatuses::IN_PROGRESS,
+            'from_value' => 'Backlog',
+            'to_value' => 'Em progresso',
             'source' => 'metrics',
             'occurred_at' => now(),
         ];

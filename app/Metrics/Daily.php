@@ -25,12 +25,7 @@ final class Daily
     /** Colunas do Kanban: o backlog (Próximos) primeiro, depois o que trava, o que anda, o que está em QA e o que terminou. */
     public const COLUMNS = ['pending' => '⏭️ Próximos', 'blocked' => '🔴 Impedidos', 'progress' => '🔵 Em andamento', 'qa' => '🧪 Em QA', 'done' => '✅ Finalizados'];
 
-    /**
-     * Além dos não iniciados (A fazer, Backlog), vão para Próximos os status de antes da sprint (Novo, Em análise,
-     * Aguardando informações, Roadmap, Priorizado) e, no histórico, Pendente, Refinar, Falta Escopo, Escopo Tecnico e
-     * Próx. Sprint.
-     */
-    private const PENDING_EXTRA = ['novo', 'em analise', 'aguardando informacoes', 'roadmap', 'priorizado', 'pendente', 'refinar', 'falta escopo', 'escopo tecnico', 'prox. sprint'];
+    private const PENDING_EXTRA = ['pendente', 'refinar', 'falta escopo', 'escopo tecnico', 'prox. sprint'];
 
     private const TREND_LABELS = ['green' => '🟢 No prazo', 'yellow' => '🟡 Apertado', 'red' => '🔴 Risco de atraso'];
 
@@ -42,9 +37,8 @@ final class Daily
     }
 
     /**
-     * Status → coluna (nomes novos e antigos). Em QA são os status de QA; Finalizado é só Concluído/Implementado
-     * (Aguardando Deploy segue em andamento); Bloqueado (e, no histórico, Pendente Samax) conta como impedido;
-     * cancelado, descontinuado e despriorizado ficam fora (null).
+     * Status real do Monday → coluna. Em QA são os status de QA; Finalizado é só Implementado (Aguardando Deploy segue
+     * em andamento); Pendente Samax conta como impedido; cancelado, descontinuado e despriorizado ficam fora (null).
      */
     public static function column(?string $status): ?string
     {
@@ -52,7 +46,7 @@ final class Daily
         if (SprintRules::isRemoved($status)) {
             return null;
         }
-        if (SprintRules::isBlocked($status)) {
+        if (SprintRules::isBlocked($status) || $value === 'pendente samax') {
             return 'blocked';
         }
         if (SprintRules::isDone($status)) {

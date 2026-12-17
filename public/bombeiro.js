@@ -16,10 +16,9 @@ window.Bombeiro = (() => {
   function filterSupport(rows) {
     return rows.filter(row => String(row.Id || '').trim() && normalized(row.Tipo) === 'suporte');
   }
-  /** Backlog do Bombeiro: "A fazer" (ticket novo) e, no histórico, "Backlog". */
   function statusBucket(status) {
     const value = normalized(status);
-    if (value === 'backlog' || value === 'a fazer') return 'backlog';
+    if (value === 'backlog') return 'backlog';
     if (window.SprintRules.isClosed(status)) return 'done';
     return window.SprintRules.isInTest(status) ? 'test' : 'progress';
   }

@@ -189,13 +189,12 @@ Route::middleware('auth')->group(function () {
         Route::post('/{task}/restore', [TaskController::class, 'restore'])->withTrashed()->middleware('can:restore,task')->name('restore');
     });
 
-    // Fluxo da Triagem (TaskFlow): aprovar (Produto → Roadmap), recusar (Cancelado) e encaminhar para a Sustentação
-    // (Suporte, "A fazer", sprint atual). Quem leva o card para a sprint é o Planning Poker. Além de ver a task, cada
-    // ação confere no controller a permissão de criar no destino ou de editar e comentar.
+    // Fluxo Funil → Backlog → Sprint (TaskFlow): aprovar e recusar demandas do Funil e planejar itens do Backlog na sprint.
+    // Além de ver a task, cada ação confere no controller a permissão de criar no destino ou de editar e comentar.
     Route::middleware(['screen:raw', 'can:view,task'])->prefix('/api/tasks/{task}')->name('tasks.')->whereNumber('task')->group(function () {
         Route::post('/approve', [TaskController::class, 'approve'])->name('approve');
         Route::post('/reject', [TaskController::class, 'reject'])->name('reject');
-        Route::post('/support', [TaskController::class, 'support'])->name('support');
+        Route::post('/plan', [TaskController::class, 'plan'])->name('plan');
     });
 
     // Modal das tasks próprias (abre em qualquer tela com a tela Tarefas): histórico completo, paginado.
@@ -406,7 +405,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/ferramentas-ia', [McpConnectionController::class, 'index'])->name('mcp.connections');
     Route::delete('/ferramentas-ia/{client}', [McpConnectionController::class, 'destroy'])->whereUuid('client')->name('mcp.connections.destroy');
 
-    // Sincronização final com o Monday (Configurações): bloqueada desde os 12 status; o POST só recusa com o motivo.
+    // Sincronização final com o Monday (Configurações): o botão registra o pedido e o agendador executa metrics:final-sync.
     Route::middleware('screen:settings')->prefix('/api/final-sync')->name('final-sync.')->group(function () {
         Route::get('/', [FinalSyncController::class, 'show'])->name('show');
         Route::post('/', [FinalSyncController::class, 'store'])->middleware('throttle:10,1')->name('store');

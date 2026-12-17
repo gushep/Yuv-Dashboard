@@ -5,7 +5,6 @@ namespace App\Mcp\Support;
 use App\Models\MondayConnection;
 use App\Services\MondaySnapshotService;
 use App\Support\SprintRules;
-use App\Support\TaskStatuses;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
@@ -28,26 +27,7 @@ final class BoardCatalog
     public const BOARDS = [self::FUNNEL, self::BACKLOG, self::TASKS];
 
     /** Grupos de status normalizados, na ordem do fluxo. */
-    public const STATUS_GROUPS = ['pendente', 'planejado', 'andamento', 'concluido', 'removido'];
-
-    /**
-     * Grupo de cada um dos 12 status oficiais: Triagem e Aguardando informações = pendente; Roadmap, Priorizado, Backlog
-     * e A fazer = planejado (a fazer); Em andamento, Em QA e Bloqueado = andamento; Concluído; Cancelado = removido.
-     */
-    private const GROUP_OF_STATUS = [
-        TaskStatuses::NEW => 'pendente',
-        TaskStatuses::IN_ANALYSIS => 'pendente',
-        TaskStatuses::AWAITING_INFO => 'pendente',
-        TaskStatuses::ROADMAP => 'planejado',
-        TaskStatuses::PRIORITIZED => 'planejado',
-        TaskStatuses::BACKLOG => 'planejado',
-        TaskStatuses::TO_DO => 'planejado',
-        TaskStatuses::IN_PROGRESS => 'andamento',
-        TaskStatuses::IN_QA => 'andamento',
-        TaskStatuses::BLOCKED => 'andamento',
-        TaskStatuses::DONE => 'concluido',
-        TaskStatuses::CANCELED => 'removido',
-    ];
+    public const STATUS_GROUPS = ['pendente', 'andamento', 'teste', 'concluido', 'removido'];
 
     /** Aba do Metrics que guarda cada quadro de demandas. */
     private const TABS = [self::FUNNEL => 'roadmap', self::BACKLOG => 'backlog'];
@@ -114,21 +94,32 @@ final class BoardCatalog
     }
 
     /**
-     * Grupo de status normalizado. A regra é a mesma nos três quadros e segue os 12 status oficiais; um nome antigo (dos
-     * dados do Monday guardados antes da simplificação) vale pelo status oficial equivalente (TaskStatuses::canonical).
-     * Sem status = pendente; um nome desconhecido fica em andamento (Recusado = removido).
+     * Grupo de status normalizado de cada quadro. Tarefas segue a regra dos painéis (SprintRules::stage); Funil e Backlog
+     * têm status de triagem, por isso a regra própria: só a entrada é "pendente" e só a passagem adiante é "concluido".
      */
     public static function statusGroup(string $board, ?string $status): string
     {
-        $canonical = TaskStatuses::canonical($status);
-        if ($canonical !== null) {
-            return self::GROUP_OF_STATUS[$canonical];
-        }
+        $normalized = SprintRules::normalize($status);
 
-        return match (SprintRules::normalize($status)) {
-            '' => 'pendente',
-            'recusado' => 'removido',
-            default => 'andamento',
+        return match ($board) {
+            self::FUNNEL => match (true) {
+                in_array($normalized, ['', 'novo'], true) => 'pendente',
+                in_array($normalized, ['adicionado no backlog', 'adicionado ao backlog'], true) => 'concluido',
+                in_array($normalized, ['descontinuado', 'recusado', 'cancelado'], true) => 'removido',
+                default => 'andamento',
+            },
+            self::BACKLOG => match (true) {
+                in_array($normalized, ['', 'falta escopo'], true) => 'pendente',
+                $normalized === 'preparado' => 'concluido',
+                in_array($normalized, ['descontinuado', 'cancelado'], true) => 'removido',
+                default => 'andamento',
+            },
+            default => SprintRules::isRemoved($status) ? 'removido' : match (SprintRules::stage($status)) {
+                'backlog' => 'pendente',
+                'progress' => 'andamento',
+                'test' => 'teste',
+                default => 'concluido',
+            },
         };
     }
 
@@ -139,14 +130,11 @@ final class BoardCatalog
      */
     public static function statusRules(): array
     {
-        $byGroup = [];
-        foreach (self::GROUP_OF_STATUS as $status => $group) {
-            $byGroup[$group][] = $status;
-        }
-        $rule = implode('; ', array_map(fn (string $group): string => implode(', ', $byGroup[$group])." = {$group}", self::STATUS_GROUPS))
-            .'. Sem status = pendente. Nomes antigos valem pelo status oficial equivalente (ex.: Em progresso = Em andamento, QA - Testes = Em QA, Implementado = Concluído, Descontinuado = Cancelado).';
-
-        return array_fill_keys(self::BOARDS, $rule);
+        return [
+            self::FUNNEL => 'Novo = pendente; Adicionado no backlog = concluido; Descontinuado = removido; os demais (Aguardando Validação, Necessita Informações, Mockup Pendente, Dependência externa, Validado) = andamento.',
+            self::BACKLOG => 'Falta Escopo = pendente; Preparado = concluido; Descontinuado = removido; os demais = andamento.',
+            self::TASKS => 'Mesma regra dos painéis: não iniciado (Backlog, Pronto para começar, sem status) = pendente; QA = teste; Implementado = concluido; Descontinuado/Despriorizado = removido; os demais = andamento.',
+        ];
     }
 
     /**

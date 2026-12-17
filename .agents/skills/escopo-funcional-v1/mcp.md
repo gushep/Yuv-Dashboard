@@ -18,7 +18,7 @@ Material que acompanha estas instruções:
 
 As ferramentas respeitam a fonte configurada no Metrics. Quando os resultados indicarem `source: metrics`, consulte a task própria usando `task_id` e use esse mesmo código em `publish-scope`. `item_id` é o id legado do Monday e só deve ser usado quando a referência fornecida for desse card. A ausência de dados locais não autoriza consultar o Monday como alternativa.
 
-Na fonte Metrics, `monday-card`/`card-details` devolvem os campos, comentários, anexos, checklist e demanda de origem do banco; `task-history` consulta o histórico próprio; `publish-scope` grava o escopo na Descrição, o status "Em análise", a estimativa e o responsável na task própria, respeitando as permissões por quadro. Os trechos abaixo sobre colunas e updates descrevem o modo Monday. Nos dois modos, mantenha a revisão e publique somente quando o usuário pedir explicitamente.
+Na fonte Metrics, `monday-card`/`card-details` devolvem os campos, comentários, anexos, checklist e demanda de origem do banco; `task-history` consulta o histórico próprio; `publish-scope` grava o escopo na Descrição, o status de validação, a estimativa e o responsável na task própria, respeitando as permissões por quadro. Os trechos abaixo sobre colunas e updates descrevem o modo Monday. Nos dois modos, mantenha a revisão e publique somente quando o usuário pedir explicitamente.
 
 ## 🔎 Levantamento das informações
 
@@ -84,7 +84,7 @@ Só depois de o usuário revisar e **pedir explicitamente** a publicação, use 
 A ferramenta:
 - na fonte Metrics, grava o escopo na **Descrição** da task (sem comentário) e mantém o texto anterior em "📝 Descrição original". Se já houver um Escopo V1 (na Descrição ou num comentário antigo), recusa a duplicação; para corrigir após revisão, ou para gravar o V2 com as respostas do PO, informe `replace_existing: true`, que substitui o escopo da Descrição;
 - no modo Monday (legado), publica como comentário no card;
-- muda o status para **"Em análise"** (um dos 12 status oficiais; substitui "Ag. Validação" e "Aguardando Validação"), em qualquer quadro. Se a task estiver ligada a uma sprint aberta, o status não muda (a sprint só aceita os status operacionais) e o retorno avisa;
+- muda o status para o rótulo de validação do quadro ("Ag. Validação" no Backlog e no Tarefas, "Aguardando Validação" no Funil);
 - preenche Estimativa e Responsável **só se estiverem vazios** (o Funil não tem coluna de responsável).
 
 A publicação exige a permissão de atualizar cards no Yuv Sprint Metrics.

@@ -21,9 +21,6 @@ class TaskSavedViewRequest extends FormRequest
     /** Filtros que a visão guarda. */
     public const FILTERS = ['assignee', 'type', 'priority', 'sprint', 'epic', 'search', 'archived', 'sort', 'direction'];
 
-    /** Modos do filtro de arquivadas. */
-    public const ARCHIVED_MODES = ['active', 'only', 'all'];
-
     /** Partes da configuração da tela que a visão guarda. */
     public const CONFIG = ['filter', 'people', 'search', 'hiddenColumns', 'groupBy', 'sort', 'showEmptyGroups', 'archived', 'columnOrder', 'collapsedColumns', 'columnWidths', 'allBoards'];
 
@@ -83,7 +80,7 @@ class TaskSavedViewRequest extends FormRequest
             'config.sort.key' => ['nullable', 'string', 'max:80'],
             'config.sort.direction' => ['nullable', Rule::in(['asc', 'desc'])],
             'config.showEmptyGroups' => ['nullable', 'boolean'],
-            'config.archived' => ['nullable', self::archivedRule()],
+            'config.archived' => ['nullable', 'boolean'],
             'config.columnOrder' => ['nullable', 'array', 'max:300'],
             'config.columnOrder.*' => ['string', 'max:80', 'distinct'],
             'config.collapsedColumns' => ['nullable', 'array', 'max:300'],
@@ -107,45 +104,6 @@ class TaskSavedViewRequest extends FormRequest
             'filters.array' => 'Filtro desconhecido na visão.',
             'config.array' => 'Configuração desconhecida na visão.',
         ];
-    }
-
-    /**
-     * Filtro de arquivadas da visão: "active" (só as não arquivadas, o padrão), "only" (só arquivadas) ou "all". O valor
-     * antigo, booleano, vale "only" (true) ou "active" (false/null).
-     */
-    public static function archivedMode(mixed $value): string
-    {
-        return match (true) {
-            in_array($value, self::ARCHIVED_MODES, true) => $value,
-            $value === true, $value === 1, $value === '1', $value === 'true' => 'only',
-            default => 'active',
-        };
-    }
-
-    /**
-     * Antes de validar, o "archived" booleano da configuração (visões antigas) vira o modo correspondente.
-     */
-    protected function prepareForValidation(): void
-    {
-        $config = $this->input('config');
-        if (is_array($config) && array_key_exists('archived', $config) && self::isArchivedValue($config['archived'])) {
-            $this->merge(['config' => [...$config, 'archived' => self::archivedMode($config['archived'])]]);
-        }
-    }
-
-    /** Aceita os três modos ou o booleano antigo. */
-    private static function archivedRule(): Closure
-    {
-        return function (string $attribute, mixed $value, Closure $fail): void {
-            if (! self::isArchivedValue($value)) {
-                $fail('Filtro de arquivadas inválido: use active, only ou all.');
-            }
-        };
-    }
-
-    private static function isArchivedValue(mixed $value): bool
-    {
-        return in_array($value, self::ARCHIVED_MODES, true) || in_array($value, [true, false, 0, 1, '0', '1', 'true', 'false'], true);
     }
 
     /** Filtro avançado guardado na visão: mesmas regras do filtro de /api/tasks. */

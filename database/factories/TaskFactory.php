@@ -3,7 +3,6 @@
 namespace Database\Factories;
 
 use App\Models\Task;
-use App\Support\TaskStatuses;
 use App\TaskBoard;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -20,7 +19,7 @@ class TaskFactory extends Factory
         return [
             'board' => TaskBoard::Tasks,
             'name' => fake()->sentence(4),
-            'status' => TaskStatuses::BACKLOG,
+            'status' => 'Backlog',
             'type' => 'Melhoria',
             'priority' => 'Média',
             'planned' => 'Planejada',

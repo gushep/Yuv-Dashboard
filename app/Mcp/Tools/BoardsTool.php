@@ -16,7 +16,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * normalizados, filtros aceitos e a última sincronização.
  */
 #[Name('boards')]
-#[Description('Quadros do Monday que o MCP consulta (funil = Funil de Demandas, backlog, tarefas): nome, total de cards, campos de cada card, rótulos de status do quadro, como os status viram grupos (pendente, planejado, andamento, concluido, removido; regra dos 12 status oficiais, com os nomes antigos pelo equivalente), quantos clientes distintos e a situação da sincronização. Use antes de board-items, board-summary e client-report.')]
+#[Description('Quadros do Monday que o MCP consulta (funil = Funil de Demandas, backlog, tarefas): nome, total de cards, campos de cada card, rótulos de status do quadro, como os status viram grupos (pendente, andamento, teste, concluido, removido), quantos clientes distintos e a situação da sincronização. Use antes de board-items, board-summary e client-report.')]
 #[IsReadOnly]
 class BoardsTool extends BoardQueryTool
 {

@@ -589,7 +589,7 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
       <div class="kpi-grid" id="dash-kpis"></div>
       <div class="sec"><span class="sec-label">entrega</span><div class="sec-line"></div></div>
       <div class="g2">
-        <div class="card"><div class="card-head"><div class="card-title">Taxa de Conclusão por Sprint</div><div class="card-sub">% concluídos · meta &gt;90%</div></div><div class="cw h200"><canvas id="cConclusion"></canvas></div></div>
+        <div class="card"><div class="card-head"><div class="card-title">Taxa de Conclusão por Sprint</div><div class="card-sub">% implementados · meta &gt;90%</div></div><div class="cw h200"><canvas id="cConclusion"></canvas></div></div>
         <div class="card"><div class="card-head"><div class="card-title">Volume por Sprint</div><div class="card-sub">planejados, não planejados e suporte · ao lado, quantos vieram de sprints anteriores</div></div><div class="cw h200"><canvas id="cVolume"></canvas></div></div>
         <div class="card full"><div class="card-head card-head-row">
             <div><div class="card-title">Volume por Sprint em horas</div><div class="card-sub" id="volume-hours-sub"></div></div>
@@ -644,7 +644,7 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
       <div class="sec"><span class="sec-label">épicos na sprint</span><div class="sec-line"></div></div>
       <div class="g2">
         <div class="card"><div class="card-head"><div class="card-title">Itens por Épico</div><div class="card-sub">volume de trabalho por épico nesta sprint</div></div><div class="cw h200"><canvas id="sEpicos"></canvas></div></div>
-        <div class="card"><div class="card-head"><div class="card-title">Itens por Dev</div><div class="card-sub">total vs concluídos</div></div><div class="cw h200"><canvas id="sDev"></canvas></div></div>
+        <div class="card"><div class="card-head"><div class="card-title">Itens por Dev</div><div class="card-sub">total vs implementados</div></div><div class="cw h200"><canvas id="sDev"></canvas></div></div>
       </div>
       <div class="sec"><span class="sec-label">itens da sprint</span><div class="sec-line"></div></div>
       <div class="tcard" id="sprint-table-wrap"></div>
@@ -684,7 +684,7 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
       <div id="time-overview">
         <div class="sec"><span class="sec-label">comparativo do time</span><div class="sec-line"></div></div>
         <div class="g2">
-          <div class="card"><div class="card-head"><div class="card-title">Total e Concluídos por Dev</div><div class="card-sub">volume vs entrega</div></div><div class="cw h220"><canvas id="tDevItems"></canvas></div></div>
+          <div class="card"><div class="card-head"><div class="card-title">Total e Implementados por Dev</div><div class="card-sub">volume vs entrega</div></div><div class="cw h220"><canvas id="tDevItems"></canvas></div></div>
           <div class="card"><div class="card-head"><div class="card-title">Retrabalho por Dev</div><div class="card-sub">% · meta &lt;10%</div></div><div class="cw h220"><canvas id="tDevRework"></canvas></div></div>
           <div class="card"><div class="card-head"><div class="card-title">Cobertura de Estimativa por Dev</div><div class="card-sub">% itens estimados · meta &gt;90%</div></div><div class="cw h220"><canvas id="tDevAdher"></canvas></div></div>
           <div class="card"><div class="card-head"><div class="card-title">Perfil de Trabalho por Dev</div><div class="card-sub">distribuição por tipo</div></div><div class="cw h220"><canvas id="tDevProfile"></canvas></div></div>
@@ -888,7 +888,7 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
         <section class="fire-lane fire-lane-test" aria-labelledby="sp-test-title"><header><h2 id="sp-test-title">Em teste</h2><span id="sp-test-count">0</span></header><div class="fire-lane-list" id="sp-test"></div></section>
         <section class="fire-lane fire-lane-done" aria-labelledby="sp-done-title"><header><h2 id="sp-done-title">Concluído</h2><span id="sp-done-count">0</span></header><div class="fire-lane-list" id="sp-done"></div></section>
       </div>
-      <div class="sprint-panel-note">Backlog inclui “A fazer” (e, nas sprints antigas, “Pronto para começar”) · “Implementado”, das sprints antigas, equivale a concluído</div>
+      <div class="sprint-panel-note">Backlog inclui “Pronto pra iniciar” e “Pronto para começar” · “Implementado” equivale a concluído</div>
     </div>
 
     <!-- CONFIGURAÇÕES -->
@@ -962,7 +962,7 @@ td.cm{color:var(--text2);font-family:'DM Mono',monospace;font-size:11px}
       </div>
       <div class="settings-card">
         <h2>Regras dos indicadores</h2>
-        <p>Valem para todas as telas. Entregue é somente "Concluído"; "Em QA" segue em aberto (só conta no Desenvolvimento Concluído); cancelados saem do total da sprint. Nas sprints encerradas valem os nomes antigos: "Implementado" é concluído, "Aguardando Deploy" e "QA - Aprovado" contam como feitos, não entregues, e descontinuados e despriorizados saem do total.</p>
+        <p>Valem para todas as telas. Concluído é somente "Implementado"; "Aguardando Deploy" e "QA - Aprovado" contam como feitos, não entregues; cancelados, descontinuados e despriorizados saem do total da sprint.</p>
         <div class="settings-grid">
           <label class="settings-field">Capacidade padrão por pessoa (horas por sprint)<input id="metric-capacity" type="number" min="0" max="200" step="0.5"></label>
         </div>
@@ -1074,7 +1074,7 @@ function toNum(v){if(!v) return 0; try{return parseFloat(String(v).replace(',','
 function spMetrics(sp){return metricsOf(filtSp(sp));}
 /**
  * Indicadores de um conjunto de cards: os de uma sprint (tela Sprints) ou os de todas (Dashboard).
- * Itens cancelados (nas sprints antigas, também descontinuados ou despriorizados) saem do total e são contados como retirados do escopo.
+ * Itens cancelados, descontinuados ou despriorizados saem do total e são contados como retirados do escopo.
  */
 function metricsOf(all){
   const d=all.filter(x=>!SprintRules.isRemoved(x.Status));
@@ -1083,16 +1083,14 @@ function metricsOf(all){
   const done=d.filter(x=>SprintRules.isDone(x.Status)).length;
   const waiting=d.filter(x=>SprintRules.isDoneNotDelivered(x.Status)).length;
   const open=d.filter(x=>SprintRules.isOpen(x.Status)).length;
-  // Desenvolvimento concluído: já saiu do dev (Concluído ou Em QA; no histórico, Implementado, Aguardando Deploy, QA em teste ou aprovado); QA - Reprovado volta ao dev.
-  const devFinishedItems=d.filter(x=>SprintRules.isDevFinished(x.Status));
+  // Desenvolvimento concluído: já saiu do dev (Implementado, Aguardando Deploy, QA em teste ou aprovado); QA - Reprovado volta ao dev.
+  const devFinishedItems=d.filter(x=>SprintRules.isDone(x.Status)||SprintRules.isDoneNotDelivered(x.Status)||(SprintRules.isInTest(x.Status)&&SprintRules.normalize(x.Status)!=='qa - reprovado'));
   const devFinished=devFinishedItems.length;
-  // Em teste: mesma coluna "Em teste" dos painéis (Em QA; no histórico, QA - Testes, QA - Reprovado e QA - Aprovado).
+  // Em teste: mesma coluna "Em teste" dos painéis (QA - Testes, QA - Reprovado e QA - Aprovado).
   const inTestItems=d.filter(x=>SprintRules.isInTest(x.Status));
   const inTest=inTestItems.length;
-  // "Reprovados · aprovados" só existem nas sprints com os status antigos de QA; nas novas (só Em QA) ficam null.
-  const legacyQa=inTestItems.some(x=>SprintRules.normalize(x.Status)!=='em qa');
-  const inTestRejected=legacyQa?inTestItems.filter(x=>SprintRules.normalize(x.Status)==='qa - reprovado').length:null;
-  const inTestApproved=legacyQa?inTestItems.filter(x=>SprintRules.normalize(x.Status)==='qa - aprovado').length:null;
+  const inTestRejected=inTestItems.filter(x=>SprintRules.normalize(x.Status)==='qa - reprovado').length;
+  const inTestApproved=inTestItems.filter(x=>SprintRules.normalize(x.Status)==='qa - aprovado').length;
   const unplan=d.filter(x=>x.Planejada==='Não Planejado').length;
   const rework=d.filter(x=>x.Retrabalho).length;
   const bugs=d.filter(x=>x.BugProducao).length;
@@ -1200,10 +1198,8 @@ function donutOpts(){return{responsive:true,maintainAspectRatio:false,plugins:{v
 function hbarOpts(unit=''){return{...bOpts(unit),indexAxis:'y',plugins:{legend:{labels:{color:'#64748b',font:FONT,boxWidth:12}}}};}
 
 // ── BADGES ────────────────────────────────────────────────────────────────────
-/** Selo do status: os 12 status atuais e, para o histórico e as sprints encerradas, os nomes antigos. */
 function stBadge(s){
-  const m={'Novo':'bo','Em análise':'bw','Aguardando informações':'bw','Roadmap':'bo','Priorizado':'bo','Backlog':'bo','A fazer':'bo','Em andamento':'bn','Em QA':'bq','Bloqueado':'bs','Concluído':'bd','Cancelado':'bs',
-    'Implementado':'bd','Aguardando Deploy':'bw','QA - Testes':'bq','QA - Reprovado':'bs','QA - Aprovado':'bval','Em progresso':'bn','Pronto para começar':'bo','Parado':'bs','Próx. Sprint':'bo','Limitação Externa':'bs','Descontinuado':'bs','Despriorizado':'bo'};
+  const m={'Implementado':'bd','Aguardando Deploy':'bw','QA - Testes':'bq','QA - Reprovado':'bs','QA - Aprovado':'bval','Em progresso':'bn','Pronto para começar':'bo','Parado':'bs','Próx. Sprint':'bo','Limitação Externa':'bs','Descontinuado':'bs','Despriorizado':'bo'};
   return `<span class="b ${m[s]||'bo'}">${esc(s)}</span>`;
 }
 function prioBadge(p){const m={'Crítica':'bs','Crítico':'bs','Alta':'bn','Média':'bw','Baixa':'bo'};return `<span class="b ${m[p]||'bo'}">${esc(p)}</span>`;}
@@ -1300,7 +1296,7 @@ function navigate(page,sp=null,{history:mode='push'}={}){
     select.value=String(sp);
   }
   document.getElementById('page-'+page)?.classList.add('active');
-  const titles={dashboard:['Dashboard',SPRINTS.length?`visão geral histórica · sprints ${SPRINTS[0]}–${SPRINTS.at(-1)}`:'aguardando dados do Monday'],sprint:sp===null?['Sprints','todas as sprints · situação, andamento e indicadores']:[`Sprint ${sp}`,`análise detalhada · comparação com sprint ${SPRINTS[SPRINTS.indexOf(sp)-1]||'—'}`],epicos:['Épicos','investimento e histórico por épico'],time:['Time','análise por desenvolvedor'],raw:RAW_IS_BOARD?['Tarefas','lista única das tasks · tabela, Kanban e visualizações']:['Tarefas','tarefas das sprints · detalhe, status e evidências'],bombeiro:['Painel do Bombeiro','sustentação · atualização a cada 60 segundos'],'sprint-panel':['Painel da Sprint','demandas da sprint · atualização a cada 60 segundos'],carousel:['Apresentação dos Painéis','alternância automática · Sustentação e Sprint'],capacity:['Capacity','capacidade e execução por sprint'],forecast:['Previsibilidade da sprint','demanda restante versus capacidade futura'],consumption:['Consumo de horas | Sprint e Suporte','Onde o esforço do time está sendo consumido'],release:['Release da sprint','Itens concluídos, organizados automaticamente por Tipo'],settings:['Configurações','integração com Monday'],users:['Usuários','cadastro e permissões de acesso às telas'],'no-access':['Sem acesso','esta tela não está liberada para o seu usuário'],'control-tower':['Torre de controle','para onde a sprint está indo e quanto tempo resta para manobrar'],burndown:['Burndown','quanto falta implementar na sprint, dia a dia'],planning:['Sprint Planning','planning poker · estimativa em horas dos cards do Backlog'],'daily-scrum':['Daily Scrum','Gerenciamento Ágil · alinhamento diário pessoa por pessoa'],'sprint-review':['Sprint Review','Gerenciamento Ágil · o que foi entregue e o que os interessados acharam'],'sprint-retrospective':['Sprint Retrospective','Gerenciamento Ágil · aprender com a sprint e acompanhar as ações'],okrs:['OKRs do time','Gerenciamento Ágil · se estamos atingindo os resultados-chave'],'scrum-indicators':['Indicadores Scrum','Gerenciamento Ágil · antes e depois das mudanças, no período escolhido']};
+  const titles={dashboard:['Dashboard',SPRINTS.length?`visão geral histórica · sprints ${SPRINTS[0]}–${SPRINTS.at(-1)}`:'aguardando dados do Monday'],sprint:sp===null?['Sprints','todas as sprints · situação, andamento e indicadores']:[`Sprint ${sp}`,`análise detalhada · comparação com sprint ${SPRINTS[SPRINTS.indexOf(sp)-1]||'—'}`],epicos:['Épicos','investimento e histórico por épico'],time:['Time','análise por desenvolvedor'],raw:RAW_IS_BOARD?['Tarefas','lista única das tasks · tabela, Kanban e visualizações']:['Tarefas','tarefas das sprints · detalhe, status e evidências'],bombeiro:['Painel do Bombeiro','sustentação · atualização a cada 60 segundos'],'sprint-panel':['Painel da Sprint','demandas da sprint · atualização a cada 60 segundos'],carousel:['Apresentação dos Painéis','alternância automática · Sustentação e Sprint'],capacity:['Capacity','capacidade e execução por sprint'],forecast:['Previsibilidade da sprint','demanda restante versus capacidade futura'],consumption:['Consumo de horas | Sprint e Suporte','Onde o esforço do time está sendo consumido'],release:['Release da sprint','Itens implementados, organizados automaticamente por Tipo'],settings:['Configurações','integração com Monday'],users:['Usuários','cadastro e permissões de acesso às telas'],'no-access':['Sem acesso','esta tela não está liberada para o seu usuário'],'control-tower':['Torre de controle','para onde a sprint está indo e quanto tempo resta para manobrar'],burndown:['Burndown','quanto falta implementar na sprint, dia a dia'],planning:['Sprint Planning','planning poker · estimativa em horas dos cards do Backlog'],'daily-scrum':['Daily Scrum','Gerenciamento Ágil · alinhamento diário pessoa por pessoa'],'sprint-review':['Sprint Review','Gerenciamento Ágil · o que foi entregue e o que os interessados acharam'],'sprint-retrospective':['Sprint Retrospective','Gerenciamento Ágil · aprender com a sprint e acompanhar as ações'],okrs:['OKRs do time','Gerenciamento Ágil · se estamos atingindo os resultados-chave'],'scrum-indicators':['Indicadores Scrum','Gerenciamento Ágil · antes e depois das mudanças, no período escolhido']};
   const [t,s]=titles[page]||[page,''];
   document.getElementById('tb-title').textContent=t;
   document.getElementById('tb-sub').textContent=s;
@@ -1442,7 +1438,7 @@ function renderDashboard(){
   renderKpiGrid(document.getElementById('dash-kpis'),kpis,m,{scope:`Todas as sprints (${sprintRangeLabel()})`,showSprint:true});
   const L=SPRINTS.map(s=>`S${s}`);
   const spMs=SPRINTS.map(s=>spMetrics(s));
-  /** Gráfico em %: ao passar o mouse, o ponto da sprint mostra também a conta (ex.: 12 de 27 concluídos). */
+  /** Gráfico em %: ao passar o mouse, o ponto da sprint mostra também a conta (ex.: 12 de 27 implementados). */
   const pctOpts=(describe,yRange=null)=>{
     const base=bOpts('%');
     return {...base,scales:yRange?{...base.scales,y:{...base.scales.y,...yRange}}:base.scales,
@@ -1453,7 +1449,7 @@ function renderDashboard(){
   mk('cConclusion',{type:'line',data:{labels:L,datasets:[
     {label:'Conclusão (%)',data:spMs.map(m=>m.conclusao),borderColor:'#1d6ef5',backgroundColor:'rgba(29,110,245,.07)',fill:true,tension:.4,pointBackgroundColor:'#1d6ef5',pointBorderColor:'#fff',pointRadius:5,pointBorderWidth:2},
     {label:'Meta (90%)',data:SPRINTS.map(()=>90),borderColor:'#dc2626',borderDash:[5,4],borderWidth:1.5,pointRadius:0,fill:false},
-  ]},options:pctOpts(m=>`${m.done} de ${m.tot} itens concluídos`,{min:0,max:100})});
+  ]},options:pctOpts(m=>`${m.done} de ${m.tot} itens implementados`,{min:0,max:100})});
   // Mesma divisão do indicador Total de Itens: planejados e não planejados fora do suporte, mais o suporte. Ao lado da
   // pilha, em barra própria, quantos itens da sprint vieram de sprints anteriores (a Taxa de Arrastamento em números).
   const volumeBase=bOpts();
@@ -1535,15 +1531,15 @@ function renderVolumeHours(spMs){
 // ── SPRINT PAGE ───────────────────────────────────────────────────────────────
 /**
  * O que cada indicador apresenta, como é calculado e quais tasks lista ao clicar. Valem para uma sprint (tela Sprints)
- * e para todas (Dashboard). Cancelado (nas sprints antigas, também Descontinuado e Despriorizado) fica fora de todos os indicadores.
+ * e para todas (Dashboard). Cancelado, Descontinuado e Despriorizado ficam fora de todos os indicadores.
  */
 const KPI_INFO={
-  'Total de Itens':{text:'Quantidade de cards da sprint, separada em planejados, não planejados e suporte.',criteria:'Todos os cards com esta sprint, exceto os retirados do escopo (Cancelado; nas sprints antigas, também Descontinuado e Despriorizado).',list:'tot'},
-  'Taxa de Conclusão':{text:'Quanto da sprint já foi concluído.',criteria:'Cards com status Concluído (nas sprints antigas, Implementado) ÷ total de itens. Em QA ainda não conta (nas sprints antigas, Aguardando Deploy e QA - Aprovado também não). Meta: acima de 90%.',list:'done',listTitle:'Tasks concluídas'},
-  'Desenvolvimento Concluído':{text:'Quanto da sprint já saiu do desenvolvimento: concluído ou em QA.',criteria:'Status Concluído ou Em QA ÷ total de itens. Nas sprints antigas: Implementado, Aguardando Deploy, QA - Testes ou QA - Aprovado; QA - Reprovado não conta, porque o card volta ao desenvolvimento.',list:'devFinished',listTitle:'Tasks com desenvolvimento concluído'},
-  'Feitos Não Entregues':{text:'Cards prontos que ainda não chegaram em produção (só nas sprints antigas).',criteria:'Status Aguardando Deploy ou QA - Aprovado, que existiam antes dos 12 status. Nas sprints novas fica em zero: o card pronto fica Em QA até ser Concluído.',list:'waiting'},
-  'Em Teste':{text:'Cards que estão com o QA agora.',criteria:'Status Em QA (nas sprints antigas, QA - Testes, QA - Reprovado ou QA - Aprovado, com a divisão "reprovados · aprovados"), a mesma coluna "Em teste" dos painéis.',list:'inTest',listTitle:'Tasks em teste'},
-  'Não Entregues':{text:'Cards que ainda exigem trabalho do time nesta sprint.',criteria:'Tudo que não está Concluído nem Cancelado, inclusive Em QA (nas sprints antigas, fora também Implementado, Aguardando Deploy e QA - Aprovado).',list:'open'},
+  'Total de Itens':{text:'Quantidade de cards da sprint, separada em planejados, não planejados e suporte.',criteria:'Todos os cards com esta sprint no Monday, exceto os retirados do escopo (Cancelado, Descontinuado e Despriorizado).',list:'tot'},
+  'Taxa de Conclusão':{text:'Quanto da sprint já foi implementado.',criteria:'Cards com status Implementado ÷ total de itens. Aguardando Deploy e QA - Aprovado ainda não contam. Meta: acima de 90%.',list:'done',listTitle:'Tasks implementadas'},
+  'Desenvolvimento Concluído':{text:'Quanto da sprint já saiu do desenvolvimento: entregue ou em QA.',criteria:'Status Implementado, Aguardando Deploy, QA - Testes ou QA - Aprovado ÷ total de itens. QA - Reprovado não conta, porque o card volta ao desenvolvimento.',list:'devFinished',listTitle:'Tasks com desenvolvimento concluído'},
+  'Feitos Não Entregues':{text:'Cards prontos que ainda não chegaram em produção.',criteria:'Status Aguardando Deploy ou QA - Aprovado.',list:'waiting'},
+  'Em Teste':{text:'Cards que estão com o QA agora.',criteria:'Status QA - Testes, QA - Reprovado ou QA - Aprovado, a mesma coluna "Em teste" dos painéis.',list:'inTest',listTitle:'Tasks em teste'},
+  'Não Entregues':{text:'Cards que ainda exigem trabalho do time nesta sprint.',criteria:'Tudo que não está Implementado, Aguardando Deploy ou QA - Aprovado.',list:'open'},
   'Sprint Planejados':{text:'Trabalho que entrou no planejamento da sprint.',criteria:'Campo Planejada igual a "Planejada" e Tipo diferente de Suporte.',list:'planned'},
   'Sprint Não Planejados':{text:'Trabalho que entrou na sprint fora do planejamento.',criteria:'Tipo diferente de Suporte e campo Planejada diferente de "Planejada" (inclusive vazio). Verde até 20% do total de itens.',list:'unplanned'},
   'Tickets de Suporte':{text:'Demandas de suporte atendidas na sprint.',criteria:'Tipo igual a Suporte, independente do campo Planejada.',list:'support'},
@@ -1597,13 +1593,13 @@ function sprintKpis(m,prevM=null,prevSp=null){
   return [
     {lbl:'Total de Itens',val:m.tot,sub:`${m.planned} planejados · ${m.unplanned} não planejados · ${m.support} suporte · ${m.removed} retirados do escopo`,cls:'neutral',trend:null},
     {lbl:'Taxa de Conclusão',val:`${m.conclusao}%`,sub:`${m.done}/${m.tot} · meta >90%`,cls:m.conclusao>=90?'green':'red',trend:prevM?trendHtml(m.conclusao,prevM.conclusao,true):null,meta:prevSp?`vs sprint ${prevSp}`:null},
-    {lbl:'Desenvolvimento Concluído',val:`${m.devFinishedPct}%`,sub:`${m.devFinished}/${m.tot} · concluídos + em QA`,cls:'blue',trend:prevM?trendHtml(m.devFinishedPct,prevM.devFinishedPct,true):null,meta:prevSp?`vs sprint ${prevSp}`:null},
+    {lbl:'Desenvolvimento Concluído',val:`${m.devFinishedPct}%`,sub:`${m.devFinished}/${m.tot} · implementados + em QA`,cls:'blue',trend:prevM?trendHtml(m.devFinishedPct,prevM.devFinishedPct,true):null,meta:prevSp?`vs sprint ${prevSp}`:null},
     {lbl:'Feitos Não Entregues',val:m.waiting,sub:`Aguardando Deploy ou QA aprovado`,cls:prevM?(m.waiting<=prevM.waiting?'green':'red'):'neutral',trend:prevM?trendHtml(m.waiting,prevM.waiting,false):null,meta:prevSp?`vs sprint ${prevSp}`:null},
-    {lbl:'Em Teste',val:m.inTest,sub:m.inTestRejected===null?'cards em QA':`${m.inTest-m.inTestRejected-m.inTestApproved} em testes · ${m.inTestRejected} reprovados · ${m.inTestApproved} aprovados`,cls:'blue',trend:prevM?trendHtml(m.inTest,prevM.inTest,false):null,meta:prevSp?`vs sprint ${prevSp}`:null},
+    {lbl:'Em Teste',val:m.inTest,sub:`${m.inTest-m.inTestRejected-m.inTestApproved} em testes · ${m.inTestRejected} reprovados · ${m.inTestApproved} aprovados`,cls:'blue',trend:prevM?trendHtml(m.inTest,prevM.inTest,false):null,meta:prevSp?`vs sprint ${prevSp}`:null},
     {lbl:'Não Entregues',val:m.open,sub:`itens em aberto`,cls:prevM?(m.open<=prevM.open?'green':'red'):'neutral',trend:prevM?trendHtml(m.open,prevM.open,false):null,meta:prevSp?`vs sprint ${prevSp}`:null},
-    {lbl:'Sprint Planejados',val:m.planned,sub:`${m.plannedDone}/${m.planned} concluídos · sem suporte`,cls:'neutral',trend:prevM?trendHtml(m.planned,prevM.planned,true):null,meta:prevSp?`vs sprint ${prevSp}`:null},
-    {lbl:'Sprint Não Planejados',val:m.unplanned,sub:`${m.unplannedDone}/${m.unplanned} concluídos · ${m.unplannedCrit} críticos · ${m.unplannedBug} bugs · sem suporte`,cls:m.unplannedPct<=20?'green':'red',trend:prevM?trendHtml(m.unplanned,prevM.unplanned,false):null,meta:prevSp?`vs sprint ${prevSp}`:null},
-    {lbl:'Tickets de Suporte',val:m.support,sub:`${m.supportDone}/${m.support} concluídos`,cls:'neutral',trend:prevM?trendHtml(m.support,prevM.support,false):null,meta:prevSp?`vs sprint ${prevSp}`:null},
+    {lbl:'Sprint Planejados',val:m.planned,sub:`${m.plannedDone}/${m.planned} implementados · sem suporte`,cls:'neutral',trend:prevM?trendHtml(m.planned,prevM.planned,true):null,meta:prevSp?`vs sprint ${prevSp}`:null},
+    {lbl:'Sprint Não Planejados',val:m.unplanned,sub:`${m.unplannedDone}/${m.unplanned} implementados · ${m.unplannedCrit} críticos · ${m.unplannedBug} bugs · sem suporte`,cls:m.unplannedPct<=20?'green':'red',trend:prevM?trendHtml(m.unplanned,prevM.unplanned,false):null,meta:prevSp?`vs sprint ${prevSp}`:null},
+    {lbl:'Tickets de Suporte',val:m.support,sub:`${m.supportDone}/${m.support} implementados`,cls:'neutral',trend:prevM?trendHtml(m.support,prevM.support,false):null,meta:prevSp?`vs sprint ${prevSp}`:null},
     {lbl:'Retrabalho',val:`${m.reworkPct}%`,sub:`${m.rework} itens · meta <10%`,cls:m.reworkPct<=10?'green':'red',trend:prevM?trendHtml(m.reworkPct,prevM.reworkPct,false):null,meta:prevSp?`vs sprint ${prevSp}`:null},
     {lbl:'Índice Escopo Limpo',val:`${m.cleanPct}%`,sub:`${m.cleanScope} de ${m.planned+m.unplanned} planejados · sem suporte · meta >60%`,cls:m.cleanPct>=60?'green':'red',trend:prevM?trendHtml(m.cleanPct,prevM.cleanPct,true):null,meta:prevSp?`vs sprint ${prevSp}`:null},
     {lbl:'Taxa de Arrastamento',val:`${m.arrastPct}%`,sub:`${m.drag} itens · meta <25%`,cls:m.arrastPct<=25?'green':'red',trend:prevM?trendHtml(m.arrastPct,prevM.arrastPct,false):null,meta:prevSp?`vs sprint ${prevSp}`:null},
@@ -1641,9 +1637,7 @@ function renderSprint(sp){
   renderKpiGrid(document.getElementById('sprint-kpis'),sprintKpis(m,prevM,prevSp),m,{scope:`Sprint ${sp}`});
   // Charts composição
   const stMap={};d.forEach(x=>{stMap[x.Status]=(stMap[x.Status]||0)+1;});
-  // Cores dos 12 status (as do catálogo, TaskStatuses::COLORS) e, para as sprints encerradas, dos nomes antigos.
-  const stColors={'Novo':'#579bfc','Em análise':'#fdab3d','Aguardando informações':'#df2f4a','Roadmap':'#9d50dd','Priorizado':'#216edf','Backlog':'#c4c4c4','A fazer':'#757575','Em andamento':'#ff9f1a','Em QA':'#401694','Bloqueado':'#bb3354','Concluído':'#00c875','Cancelado':'#333333',
-    'Implementado':'#059669','Aguardando Deploy':'#1d6ef5','QA - Testes':'#7c3aed','QA - Reprovado':'#dc2626','Em progresso':'#d97706','Pronto para começar':'#94a3b8','Parado':'#dc2626','Próx. Sprint':'#64748b','Limitação Externa':'#dc2626','Descontinuado':'#ef4444'};
+  const stColors={'Implementado':'#059669','Aguardando Deploy':'#1d6ef5','QA - Testes':'#7c3aed','QA - Reprovado':'#dc2626','Em progresso':'#d97706','Pronto para começar':'#94a3b8','Parado':'#dc2626','Próx. Sprint':'#64748b','Limitação Externa':'#dc2626','Descontinuado':'#ef4444'};
   const stE=Object.entries(stMap).sort((a,b)=>b[1]-a[1]);
   mk('sStatus',{type:'doughnut',data:{labels:stE.map(x=>x[0]),datasets:[{data:stE.map(x=>x[1]),backgroundColor:stE.map(x=>stColors[x[0]]||'#94a3b8'),borderWidth:2,borderColor:'#fff'}]},options:donutOpts()});
   const tpMap={};d.forEach(x=>{tpMap[x.Tipo]=(tpMap[x.Tipo]||0)+1;});
@@ -1683,9 +1677,9 @@ function renderSprint(sp){
   const devNames=Object.keys(devMap).sort((a,b)=>devMap[b]-devMap[a]);
   mk('sDev',{type:'bar',data:{labels:devNames.map(n=>n.split(' ')[0]),datasets:[
     {label:'Total',data:devNames.map(n=>devMap[n]),backgroundColor:'rgba(29,110,245,.3)',borderRadius:3},
-    {label:'Concluídos',data:devNames.map(n=>devDone[n]||0),backgroundColor:'rgba(5,150,105,.7)',borderRadius:3},
+    {label:'Implementados',data:devNames.map(n=>devDone[n]||0),backgroundColor:'rgba(5,150,105,.7)',borderRadius:3},
   ]},options:{...bOpts(),layout:{padding:{top:14}},plugins:{legend:{labels:{color:'#64748b',font:FONT,boxWidth:12}},valueLabels:{display:true},
-    tooltip:{callbacks:{afterBody:items=>{const n=devNames[items[0]?.dataIndex];return n?`${devDone[n]||0} de ${devMap[n]} concluídos (${pct(devDone[n]||0,devMap[n])}%)`:'';}}}}}});
+    tooltip:{callbacks:{afterBody:items=>{const n=devNames[items[0]?.dataIndex];return n?`${devDone[n]||0} de ${devMap[n]} implementados (${pct(devDone[n]||0,devMap[n])}%)`:'';}}}}}});
   renderSprintTable(d);
 }
 function renderSprintTable(d){
@@ -1867,7 +1861,7 @@ function renderTimeOverview(rows){
   const labels=stats.map(x=>x.d.split(' ')[0]);
   mk('tDevItems',{type:'bar',data:{labels,datasets:[
     {label:'Total',data:stats.map(x=>x.tot),backgroundColor:'rgba(29,110,245,.3)',borderRadius:3},
-    {label:'Concluídos',data:stats.map(x=>x.done),backgroundColor:'rgba(5,150,105,.7)',borderRadius:3},
+    {label:'Implementados',data:stats.map(x=>x.done),backgroundColor:'rgba(5,150,105,.7)',borderRadius:3},
   ]},options:{...bOpts(),plugins:{legend:{labels:{color:'#64748b',font:FONT,boxWidth:12}}}}});
   mk('tDevRework',{type:'bar',data:{labels,datasets:[
     {label:'Retrabalho (%)',data:stats.map(x=>x.reworkPct),backgroundColor:stats.map(x=>x.reworkPct>10?'rgba(220,38,38,.7)':'rgba(124,58,237,.6)'),borderRadius:3},
@@ -1898,7 +1892,7 @@ function renderTimeIndividual(dev,rows,spFilter){
   const grid=document.getElementById('dev-kpis');grid.innerHTML='';
   const kpis=[
     {lbl:'Total de Itens',val:st.tot,sub:`${pctOfTeam}% do total do time`,cls:'blue'},
-    {lbl:'Taxa de Conclusão',val:`${st.conclusao}%`,sub:`${st.done}/${st.tot} concluídos`,cls:st.conclusao>=90?'green':'red'},
+    {lbl:'Taxa de Conclusão',val:`${st.conclusao}%`,sub:`${st.done}/${st.tot} implementados`,cls:st.conclusao>=90?'green':'red'},
     {lbl:'Não Entregues',val:st.open,sub:`itens em aberto`,cls:st.open===0?'green':'yellow'},
     {lbl:'Épicos',val:st.epicItems,sub:`tasks de épico${st.epicDone?` · ${st.epicDone} concluído(s)`:''}`,cls:'neutral'},
     {lbl:'Bugs que Participou',val:st.bugs,sub:`itens com bug`,cls:st.bugs===0?'green':'red'},
@@ -1980,7 +1974,7 @@ const PIPELINE_STAGES=[
   {key:'andamento',label:'Em andamento',color:'#fa6423'},
   {key:'qualidade',label:'Em qualidade',color:'#2563eb'},
   {key:'suporte',label:'Suporte',color:'#0891b2'},
-  {key:'implementado',label:'Concluídos',color:'#06a340'},
+  {key:'implementado',label:'Implementados',color:'#06a340'},
 ];
 /** Opção do filtro de clientes para itens com a coluna Cliente vazia. */
 const RAW_NO_CLIENT='__sem_cliente__';
@@ -2028,11 +2022,8 @@ async function loadBoardTab(tab,force=false){
   finally{board.loading=false;board.loaded=true;}
   if(currentPage==='raw'){if(rawTab===tab||isOverviewTab()) buildRawFilters();renderRaw();}
 }
-/**
- * Status do Funil de Demandas de quem já seguiu para o backlog: "Backlog" nos 12 status e, no histórico, "Validado",
- * "Adicionado no backlog" e "Adicionado ao Backlog" (nomes antigos, mantidos para as sprints encerradas).
- */
-const ROADMAP_FORWARDED=['backlog','validado','adicionado no backlog','adicionado ao backlog'];
+/** Status do Funil de Demandas de quem já seguiu para o backlog (o antigo "Adicionado ao Backlog" virou "Validado" e "Adicionado no backlog"). */
+const ROADMAP_FORWARDED=['validado','adicionado no backlog','adicionado ao backlog'];
 /** A mesma demanda em quadros diferentes: os cards não têm vínculo preenchido no Monday, então valem os nomes iguais (sem o "(copy)"). */
 const demandKey=x=>SprintRules.normalize(clean(x.Nome).replace(/\s*\(copy\)\s*/gi,' '));
 /**
@@ -2357,7 +2348,6 @@ window.addEventListener('popstate',()=>{
 <script src="{{ URL::versioned('board-columns.js') }}"></script>
 <script src="{{ URL::versioned('board-cells.js') }}"></script>
 <script src="{{ URL::versioned('attachment-viewer.js') }}"></script>
-<script src="{{ URL::versioned('sprint-exit.js') }}"></script>
 <script src="{{ URL::versioned('item-detail.js') }}"></script>
 <script src="{{ URL::versioned('bulk-edit.js') }}"></script>
 <script src="{{ URL::versioned('task-views.js') }}"></script>

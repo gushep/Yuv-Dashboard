@@ -37,17 +37,8 @@ window.Kanban = (() => {
   const defaultConfig = ({hidden = true, groupBy = 'sprints'} = {}) => ({
     filter:{conjunction:'and', rules:[]}, people:[], search:'', groupBy,
     hiddenColumns:hidden ? (window.BoardColumns?.all() || []).filter(column => column.hidden && !column.fixed).map(column => column.key) : [],
-    sort:{key:'position', direction:'asc'}, showEmptyGroups:false, archived:'active', columnOrder:[], collapsedColumns:[], columnWidths:{}, allBoards:true,
+    sort:{key:'position', direction:'asc'}, showEmptyGroups:false, archived:false, columnOrder:[], collapsedColumns:[], columnWidths:{}, allBoards:true,
   });
-  /**
-   * Filtro de arquivadas: 'active' (só as não arquivadas, o padrão), 'only' ou 'all'. O booleano das visões antigas vale
-   * 'only' (true) ou 'active'.
-   */
-  const archivedMode = value => ['active', 'only', 'all'].includes(value) ? value : value === true || value === 1 || value === '1' || value === 'true' ? 'only' : 'active';
-  /** Mapa slug do endereço => nome da visão padrão (DashboardController::TASK_TABS); este é o reserva sem o servidor. */
-  const TASK_TABS = () => window.TASK_TABS || {visao360:'Visão 360°', triagem:'Triagem', roadmap:'Roadmap', backlog:'Backlog', 'sprint-atual':'Sprint atual', suporte:'Suporte'};
-  /** Visões padrão cujo seletor de status só oferece os status de sprint (TaskStatuses::SPRINT). */
-  const SPRINT_VIEWS = ['Sprint atual', 'Suporte'];
   /** Espera (ms) antes de gravar no servidor os ajustes não salvos da visão. */
   const DRAFT_DELAY = 800;
 
@@ -64,34 +55,11 @@ window.Kanban = (() => {
 
   // ── Comunicação ─────────────────────────────────────────────────────────────
   async function request(url, method = 'GET', body) {
-    return readResponse(await send(url, method, body));
-  }
-
-  function send(url, method = 'GET', body) {
-    return fetch(url, {
+    const response = await fetch(url, {
       method,
       headers:{'Content-Type':'application/json', 'Accept':'application/json', 'X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]')?.content || ''},
       body:body === undefined ? undefined : JSON.stringify(body),
     });
-  }
-
-  /**
-   * Muda o status de uma task. Se o status escolhido tira o card da sprint, o servidor responde 409 (leaves_sprint) e o
-   * window.SprintExit (public/sprint-exit.js) avisa e reenvia com confirm_leave_sprint; devolve null se a pessoa cancelar.
-   * Sem o SprintExit carregado, o pedido vai uma vez e o 409 aparece como erro.
-   */
-  async function requestSprintChange(url, method, body, task = null) {
-    const exit = window.SprintExit?.request ?? (fn => fn({}));
-    const response = await exit(extra => send(url, method, {...body, ...(extra || {})}), task, body.status ?? (body.field === 'status' ? body.value : null));
-    if (response === null || response === undefined || response.sprintExitCanceled) return null;
-    return response instanceof Response ? readResponse(response) : response;
-  }
-
-  async function patchStatus(task, status) {
-    return requestSprintChange(`/api/tasks/${task.id}`, 'PATCH', {status}, task);
-  }
-
-  async function readResponse(response) {
     if (response.redirected && new URL(response.url).pathname === '/login') { location.assign('/login'); throw new Error('Sessão encerrada. Faça login novamente.'); }
     const result = await response.json().catch(() => ({}));
     if (response.status === 403) throw new Error('Você não tem permissão para esta ação.');
@@ -133,7 +101,7 @@ window.Kanban = (() => {
         filter:saved.filter?.rules ? clone(saved.filter) : base.filter,
         sort:saved.sort?.key && saved.sort.key !== 'board' ? {key:saved.sort.key, direction:saved.sort.direction === 'desc' ? 'desc' : 'asc'} : base.sort,
         people:(saved.people || []).map(Number), hiddenColumns:saved.hiddenColumns || [],
-        groupBy:saved.groupBy === 'board' ? 'status' : saved.groupBy ?? '', showEmptyGroups:Boolean(saved.showEmptyGroups), archived:archivedMode(saved.archived), search:saved.search || '',
+        groupBy:saved.groupBy === 'board' ? 'status' : saved.groupBy ?? '', showEmptyGroups:Boolean(saved.showEmptyGroups), archived:Boolean(saved.archived), search:saved.search || '',
         columnOrder:saved.columnOrder || [], collapsedColumns:saved.collapsedColumns || [], columnWidths:cleanWidths(saved.columnWidths), allBoards:true,
       };
     }
@@ -145,7 +113,7 @@ window.Kanban = (() => {
     if (legacy.epic) rules.push({column:'epic', operator:'is', value:[Number(legacy.epic)]});
     return {
       ...base, filter:{conjunction:'and', rules}, people:legacy.assignee ? [Number(legacy.assignee)] : [], search:legacy.search || '',
-      archived:archivedMode(legacy.archived), groupBy:view.mode === 'list' ? '' : base.groupBy,
+      archived:Boolean(legacy.archived), groupBy:view.mode === 'list' ? '' : base.groupBy,
       sort:legacy.sort && legacy.sort !== 'board' ? {key:legacy.sort, direction:legacy.direction === 'desc' ? 'desc' : 'asc'} : base.sort,
     };
   }
@@ -154,7 +122,7 @@ window.Kanban = (() => {
   function snapshot(mode = state.mode, config = state.config) {
     return JSON.stringify({
       mode, filter:config.filter, people:[...config.people].sort(), search:config.search.trim(), hiddenColumns:[...config.hiddenColumns].sort(),
-      groupBy:config.groupBy || '', sort:config.sort, showEmptyGroups:Boolean(config.showEmptyGroups), archived:archivedMode(config.archived),
+      groupBy:config.groupBy || '', sort:config.sort, showEmptyGroups:Boolean(config.showEmptyGroups), archived:Boolean(config.archived),
       columnOrder:config.columnOrder || [], collapsedColumns:[...(config.collapsedColumns || [])].sort(),
       columnWidths:Object.fromEntries(Object.entries(cleanWidths(config.columnWidths)).sort()),
     });
@@ -172,7 +140,7 @@ window.Kanban = (() => {
     const config = state.config;
     return {
       filter:config.filter, people:config.people, search:config.search.trim(), hiddenColumns:config.hiddenColumns,
-      groupBy:config.groupBy || null, sort:config.sort, showEmptyGroups:config.showEmptyGroups, archived:archivedMode(config.archived),
+      groupBy:config.groupBy || null, sort:config.sort, showEmptyGroups:config.showEmptyGroups, archived:config.archived,
       columnOrder:config.columnOrder || [], collapsedColumns:config.collapsedColumns || [], columnWidths:cleanWidths(config.columnWidths), allBoards:true,
     };
   }
@@ -199,7 +167,7 @@ window.Kanban = (() => {
 
   function hasFilters() {
     const config = state.config;
-    return countRules(config.filter) > 0 || config.people.length > 0 || config.search.trim() !== '' || archivedMode(config.archived) !== 'active';
+    return countRules(config.filter) > 0 || config.people.length > 0 || config.search.trim() !== '' || config.archived;
   }
 
   /** Com filtro de responsável na tabela por sprint (fora do catálogo lazy), recolhe tudo exceto a sprint vigente. */
@@ -241,7 +209,7 @@ window.Kanban = (() => {
     const params = new URLSearchParams({per_page:String(PAGE_SIZE), page:String(page)});
     if (state.mode === 'list') params.set('previews', '1');
     if (config.search.trim()) params.set('search', config.search.trim());
-    if (archivedMode(config.archived) !== 'active') params.set('archived', archivedMode(config.archived));
+    if (config.archived) params.set('archived', '1');
     config.people.forEach(id => params.append('people[]', String(id)));
     const filter = cleanFilter(config.filter);
     if (filter.rules.length) params.set('filter', JSON.stringify(filter));
@@ -461,31 +429,8 @@ window.Kanban = (() => {
   /** Opções de status, tipo, prioridade e planejada: um catálogo só, que vale para todas as tasks. */
   const fieldOptions = field => state.options?.fields?.[field] || [];
 
-  /** Status que um card em sprint pode ter (TaskStatuses::SPRINT, no data-sprint-statuses da tela). */
-  function sprintStatuses() {
-    try { return JSON.parse(document.querySelector('.kb-page')?.dataset.sprintStatuses || '[]'); } catch { return []; }
-  }
-
-  /** Nas visões padrão Sprint atual e Suporte, o seletor de status só oferece os status de sprint; nas outras, todos. */
-  function statusScope() {
-    const view = currentView();
-    const scope = view?.shared && SPRINT_VIEWS.includes(view.name) ? sprintStatuses() : [];
-    return scope.length ? scope : null;
-  }
-
-  /** Valores da condição de status que não estão nas opções (status descontinuado, ex.: visões pessoais antigas). */
-  function outdatedStatusValues(filter) {
-    const options = fieldOptions('status');
-    if (!options.length || !filter?.rules) return [];
-    const labels = new Set(options.map(option => option.label));
-    const rules = filter.rules.flatMap(rule => rule.rules ? rule.rules : [rule]);
-    return [...new Set(rules.filter(rule => rule.column === 'status' && Array.isArray(rule.value)).flatMap(rule => rule.value).filter(value => value && !labels.has(value)))];
-  }
-
   function canSetStatus(task, status) {
     if (!task.can?.edit || task.archivedAt) return false;
-    const scope = statusScope();
-    if (status !== null && scope && !scope.includes(status)) return false;
     if (status === null) return true;
     const options = fieldOptions('status');
     return !options.length || options.some(option => option.label === status);
@@ -524,7 +469,7 @@ window.Kanban = (() => {
     if (!options) return;
     Columns().useOptions(options);
     el('kb-f-search').value = state.config.search;
-    el('kb-f-archived').value = archivedMode(state.config.archived);
+    el('kb-f-archived').checked = state.config.archived;
     const automation = el('kb-automations');
     automation.hidden = typeof window.BoardAutomations?.open !== 'function';
     renderTabs();
@@ -588,10 +533,7 @@ window.Kanban = (() => {
       const title = view.shared
         ? `Visão padrão da equipe${view.owner ? ` — criada por ${view.owner.name}` : ''}${draggable ? ' · arraste para mudar a ordem' : ''}`
         : `Visão pessoal: só você vê${draggable ? ' · arraste para mudar a ordem' : ''}`;
-      const draftFilter = state.drafts.get(String(view.id))?.config?.filter;
-      const outdated = outdatedStatusValues(view.config?.filter).length || outdatedStatusValues(draftFilter).length;
-      const warning = outdated ? ' <span class="kb-tab-own" role="img" aria-label="Filtro usa status descontinuado; revise" title="Filtro usa status descontinuado; revise">⚠</span>' : '';
-      const label = `${modeIcon(view.mode)} ${escape(view.name)}${warning}${view.shared ? '' : ' <span class="kb-tab-own" aria-label="pessoal">👤</span>'}${isPinned(view) ? ' <span class="kb-tab-own" aria-label="abre sempre nesta visão" title="Abre sempre nesta visão">📌</span>' : ''}`;
+      const label = `${modeIcon(view.mode)} ${escape(view.name)}${view.shared ? '' : ' <span class="kb-tab-own" aria-label="pessoal">👤</span>'}${isPinned(view) ? ' <span class="kb-tab-own" aria-label="abre sempre nesta visão" title="Abre sempre nesta visão">📌</span>' : ''}`;
       return `<div class="kb-tab-wrap ${selected ? 'active' : ''}"${draggable ? ` draggable="true" data-drag-view="${escape(view.id)}" data-view-group="${view.shared ? 'shared' : 'personal'}"` : ''}>
           <button type="button" role="tab" class="kb-tab" data-view-tab="${escape(view.id)}" aria-selected="${selected}" title="${escape(title)}">${label}</button>
           ${selected ? '<button type="button" class="kb-tab-menu" data-kb-pop="tab-menu" aria-label="Opções da visualização">⋯</button>' : ''}
@@ -626,8 +568,7 @@ window.Kanban = (() => {
    */
   function syncTabUrl() {
     const view = currentView();
-    const tabs = TASK_TABS();
-    const slug = view?.shared ? Object.keys(tabs).find(key => tabs[key] === view.name) || null : null;
+    const slug = view?.shared ? Object.keys(window.TASK_TABS || {}).find(key => window.TASK_TABS[key] === view.name) || null : null;
     window.TASK_TAB_SLUG = slug;
     if (!/^\/tarefas(\/|$)/.test(location.pathname)) return;
     const params = new URLSearchParams(location.search);
@@ -650,7 +591,6 @@ window.Kanban = (() => {
     }
     state.draftSig = snapshot();
     state.selected.clear();
-    window.BoardCells?.setStatusScope?.(statusScope());
     syncTabUrl();
     if (!reload) return;
     renderToolbar();
@@ -938,12 +878,7 @@ window.Kanban = (() => {
     const family = Columns().family(column);
     const current = Array.isArray(rule.value) ? rule.value[0] : rule.value;
     if (family === 'option' || family === 'people') {
-      // Status descontinuado (fora das opções): fica destacado na condição até a pessoa trocar.
-      const outdated = rule.column === 'status' ? outdatedStatusValues({rules:[rule]}) : [];
-      const items = [...valueItems(column), ...outdated.filter(value => !valueItems(column).some(item => item.value === value)).map(value => ({value, label:`⚠ ${value}`}))];
-      const warning = outdated.length
-        ? `<span class="kb-rule-outdated" style="color:#b91c1c;font-weight:600" title="Filtro usa status descontinuado; revise">⚠ ${escape(outdated.join(', '))}</span>` : '';
-      return `<select class="kb-select" data-part="value" aria-label="Valor"${outdated.includes(current) ? ' style="border-color:#b91c1c;color:#b91c1c"' : ''}>${optionsHtml(items, 'Valor', current ?? '')}</select>${warning}`;
+      return `<select class="kb-select" data-part="value" aria-label="Valor">${optionsHtml(valueItems(column), 'Valor', current ?? '')}</select>`;
     }
     const type = family === 'number' ? 'number' : family === 'date' ? 'date' : 'text';
     return `<input class="tsrch kb-rule-input" type="${type}" ${type === 'number' ? 'step="any"' : ''} data-part="value" value="${escape(current ?? '')}" placeholder="Valor" aria-label="Valor">`;
@@ -1854,24 +1789,10 @@ window.Kanban = (() => {
   }
 
   // ── Kanban ──────────────────────────────────────────────────────────────────
-  /** Status da condição "Status é um de" do filtro "E" da raiz (ex.: visão Triagem); null sem essa condição. */
-  function filteredStatuses() {
-    const filter = state.config.filter;
-    if ((filter.conjunction || 'and') !== 'and') return null;
-    const rule = filter.rules.find(item => !item.rules && item.column === 'status' && item.operator === 'is' && Array.isArray(item.value) && item.value.length);
-    return rule ? rule.value : null;
-  }
-
-  /**
-   * Colunas do Kanban: os status do catálogo (só os do filtro "Status é um de", quando a visão tem), na ordem do
-   * catálogo, mais "Sem status" e os status fora do catálogo que ainda têm tasks.
-   */
+  /** Colunas do Kanban: os status configurados, mais "Sem status" e os status antigos que ainda têm tasks. */
   function columns() {
-    const only = filteredStatuses();
-    const catalog = fieldOptions('status');
-    const configured = (only ? catalog.filter(option => only.includes(option.label)) : catalog)
-      .map(option => ({key:option.label, label:option.label, color:option.color || '#94a3b8'}));
-    const known = new Set(catalog.map(option => option.label));
+    const configured = viewFieldOptions('status').map(option => ({key:option.label, label:option.label, color:option.color || '#94a3b8'}));
+    const known = new Set(configured.map(column => column.key));
     const extra = [...new Set(state.tasks.map(task => task.status).filter(status => status && !known.has(status)))]
       .map(status => ({key:status, label:status, color:'#94a3b8', outdated:true}));
     const none = state.tasks.some(task => !task.status) || configured.length === 0 ? [{key:NO_STATUS, label:'Sem status', color:'#cbd5e1'}] : [];
@@ -2057,8 +1978,7 @@ window.Kanban = (() => {
     const button = form.querySelector('[data-bulk-apply]');
     button.disabled = true;
     try {
-      const result = await requestSprintChange('/api/tasks/bulk-update', 'POST', {ids, field:column.key, value, mode:form.elements.mode?.value || 'replace'});
-      if (result === null) return;
+      const result = await request('/api/tasks/bulk-update', 'POST', {ids, field:column.key, value, mode:form.elements.mode?.value || 'replace'});
       const skipped = result.summary.skipped + skippedHere;
       const reasons = result.skipped.slice(0, 3).map(item => `#${item.id}: ${item.message}`).join('; ');
       toast(`${column.label}: ${result.summary.updated} task(s) atualizada(s)${skipped ? `; ${skipped} pulada(s)${reasons ? ` — ${reasons}` : ''}` : ''}.`, skipped ? 'error' : 'success');
@@ -2076,18 +1996,7 @@ window.Kanban = (() => {
     if (!status) return;
     const targets = state.tasks.filter(task => state.selected.has(task.id) && canSetStatus(task, status));
     if (!targets.length || !confirm(`Mudar o status de ${targets.length} task(s) para "${status}"?`)) { renderBulk(); return; }
-    try {
-      const result = await requestSprintChange('/api/tasks/bulk-update', 'POST', {ids:targets.map(task => task.id), field:'status', value:status, mode:'replace'});
-      if (result === null) { renderBulk(); return; }
-      state.selected.clear();
-      const skipped = result.summary.skipped;
-      toast(`Status alterado para "${status}": ${result.summary.updated} task(s)${skipped ? `; ${skipped} pulada(s)` : ''}.`, skipped ? 'error' : 'success');
-      document.dispatchEvent(new CustomEvent('metrics:task-changed'));
-      await loadTasks();
-    } catch (error) {
-      toast(error.message, 'error');
-      renderBulk();
-    }
+    await runBulk(targets, task => request(`/api/tasks/${task.id}`, 'PATCH', {status}), `Status alterado para "${status}"`);
   }
 
   async function bulkArchive() {
@@ -2191,8 +2100,7 @@ window.Kanban = (() => {
     renderBody();
 
     try {
-      const result = await patchStatus(task, status);
-      if (result === null) { state.tasks = snapshotTasks; renderBody(); return; }
+      const result = await request(`/api/tasks/${task.id}`, 'PATCH', {status});
       rememberLocal(task.id, {...result.task, position:task.position});
       // Uma carga que estava em andamento pode ter trocado a lista: a tela segue o que foi gravado.
       state.tasks = applyLocal(state.tasks);
@@ -2221,7 +2129,7 @@ window.Kanban = (() => {
     loadScreen();
   }
 
-  function leave() { state.active = false; closePop(); window.BoardCells?.setStatusScope?.(null); }
+  function leave() { state.active = false; closePop(); }
 
   function bind() {
     const page = document.querySelector('.kb-page');
@@ -2231,8 +2139,7 @@ window.Kanban = (() => {
     document.addEventListener('metrics:task-changed', event => {
       const changed = event.detail?.task;
       if (changed?.id && state.started) {
-        const archived = archivedMode(state.config.archived);
-        const gone = event.detail.deleted || ('archivedAt' in changed && archived !== 'all' && Boolean(changed.archivedAt) !== (archived === 'only'));
+        const gone = event.detail.deleted || ('archivedAt' in changed && Boolean(changed.archivedAt) !== Boolean(state.config.archived));
         if (gone) removeLocally([changed.id]);
         else if (state.tasks.some(task => task.id === changed.id)) { rememberLocal(changed.id, changed); state.tasks = applyLocal(state.tasks); renderBody(); }
       }
@@ -2313,11 +2220,11 @@ window.Kanban = (() => {
       clearTimeout(state.searchTimer);
       state.searchTimer = setTimeout(() => { state.config.search = event.target.value; scheduleLoad(0); }, 300);
     });
-    el('kb-f-archived').addEventListener('change', event => { state.config.archived = archivedMode(event.target.value); scheduleLoad(0); });
+    el('kb-f-archived').addEventListener('change', event => { state.config.archived = event.target.checked; scheduleLoad(0); });
     el('kb-clear').addEventListener('click', () => {
-      Object.assign(state.config, {filter:{conjunction:'and', rules:[]}, people:[], search:'', archived:'active'});
+      Object.assign(state.config, {filter:{conjunction:'and', rules:[]}, people:[], search:'', archived:false});
       el('kb-f-search').value = '';
-      el('kb-f-archived').value = 'active';
+      el('kb-f-archived').checked = false;
       if (state.pop) renderPop();
       scheduleLoad(0);
     });

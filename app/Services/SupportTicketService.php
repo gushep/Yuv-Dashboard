@@ -4,19 +4,17 @@ namespace App\Services;
 
 use App\Models\MondayConnection;
 use App\Support\SprintRules;
-use App\Support\TaskStatuses;
 use RuntimeException;
 
 /**
- * Abertura de tickets de suporte no Monday pelo botão Novo Ticket: Tipo Suporte, Status "A fazer", Não Planejado e na
- * sprint atual. As constantes valem também para o ticket com as tasks no Metrics (TaskIntake).
+ * Abertura de tickets de suporte no Monday pelo botão Novo Ticket: Tipo Suporte, Status Backlog, Não Planejado e na
+ * sprint atual.
  */
 class SupportTicketService
 {
     public const TYPE = 'Suporte';
 
-    /** Status com que o ticket de suporte nasce (desde 16/12/2026, um dos 6 status de sprint). */
-    public const STATUS = TaskStatuses::TO_DO;
+    public const STATUS = 'Backlog';
 
     /** Rótulo da coluna Planejada para o ticket (o reconhecimento ignora acento e maiúsculas). */
     public const UNPLANNED = 'Não Planejado';
@@ -94,7 +92,7 @@ class SupportTicketService
     }
 
     /**
-     * Colunas usadas pelo ticket, conferindo que o quadro tem os rótulos fixos (Suporte e A fazer).
+     * Colunas usadas pelo ticket, conferindo que o quadro tem os rótulos fixos (Suporte e Backlog).
      *
      * @return array{planned: ?array{id: string, label: string}, type: string, status: string, priority: string, sprint: string, description: ?array{id: string, type: string}, client: array{id: string, type: string}, priorities: list<string>}
      */

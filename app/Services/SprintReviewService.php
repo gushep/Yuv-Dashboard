@@ -9,7 +9,6 @@ use App\Models\SprintReviewItem;
 use App\Models\SprintReviewParticipant;
 use App\Models\Task;
 use App\Models\User;
-use App\PublicForm;
 use App\Support\SprintRules;
 use App\TaskBoard;
 use Illuminate\Support\Carbon;
@@ -240,7 +239,7 @@ class SprintReviewService
             if (TaskIntake::usesMetrics()) {
                 $tasks = app(TaskService::class);
                 $task = $tasks->create($tasks->validate(['board' => TaskBoard::Funnel->value,
-                    'name' => mb_substr($feedback->text, 0, 120), 'description' => $description, 'status' => PublicForm::STATUS]), $user);
+                    'name' => mb_substr($feedback->text, 0, 120), 'description' => $description, 'status' => 'Novo']), $user);
                 $created = ['id' => (string) $task->id, 'url' => app(CeremonyTasks::class)->link($task)];
             } else {
                 $created = $this->requests->createFromFeedback($connection, mb_substr($feedback->text, 0, 120), $requester, $description);

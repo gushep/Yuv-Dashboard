@@ -232,11 +232,6 @@ class TaskApiTest extends TestCase
 
         $this->getJson('/api/tasks')->assertJsonCount(1, 'tasks')->assertJsonPath('tasks.0.id', $active->id);
         $this->getJson('/api/tasks?archived=1')->assertJsonCount(1, 'tasks')->assertJsonPath('tasks.0.id', $archived->id);
-        $this->getJson('/api/tasks?archived=only')->assertJsonPath('tasks.*.id', [$archived->id]);
-        $this->getJson('/api/tasks?archived=active')->assertJsonPath('tasks.*.id', [$active->id]);
-        $this->getJson('/api/tasks?archived=0')->assertJsonPath('tasks.*.id', [$active->id]);
-        $this->getJson('/api/tasks?archived=all')->assertJsonPath('tasks.*.id', [$active->id, $archived->id]);
-        $this->getJson('/api/tasks?archived=algumas')->assertUnprocessable()->assertJsonValidationErrors('archived');
         $this->getJson('/api/tasks?trashed=1')->assertJsonCount(1, 'tasks')->assertJsonPath('tasks.0.id', $deleted->id);
     }
 
@@ -285,7 +280,7 @@ class TaskApiTest extends TestCase
         $this->actingAs($this->editor());
 
         $this->patchJson("/api/tasks/{$task->id}", ['board' => 'backlog'])
-            ->assertUnprocessable()->assertJsonValidationErrors(['board' => 'A etapa da task não muda pela edição: use Aprovar, Encaminhar para Sustentação ou Levar para execução.']);
+            ->assertUnprocessable()->assertJsonValidationErrors(['board' => 'A etapa da task não muda pela edição: use Aprovar, Planejar ou Levar para execução.']);
         $this->postJson("/api/tasks/{$task->id}/move", ['board' => 'backlog'])->assertNotFound();
         $this->getJson('/api/tasks/move-preview?ids[]='.$task->id.'&to=backlog')->assertNotFound();
         $this->postJson('/api/tasks/move-bulk', ['ids' => [$task->id], 'to' => 'backlog'])->assertNotFound();

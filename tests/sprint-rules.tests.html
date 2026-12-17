@@ -7,22 +7,13 @@
   const checks=[];const check=(name,condition)=>{checks.push(`${condition?'PASS':'FAIL'} ${name}`);if(!condition)throw new Error(name);};
   try {
     const R=window.SprintRules;
-    check('Concluído é somente Implementado nos nomes antigos',R.isDone('Implementado') && R.isDone('  implementado ') && !R.isDone('Aguardando Deploy') && !R.isDone('QA - Aprovado') && !R.isDone('Cancelado'));
+    check('Concluído é somente Implementado',R.isDone('Implementado') && R.isDone('  implementado ') && !R.isDone('Aguardando Deploy') && !R.isDone('QA - Aprovado') && !R.isDone('Cancelado'));
     check('Aguardando Deploy e QA aprovado são feitos, não entregues',R.isDoneNotDelivered('Aguardando Deploy') && R.isDoneNotDelivered('QA - Aprovado') && !R.isOpen('Aguardando Deploy'));
     check('Cancelado, Descontinuado e Despriorizado saem do escopo, sem diferenciar maiúsculas',R.isRemoved('CANCELADO') && R.isRemoved('Descontinuado') && R.isRemoved('Despriorizado') && !R.isOpen('Cancelado'));
     check('Status em andamento ou desconhecido continua em aberto',R.isOpen('Em progresso') && R.isOpen('Próx. Sprint') && R.isOpen('CR - Aguardando') && R.isOpen(''));
     check('Impedimentos e itens não iniciados reconhecidos sem acento',R.isBlocked('Limitação Externa') && R.isBlocked('Parado') && R.isNotStarted('Pronto para começar') && R.isNotStarted('Backlog') && R.isNotStarted('') && R.isOpen(''));
     check('Kanban encerra entregues e retirados',R.isClosed('Implementado') && R.isClosed('Cancelado') && !R.isClosed('Aguardando Deploy'));
     check('Kanban coloca status de QA em teste',R.isInTest('QA - Testes') && R.isInTest('qa - reprovado') && R.isInTest('QA - Aprovado') && !R.isInTest('CR - Aguardando') && !R.isInTest('Em progresso'));
-    check('Desenvolvimento concluído no histórico: entregue, aguardando deploy e QA, menos reprovado',R.isDevFinished('Implementado') && R.isDevFinished('Aguardando Deploy') && R.isDevFinished('QA - Testes') && R.isDevFinished('QA - Aprovado') && !R.isDevFinished('QA - Reprovado') && !R.isDevFinished('Em progresso'));
-    // Os 12 status novos (as sprints encerradas seguem com os nomes antigos, testados acima).
-    check('Concluído é entregue e encerrado',R.isDone('Concluído') && R.isDone('concluido') && R.isClosed('Concluído') && !R.isOpen('Concluído'));
-    check('Em QA é em teste, aberto e desenvolvimento concluído',R.isInTest('Em QA') && R.isOpen('Em QA') && !R.isDoneNotDelivered('Em QA') && !R.isDone('Em QA') && R.isDevFinished('Em QA') && R.isDevFinished('Concluído'));
-    check('A fazer é não iniciado e aberto',R.isNotStarted('A fazer') && R.isOpen('A fazer') && !R.isInTest('A fazer'));
-    check('Em andamento é aberto, iniciado e fora do QA',R.isOpen('Em andamento') && !R.isNotStarted('Em andamento') && !R.isInTest('Em andamento') && !R.isDevFinished('Em andamento'));
-    check('Bloqueado e os nomes antigos de bloqueio são impedimento',R.isBlocked('Bloqueado') && R.isBlocked('Dependencia externa') && R.isBlocked('Pendente Samax') && !R.isBlocked('Em andamento'));
-    check('Cancelado sai do escopo',R.isRemoved('Cancelado') && !R.isOpen('Cancelado'));
-    check('Status de fora da sprint não contam como entregues',['Novo','Em análise','Aguardando informações','Roadmap','Priorizado','Backlog'].every(s=>R.isOpen(s) && !R.isDone(s) && !R.isInTest(s)));
     check('Capacidade padrão de 80h',R.capacityMinutes()===4800);
     R.applySettings({capacityHours:'60',excludedPeople:['Ana Souza']});
     check('Configuração altera capacidade e pessoas fora das métricas',R.capacityMinutes()===3600 && R.isExcludedPerson(' ana souza ') && !R.isExcludedPerson('Bia'));

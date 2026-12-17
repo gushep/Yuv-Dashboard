@@ -163,30 +163,6 @@ class TaskSavedViewApiTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('config.columnWidths.status');
     }
 
-    /** Arquivadas com três opções; o booleano das visões antigas vira "only" (true) ou "active" (false). */
-    public function test_archived_filter_keeps_three_modes_and_converts_the_old_boolean(): void
-    {
-        $this->actingAs(User::factory()->create());
-
-        $this->postJson('/api/task-saved-views', ['name' => 'Todas', 'config' => ['archived' => 'all']])->assertCreated()->assertJsonPath('view.config.archived', 'all');
-        $this->postJson('/api/task-saved-views', ['name' => 'Antiga', 'config' => ['archived' => true]])->assertCreated()->assertJsonPath('view.config.archived', 'only');
-        $this->postJson('/api/task-saved-views', ['name' => 'Antiga 2', 'config' => ['archived' => false]])->assertCreated()->assertJsonPath('view.config.archived', 'active');
-        $this->postJson('/api/task-saved-views', ['name' => 'Ruim', 'config' => ['archived' => 'algumas']])->assertUnprocessable()->assertJsonValidationErrors('config.archived');
-    }
-
-    /** Depois de todas as migrations das visões, a tela lista só as seis visões padrão, nesta ordem. */
-    public function test_default_views_are_the_six_of_the_status_simplification_in_order(): void
-    {
-        $this->seedOldBoardViewsAndConvert();
-        foreach (['2026_12_15_142000_unify_task_flow_into_single_board', '2026_12_17_110000_set_six_default_task_views'] as $migration) {
-            (require database_path("migrations/{$migration}.php"))->up();
-        }
-
-        $this->actingAs(User::factory()->withScreens(Screen::RawData)->withTaskPermissions(['view'])->create())
-            ->getJson('/api/task-saved-views')->assertOk()
-            ->assertJsonPath('views.*.name', ['Visão 360°', 'Triagem', 'Roadmap', 'Backlog', 'Sprint atual', 'Suporte']);
-    }
-
     public function test_invalid_names_filters_and_configuration_are_rejected(): void
     {
         $user = User::factory()->managesDefaultViews()->create();

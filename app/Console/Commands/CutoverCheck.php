@@ -13,8 +13,6 @@ use App\Models\User;
 use App\Services\AssigneeBackfill;
 use App\Services\MondayImport\MondayImportClient;
 use App\Services\MondayImport\MondayItemMapper;
-use App\Services\StatusSimplification;
-use App\Support\TaskStatuses;
 use App\TaskBoard;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -23,8 +21,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Migrations\Migrator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -68,7 +64,6 @@ class CutoverCheck extends Command
         $this->checkKeys();
         $this->checkMigrations($migrator);
         $this->checkFieldOptions();
-        $this->checkStatuses();
         $this->checkCurrentSprint();
         $this->checkPeople($backfill);
         $this->checkBackgroundWork();
@@ -125,43 +120,6 @@ class CutoverCheck extends Command
             return;
         }
         $this->report(self::OK, 'Opções dos campos', $summary.' (valem para todos os quadros).');
-    }
-
-    /**
-     * 12 status oficiais: nenhuma task (inclusive arquivada ou na lixeira) com status fora deles, nenhuma task numa sprint
-     * fora dos 6 da sprint e, depois da migração 2026_12_17_100000, um evento "migration" de status por linha do backup.
-     */
-    private function checkStatuses(): void
-    {
-        $outside = DB::table('tasks')->whereNotNull('status')->where('status', '!=', '')->whereNotIn('status', TaskStatuses::OFFICIAL)
-            ->selectRaw('status, count(*) as total')->groupBy('status')->orderByDesc('total')->pluck('total', 'status');
-        if ($outside->isEmpty()) {
-            $this->report(self::OK, 'Status das tasks', 'Todas nos 12 status oficiais.');
-        } else {
-            $this->report(self::FAIL, 'Status das tasks', $outside->sum().' task(s) fora dos 12 status oficiais: '
-                .$this->names($outside->map(fn ($total, $status): string => "{$status} ({$total})")->values()->all()).'. Rode php artisan migrate --force.');
-        }
-
-        $inSprint = DB::table('tasks')->whereExists(fn ($query) => $query->select(DB::raw(1))->from('sprint_task')->whereColumn('sprint_task.task_id', 'tasks.id'))
-            ->where(fn ($query) => $query->whereNull('status')->orWhereNotIn('status', TaskStatuses::SPRINT))->count();
-        $this->report($inSprint === 0 ? self::OK : self::FAIL, 'Status nas sprints', $inSprint === 0
-            ? 'Toda task ligada a uma sprint está num dos 6 status da sprint.'
-            : "{$inSprint} task(s) ligada(s) a uma sprint fora dos 6 status da sprint (".implode(', ', TaskStatuses::SPRINT).').');
-
-        if (! Schema::hasTable(StatusSimplification::TASK_BACKUP)) {
-            $this->report(self::WARN, 'Migração dos status', 'Ainda não rodou (sem a tabela '.StatusSimplification::TASK_BACKUP.').');
-
-            return;
-        }
-        $backup = DB::table(StatusSimplification::TASK_BACKUP)->whereNull('restored_at')->count();
-        $eventIds = DB::table(StatusSimplification::TASK_BACKUP)->whereNull('restored_at')->pluck('migration_event_ids')
-            ->flatMap(fn ($ids): array => json_decode((string) $ids, true) ?? [])->all();
-        $events = 0;
-        foreach (array_chunk($eventIds, 500) as $ids) {
-            $events += DB::table('task_events')->whereIn('id', $ids)->where('source', StatusSimplification::SOURCE)->where('field', 'status')->count();
-        }
-        $this->report($backup === $events ? self::OK : self::FAIL, 'Migração dos status', "{$events} evento(s) de histórico \"".StatusSimplification::SOURCE."\" e {$backup} linha(s) no backup"
-            .($backup === $events ? '.' : ' (deveriam ser iguais).'));
     }
 
     private function checkCurrentSprint(): void

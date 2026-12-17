@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\ReleaseSummary;
 use App\Models\TaskComment;
-use App\Support\SprintRules;
 use Illuminate\Support\Facades\Cache;
 
 class SprintReleaseService
@@ -125,7 +124,7 @@ class SprintReleaseService
     }
 
     /**
-     * Cards concluídos da sprint (Concluído; no histórico, Implementado) e seus comentários (comentários em cache por 2 minutos por sincronização).
+     * Cards implementados da sprint e seus comentários (comentários em cache por 2 minutos por sincronização).
      *
      * @return array{sprint: ?int, sprints: list<int>, items: array<string, array<string, mixed>>, comments: array<string, array{available: bool, comments: array}>}
      */
@@ -140,7 +139,8 @@ class SprintReleaseService
         $items = [];
         foreach ($snapshot['rows'] as $row) {
             $id = trim((string) ($row['Id'] ?? ''));
-            if ($sprint !== null && (int) $row['Sprint'] === $sprint && SprintRules::isDone($row['Status'] ?? null) && $id !== '') {
+            $status = mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string) ($row['Status'] ?? '')) ?? ''));
+            if ($sprint !== null && (int) $row['Sprint'] === $sprint && $status === 'implementado' && $id !== '') {
                 $items[$id] ??= $row;
             }
         }

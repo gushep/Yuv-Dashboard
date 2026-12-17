@@ -15,10 +15,7 @@ use Illuminate\View\View;
 class DashboardController extends Controller
 {
     /** Abas da tela Tarefas com endereço próprio: slug do caminho => nome da visão padrão (contrato de UI, AGENTS.md). */
-    public const TASK_TABS = [
-        'visao360' => 'Visão 360°', 'triagem' => 'Triagem', 'roadmap' => 'Roadmap', 'backlog' => 'Backlog',
-        'sprint-atual' => 'Sprint atual', 'suporte' => 'Suporte',
-    ];
+    public const TASK_TABS = ['visao360' => 'Visão 360°', 'backlog' => 'Backlog', 'sprint-atual' => 'Sprint atual', 'suporte' => 'Suporte'];
 
     public function __invoke(Request $request, LegacyMondayItems $legacy): View|RedirectResponse
     {

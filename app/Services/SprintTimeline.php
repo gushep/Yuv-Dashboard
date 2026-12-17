@@ -6,7 +6,6 @@ use App\Models\MondayActivityEvent;
 use App\Models\MondayConnection;
 use App\Models\TaskEvent;
 use App\Support\SprintRules;
-use App\Support\TaskStatuses;
 use App\TaskBoard;
 use Carbon\CarbonImmutable;
 
@@ -25,13 +24,7 @@ class SprintTimeline
     /** Dias úteis de planejamento: a linha de base do escopo é o fim do último deles. */
     public const PLANNING_DAYS = 2;
 
-    /**
-     * Origem dos eventos gravados pela migração dos 12 status (nome antigo → novo). Eles mantêm o nome antigo legível
-     * nas sprints encerradas, mas não são entrega nem mudança de etapa: ficam fora do throughput e da idade do status.
-     */
-    public const MIGRATION_SOURCE = 'migration';
-
-    /** @var array<string, array<string, list<array{at: CarbonImmutable, before: mixed, after: mixed, hasBefore: bool, source?: ?string}>>> */
+    /** @var array<string, array<string, list<array{at: CarbonImmutable, before: mixed, after: mixed, hasBefore: bool}>>> */
     private array $changes = [];
 
     /** @var array<string, CarbonImmutable> */
@@ -299,8 +292,7 @@ class SprintTimeline
     }
 
     /**
-     * Cards concluídos (passaram a "Concluído" ou, no histórico, "Implementado") por dia útil, nos dias úteis anteriores
-     * a hoje cobertos pelo histórico. Os eventos da migração de status não contam como entrega.
+     * Cards concluídos (passaram a "Implementado") por dia útil, nos dias úteis anteriores a hoje cobertos pelo histórico.
      *
      * @return list<int>
      */
@@ -316,9 +308,6 @@ class SprintTimeline
         $counts = array_fill_keys($days, 0);
         foreach ($this->changes as $fields) {
             foreach ($fields['Status'] ?? [] as $change) {
-                if (self::isMigration($change)) {
-                    continue;
-                }
                 $day = $change['at']->setTimezone(SprintRules::TIMEZONE)->toDateString();
                 if (isset($counts[$day]) && SprintRules::isDone($change['after']) && ! ($change['hasBefore'] && SprintRules::isDone($change['before']))) {
                     $counts[$day]++;
@@ -497,8 +486,7 @@ class SprintTimeline
     /**
      * Quando o card entrou no status informado, pela última mudança de status no log. Se o Monday já mostra
      * um status diferente do último registrado, a mudança aconteceu depois do log: vale o horário do sync.
-     * Sem nenhuma mudança de status no log, retorna null. A troca de nome feita pela migração (ex.: "Em progresso" →
-     * "Em andamento") não é mudança de status: o evento é ignorado e os nomes antigo e novo valem como o mesmo.
+     * Sem nenhuma mudança de status no log, retorna null.
      */
     public function enteredStatusAt(string $itemId, string $status, CarbonImmutable $at): ?CarbonImmutable
     {
@@ -507,29 +495,15 @@ class SprintTimeline
             if ($change['at']->gt($at)) {
                 break;
             }
-            if (! self::isMigration($change)) {
-                $last = $change;
-            }
+            $last = $change;
         }
         if ($last === null) {
             return null;
         }
         $changedAfterHistory = $this->syncedAt !== null && $this->syncedAt->gt($last['at']) && $at->gte($this->syncedAt)
-            && ! self::sameStatus((string) $last['after'], $status);
+            && SprintRules::normalize((string) $last['after']) !== SprintRules::normalize($status);
 
         return $changedAfterHistory ? $this->syncedAt : $last['at'];
-    }
-
-    /** Mesmo status, pelo texto ou pelo DE/PARA (nome antigo e novo do mesmo status oficial). */
-    private static function sameStatus(string $first, string $second): bool
-    {
-        return SprintRules::normalize($first) === SprintRules::normalize($second) || TaskStatuses::same($first, $second);
-    }
-
-    /** @param array{source?: ?string} $change */
-    private static function isMigration(array $change): bool
-    {
-        return ($change['source'] ?? null) === self::MIGRATION_SOURCE;
     }
 
     /** Desde quando o card está no status informado; sem mudança de status no log, desde a criação. */
@@ -588,7 +562,6 @@ class SprintTimeline
             'before' => $field === 'Deleted' ? $event->field === 'restored' : $decode($event->from_value),
             'after' => $field === 'Deleted' ? $event->field === 'deleted' : $decode($event->to_value),
             'hasBefore' => true,
-            'source' => $event->source,
         ];
     }
 

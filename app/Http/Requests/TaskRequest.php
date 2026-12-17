@@ -71,7 +71,6 @@ class TaskRequest extends FormRequest
             'sprints' => ['sometimes', 'array'],
             'sprints.*' => ['integer', 'distinct', Rule::exists('sprints', 'id')],
             'custom' => ['sometimes', 'nullable', 'array'],
-            'confirm_leave_sprint' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -131,7 +130,7 @@ class TaskRequest extends FormRequest
             'required' => 'Informe :attribute.',
             'max' => ':Attribute deve ter no máximo :max caracteres.',
             'board.enum' => 'Etapa inválida.',
-            'board.prohibited' => 'A etapa da task não muda pela edição: use Aprovar, Encaminhar para Sustentação ou Levar para execução.',
+            'board.prohibited' => 'A etapa da task não muda pela edição: use Aprovar, Planejar ou Levar para execução.',
             'estimate_hours.max' => 'O tempo estimado deve ser de no máximo :max horas.',
             'real_hours.max' => 'O tempo real deve ser de no máximo :max horas.',
             'remaining_hours.max' => 'O esforço restante deve ser de no máximo :max horas.',

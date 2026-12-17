@@ -22,9 +22,9 @@ class McpConsultingScopeTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const BACKLOG_STATUS = '{"labels":{"0":"Adicionado ao Backlog","1":"Em análise"}}';
+    private const BACKLOG_STATUS = '{"labels":{"0":"Adicionado ao Backlog","1":"Ag. Validação"}}';
 
-    private const FUNNEL_STATUS = '{"labels":{"0":"Novo","1":"Em análise"}}';
+    private const FUNNEL_STATUS = '{"labels":{"0":"Novo","1":"Aguardando Validação"}}';
 
     /** @var array<string, array<string, mixed>> */
     private array $items = [];
@@ -119,14 +119,14 @@ class McpConsultingScopeTest extends TestCase
         ConsultingTestServer::actingAs($this->user())->tool(PublishScopeTool::class, [
             'item_id' => '55', 'board' => 'backlog', 'hours' => 20, 'responsible' => 'Rafael Souza da Silva',
             'scope' => "# [YUV - Vídeo] – Concatenação\n\n## 🧪 16. Critérios de Aceite\n\n- [ ] Gerar o vídeo <concatenado>\n\n| Fluxo | Resultado |\n|---|---|\n| Download | Individual |",
-        ])->assertOk()->assertSee(['"acao":"criado"', 'alterado para Em análise', 'preenchida (20h)', 'preenchido (Rafael Souza da Silva)']);
+        ])->assertOk()->assertSee(['"acao":"criado"', 'alterado para Ag. Validação', 'preenchida (20h)', 'preenchido (Rafael Souza da Silva)']);
 
         Http::assertSent(fn (Request $request): bool => str_contains((string) $request['query'], 'create_update')
             && str_contains($request['variables']['body'], '<h1>[YUV - Vídeo] – Concatenação</h1>')
             && str_contains($request['variables']['body'], '<li>☐ Gerar o vídeo &lt;concatenado&gt;</li>')
             && str_contains($request['variables']['body'], '<li><strong>Download</strong> — Resultado: Individual</li>')
             && str_contains($request['variables']['body'], 'Enviado por Ana pelo Yuv Sprint Metrics'));
-        Http::assertSent(fn (Request $request): bool => str_contains((string) $request['query'], 'change_simple_column_value') && $request['variables']['column'] === 'color_mm7q3yt1' && $request['variables']['value'] === 'Em análise');
+        Http::assertSent(fn (Request $request): bool => str_contains((string) $request['query'], 'change_simple_column_value') && $request['variables']['column'] === 'color_mm7q3yt1' && $request['variables']['value'] === 'Ag. Validação');
         Http::assertSent(fn (Request $request): bool => str_contains((string) $request['query'], 'change_multiple_column_values') && json_decode($request['variables']['values'], true) === ['numeric_mm8t4ysk' => '20']);
         Http::assertSent(fn (Request $request): bool => str_contains((string) $request['query'], 'change_multiple_column_values')
             && json_decode($request['variables']['values'], true) === ['multiple_person_mm8811a9' => ['personsAndTeams' => [['id' => 42, 'kind' => 'person']]]]);

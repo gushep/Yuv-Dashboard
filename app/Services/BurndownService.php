@@ -158,7 +158,7 @@ class BurndownService
     }
 
     /**
-     * SLA do suporte: tempo corrido da abertura do card no Monday até o status Concluído (no histórico, Implementado; a troca de nome da migração não muda a data).
+     * SLA do suporte: tempo corrido da abertura do card no Monday até o status Implementado.
      * Cards em aberto mostram há quanto tempo estão abertos; sem a criação no log copiado, o tempo fica desconhecido.
      *
      * @return array{items: list<array<string, mixed>>, done: int, averageHours: ?float, medianHours: ?float, maxHours: ?float, open: int, openAverageHours: ?float, unknown: int}

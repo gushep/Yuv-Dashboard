@@ -1,7 +1,7 @@
 /*
  * Indicadores Scrum (só Maestro Scrum): infográfico de antes e depois das mudanças, para apresentar à diretoria. Os dois
  * períodos são escolhidos na tela (de / até); cada indicador é a média por sprint do período, com os cards do Monday
- * (DATA, sprints encerradas congeladas no último dia), sem os retirados (cancelado; nas sprints antigas, também descontinuado e despriorizado).
+ * (DATA, sprints encerradas congeladas no último dia), sem os retirados (cancelado, descontinuado, despriorizado).
  * O infográfico é um slide 16:9 (1600 × 900), ajustado à largura da tela, à tela cheia e à impressão (uma página).
  */
 window.ScrumIndicators = (() => {

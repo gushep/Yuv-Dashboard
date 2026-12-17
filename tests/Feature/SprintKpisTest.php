@@ -28,19 +28,6 @@ class SprintKpisTest extends TestCase
         $this->assertSame(['b'], array_column($m['lists']['noEst'], 'id'));
     }
 
-    public function test_sprint_with_the_new_statuses_counts_em_qa_as_dev_finished_and_open_without_qa_subcounters(): void
-    {
-        $card = fn (string $id, string $status): array => ['Id' => $id, 'Nome' => "Card {$id}", 'Sprint' => 30, 'Status' => $status, 'Tipo' => 'Melhoria',
-            'Planejada' => 'Planejada', 'EstH' => 1, 'RealH' => 1, 'Responsavel' => 'Ana', 'Prioridade' => 'Alta', 'Epico' => '', 'Retrabalho' => false,
-            'BugProducao' => false, 'ValorAgregado' => false, 'Arrastado' => false];
-        $rows = [$card('a', 'Concluído'), $card('b', 'Em QA'), $card('c', 'Em andamento'), $card('d', 'A fazer'), $card('e', 'Bloqueado'), $card('f', 'Cancelado')];
-
-        $m = (new SprintKpis(new MetricsData(rows: $rows, settings: ['capacityHours' => 80, 'excludedPeople' => [], 'team' => []])))->metricsOf($rows);
-
-        $expected = ['tot' => 5, 'removed' => 1, 'done' => 1, 'devFinished' => 2, 'waiting' => 0, 'inTest' => 1, 'inTestRejected' => null, 'inTestApproved' => null, 'open' => 4];
-        $this->assertSame($expected, array_map(fn (string $key): mixed => $m[$key], array_combine(array_keys($expected), array_keys($expected))));
-    }
-
     public function test_dragged_cards_come_only_from_the_carried_over_flag(): void
     {
         $m = (new SprintKpis($this->data()))->metricsOf($this->data()->rowsOf(2));
