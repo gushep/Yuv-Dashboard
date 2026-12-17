@@ -75,7 +75,7 @@ abstract class BoardQueryTool extends ScreenTool
             'search' => ['nullable', 'string', 'max:150'],
         ], [
             'boards.*.in' => 'Quadro inválido: use funil, backlog ou tarefas.',
-            'status_group.in' => 'Grupo de status inválido: use pendente, andamento, teste, concluido ou removido.',
+            'status_group.in' => 'Grupo de status inválido: use '.implode(', ', BoardCatalog::STATUS_GROUPS).'.',
             'created_from.date_format' => 'Use a data no formato AAAA-MM-DD.',
             'created_to.date_format' => 'Use a data no formato AAAA-MM-DD.',
         ]);
@@ -137,8 +137,8 @@ abstract class BoardQueryTool extends ScreenTool
         return [
             'boards' => $schema->array()->items($schema->string()->enum(BoardCatalog::BOARDS))->description('Quadros consultados: funil (Funil de Demandas), backlog e tarefas. Sem informar, os três.'),
             'client' => $schema->string()->description('Parte do nome do cliente. Use "'.self::NO_CLIENT.'" para os cards sem cliente.'),
-            'status' => $schema->string()->description('Parte do status original (ex.: "qa", "novo", "implementado").'),
-            'status_group' => $schema->string()->enum(BoardCatalog::STATUS_GROUPS)->description('Grupo de status normalizado.'),
+            'status' => $schema->string()->description('Parte do status como está no card (ex.: "qa", "novo", "concluído").'),
+            'status_group' => $schema->string()->enum(BoardCatalog::STATUS_GROUPS)->description('Grupo de status normalizado: pendente (Novo, Em análise, Aguardando informações), planejado (Roadmap, Priorizado, Backlog, A fazer), andamento (Em andamento, Em QA, Bloqueado), concluido (Concluído) ou removido (Cancelado). Nomes antigos valem pelo status oficial equivalente.'),
             'type' => $schema->string()->description('Parte do tipo (ex.: "suporte", "melhoria", "bug").'),
             'responsible' => $schema->string()->description('Parte do nome do responsável.'),
             'sprint_from' => $schema->integer()->min(1)->description('Só Tarefas: cards que passaram por esta sprint ou posterior. Exclui Funil e Backlog, que não têm sprint.'),

@@ -8,12 +8,15 @@ use App\Models\PlanningParticipant;
 use App\Models\PlanningRound;
 use App\Models\PlanningSession;
 use App\Models\PlanningVote;
+use App\Models\Sprint;
 use App\Models\Task;
 use App\Models\TaskComment;
 use App\Models\TaskEvent;
 use App\Models\User;
 use App\PlanningStatus;
+use App\Support\PlannedLabel;
 use App\Support\SprintRules;
+use App\Support\TaskStatuses;
 use App\TaskBoard;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -269,7 +272,7 @@ class PlanningService
         if (TaskIntake::usesMetrics()) {
             $localIds = $rounds->map(fn (PlanningRound $round): ?int => $this->roundLocalId($round))->filter()->all();
             $legacyIds = $rounds->filter(fn (PlanningRound $round): bool => $this->roundLocalId($round) === null)->pluck('item_id')->all();
-            $tasks = Task::query()->where('board', TaskBoard::Tasks)->whereNull('archived_at')
+            $tasks = Task::query()->whereIn('board', [TaskBoard::Tasks, TaskBoard::Backlog])->whereNull('archived_at')
                 ->where(fn (Builder $query) => $query->whereIn('id', $localIds)->orWhereIn('monday_item_id', $legacyIds))->get();
             $local = $tasks->keyBy('id');
             $legacy = $tasks->whereNotNull('monday_item_id')->keyBy('monday_item_id');
@@ -346,10 +349,15 @@ class PlanningService
     }
 
     /**
-     * Encerra a mesa e registra o objetivo da sprint; um card que ainda estava nela sai sem gravar nada. O encerramento
-     * não mexe no Monday: a planning é o jogo das estimativas, e a coluna Sprint dos cards é cuidada no próprio Monday.
+     * Encerra a mesa e registra o objetivo da sprint; um card que ainda estava nela sai sem gravar nada.
+     *
+     * Com as tasks no Metrics, é o Planning Poker que leva o card para a sprint (desde 16/12/2026 não existe mais o
+     * "Planejar"): cada card estimado nesta mesa (rodada encerrada com estimativa, sem os que saíram do quadro) entra na
+     * sprint da mesa como "Planejada" e, se o status não for um dos 6 de sprint, passa a "A fazer". As gravações são as
+     * do próprio card (histórico e avisos normais), assinadas por quem encerrou. Sprint da mesa que não existe no Metrics
+     * ou já foi concluída: os cards ficam como estão. No modo Monday o encerramento não mexe nos cards.
      */
-    public function closeTable(PlanningSession $session, string $goal): void
+    public function closeTable(PlanningSession $session, string $goal, ?User $actor = null): void
     {
         if ($session->status !== PlanningSession::OPEN) {
             throw new RuntimeException('Esta planning já foi encerrada.');
@@ -357,11 +365,49 @@ class PlanningService
         if (trim($goal) === '') {
             throw new RuntimeException('Informe o objetivo da sprint para encerrar a planning.');
         }
-        DB::transaction(function () use ($session, $goal): void {
+        DB::transaction(function () use ($session, $goal, $actor): void {
             $session->rounds()->whereIn('status', PlanningStatus::open())->update(['status' => PlanningStatus::Canceled, 'closed_at' => now()]);
             // O objetivo fica na mesa da sprint (uma só, reaberta quando preciso) e é lido pelo histórico e pelo Daily Hub.
             $session->update(['status' => PlanningSession::CLOSED, 'closed_at' => now(), 'goal' => trim($goal), 'open_seconds' => $session->durationSeconds(), 'opened_at' => null]);
+            if (TaskIntake::usesMetrics()) {
+                $this->bringEstimatedIntoSprint($session, $actor ?? (auth()->user() instanceof User ? auth()->user() : null));
+            }
         });
+    }
+
+    /**
+     * Cards estimados na mesa entram na sprint dela, "Planejada", e saem dos status de fora da sprint para "A fazer".
+     */
+    private function bringEstimatedIntoSprint(PlanningSession $session, ?User $actor): void
+    {
+        $sprint = Sprint::query()->where('number', $session->sprint)->first();
+        if ($sprint === null || $sprint->completed_at !== null) {
+            return;
+        }
+        $rounds = $session->rounds()->where('status', PlanningStatus::Closed)->whereNotNull('final_estimate')->get();
+        $flow = app(TaskFlow::class);
+        $planned = PlannedLabel::planned(TaskBoard::Tasks);
+        $this->withoutRemovedCards(MondayConnection::current(), $rounds)
+            ->map(fn (PlanningRound $round): ?Task => $round->getRelation('ceremonyTask'))->filter()->unique('id')
+            ->each(function (Task $task) use ($sprint, $flow, $planned, $actor): void {
+                $current = $task->sprints()->pluck('sprints.id')->map(fn (mixed $id): int => (int) $id)->all();
+                $entering = ! in_array((int) $sprint->getKey(), $current, true);
+                $changes = [];
+                if (! TaskStatuses::allowedInSprint($task->status)) {
+                    $changes['status'] = $flow->statusLabel(TaskStatuses::TO_DO);
+                }
+                // Só quem entra na sprint por esta mesa vira "Planejada"; quem já estava nela (reestimado) fica como está.
+                if ($entering && $planned !== null && $task->planned !== $planned) {
+                    $changes['planned'] = $planned;
+                }
+                if ($changes !== []) {
+                    $task->update($changes);
+                }
+                if ($entering) {
+                    $flow->enterExecution($task);
+                    $task->syncSprints([...$current, (int) $sprint->getKey()], $actor);
+                }
+            });
     }
 
     /** Objetivo registrado para a sprint (null quando a sprint não teve planning no app ou é anterior ao objetivo). */
@@ -388,7 +434,7 @@ class PlanningService
         $ownTask = null;
         $previous = $session->rounds()->where('item_id', $itemId)->where('status', PlanningStatus::Closed)->latest('closed_at')->first();
         if (TaskIntake::usesMetrics()) {
-            $ownTask = app(CeremonyTasks::class)->find($itemId, $user);
+            $ownTask = app(CeremonyTasks::class)->find($itemId, $user, true);
             $previous = $this->withoutRemovedCards($connection, $session->rounds()->where('status', PlanningStatus::Closed)->latest('closed_at')->get())->first(fn (PlanningRound $round): bool => $this->roundItemId($round) === $itemId);
         }
         $card = collect($this->backlog($connection)['items'])->firstWhere('Id', $itemId)
@@ -592,7 +638,7 @@ class PlanningService
     private function cardDetails(MondayConnection $connection, string $itemId): array
     {
         if (TaskIntake::usesMetrics()) {
-            $task = app(CeremonyTasks::class)->find($itemId);
+            $task = app(CeremonyTasks::class)->find($itemId, null, true);
             $comments = $task->comments()->reorder()->latest('created_at')->latest('id')->get();
             $scope = null;
             $title = null;
@@ -653,7 +699,7 @@ class PlanningService
         if (! TaskIntake::usesMetrics()) {
             return (string) $round->item_id;
         }
-        $task = $round->relationLoaded('ceremonyTask') ? $round->getRelation('ceremonyTask') : app(CeremonyTasks::class)->reference($round->item_id, $round->item_url);
+        $task = $round->relationLoaded('ceremonyTask') ? $round->getRelation('ceremonyTask') : app(CeremonyTasks::class)->reference($round->item_id, $round->item_url, null, true);
 
         return $task === null ? (string) $round->item_id : (string) $task->id;
     }
@@ -665,7 +711,7 @@ class PlanningService
             if ($locked->status !== PlanningStatus::Revealed) {
                 throw new RuntimeException('Revele as cartas antes de escolher a estimativa.');
             }
-            $task = app(CeremonyTasks::class)->reference($locked->item_id, $locked->item_url)
+            $task = app(CeremonyTasks::class)->reference($locked->item_id, $locked->item_url, null, true)
                 ?? throw new RuntimeException('Task não encontrada no quadro Tarefas do Metrics.');
             Gate::forUser($user)->authorize('update', $task);
             Gate::forUser($user)->authorize('comment', $task);

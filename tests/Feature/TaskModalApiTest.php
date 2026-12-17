@@ -26,12 +26,12 @@ class TaskModalApiTest extends TestCase
     public function test_task_json_tells_what_an_editor_can_do(): void
     {
         $this->actingAs(User::factory()->withScreens(Screen::RawData)->canUpdateItems()->create());
-        $demand = Task::factory()->create(['board' => TaskBoard::Funnel]);
+        $demand = Task::factory()->create(['board' => TaskBoard::Funnel, 'status' => 'Novo']);
 
         $this->getJson("/api/tasks/{$demand->id}")->assertOk()
             ->assertJsonPath('task.can', [
                 'edit' => true, 'move' => true, 'archive' => true, 'delete' => true, 'comment' => true,
-                'duplicate' => true, 'generate' => true, 'approve' => true, 'reject' => true, 'plan' => false,
+                'duplicate' => true, 'generate' => true, 'approve' => true, 'reject' => true, 'support' => true,
             ])
             ->assertJsonMissingPath('task.moveTargets');
         $this->getJson('/api/tasks?board=funil')->assertOk()->assertJsonPath('tasks.0.can.edit', true);
@@ -45,7 +45,7 @@ class TaskModalApiTest extends TestCase
         $this->getJson("/api/tasks/{$task->id}")->assertOk()
             ->assertJsonPath('task.can', [
                 'edit' => false, 'move' => false, 'archive' => false, 'delete' => false, 'comment' => true,
-                'duplicate' => false, 'generate' => false, 'approve' => false, 'reject' => false, 'plan' => false,
+                'duplicate' => false, 'generate' => false, 'approve' => false, 'reject' => false, 'support' => false,
             ]);
     }
 
@@ -92,10 +92,13 @@ class TaskModalApiTest extends TestCase
         $this->actingAs($user);
         $sprint = Sprint::factory()->create(['number' => 22, 'name' => 'Sprint 22']);
         $epic = Epic::factory()->create(['name' => 'Rastreio']);
-        $item = Task::factory()->inBoard(TaskBoard::Backlog)->create();
+        $item = Task::factory()->inBoard(TaskBoard::Funnel)->create(['status' => 'Novo']);
         $item->syncAssignees([$user->id], $user);
         $item->update(['epic_id' => $epic->id]);
-        $this->postJson("/api/tasks/{$item->id}/plan", ['sprint_id' => $sprint->id])->assertOk();
+        // Passo "planned" gravado antes de 16/12/2026, quando ainda existia o Planejar: o histórico continua legível.
+        $item->recordEvent('flow', null, 'planned', $user);
+        $item->update(['board' => TaskBoard::Tasks]);
+        $item->syncSprints([$sprint->id], $user);
         $item->syncAssignees([], $user);
         $copyId = $this->postJson("/api/tasks/{$item->id}/duplicate")->assertCreated()->json('task.id');
 

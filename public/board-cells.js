@@ -53,14 +53,37 @@ window.BoardCells = (() => {
   let sprints = null;
   let editing = null;
   let ticker = null;
+  /** Status oferecidos no seletor da célula de status (null = todos). A tela Tarefas limita nas visões de sprint. */
+  let statusScope = null;
+  function setStatusScope(statuses) { statusScope = Array.isArray(statuses) && statuses.length ? statuses : null; }
 
   // ── Dados de apoio (opções, pessoas, épicos, sprints) ────────────────────────
   async function request(url, method = 'GET', body) {
-    const response = await fetch(url, {
+    return readResponse(await send(url, method, body));
+  }
+
+  function send(url, method = 'GET', body) {
+    return fetch(url, {
       method,
       headers:{'Content-Type':'application/json', Accept:'application/json', 'X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]')?.content || ''},
       body:body === undefined ? undefined : JSON.stringify(body),
     });
+  }
+
+  /**
+   * PATCH da task. A troca de status que tira o card da sprint volta 409 (leaves_sprint): o window.SprintExit
+   * (public/sprint-exit.js) avisa e reenvia com confirm_leave_sprint. Devolve null se a pessoa cancelar.
+   */
+  async function patchTask(task, body) {
+    const url = `/api/tasks/${encodeURIComponent(task.id)}`;
+    if (!('status' in body)) return request(url, 'PATCH', body);
+    const exit = window.SprintExit?.request ?? (fn => fn({}));
+    const response = await exit(extra => send(url, 'PATCH', {...body, ...(extra || {})}), task, body.status);
+    if (response === null || response === undefined || response.sprintExitCanceled) return null;
+    return response instanceof Response ? readResponse(response) : response;
+  }
+
+  async function readResponse(response) {
     if (response.redirected && new URL(response.url).pathname === '/login') { location.assign('/login'); throw new Error('Sessão encerrada. Faça login novamente.'); }
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -335,7 +358,8 @@ window.BoardCells = (() => {
     shown?.classList.add('bc-saving');
     tasks.set(String(task.id), task);
     try {
-      const result = await request(`/api/tasks/${encodeURIComponent(task.id)}`, 'PATCH', body);
+      const result = await patchTask(task, body);
+      if (result === null) { updateTask(task); return; }
       updateTask(result.task);
       if (typeof onSaved === 'function') onSaved(result.task);
     } catch (error) {
@@ -477,7 +501,8 @@ window.BoardCells = (() => {
     const value = valueOf(task, spec);
     switch (spec.kind) {
       case 'option': {
-        const options = optionsOf(task, spec, column);
+        const scoped = spec.custom === undefined && spec.field === 'status' && statusScope;
+        const options = optionsOf(task, spec, column).filter(option => !scoped || statusScope.includes(option.label));
         return `<div class="bc-options" role="listbox">${options.map(option => `<button type="button" role="option" class="bc-option-btn" data-bc-pick="${escape(option.label)}" aria-selected="${option.label === value}" style="--bc:${escape(option.color || NEUTRAL)}">${escape(option.label)}</button>`).join('')
           || '<div class="bc-pop-note">Nenhuma opção cadastrada.</div>'}</div>
           ${value ? '<button type="button" class="bc-pop-clear" data-bc-pick="">Limpar</button>' : ''}${editLabelsButton(task, spec, column)}`;
@@ -692,6 +717,6 @@ window.BoardCells = (() => {
     });
   }
 
-  return {render, bind, setOptions, preload, updateTask, timerHtml, formatClock, formatDuration, parseDuration, toast,
+  return {render, bind, setOptions, setStatusScope, preload, updateTask, timerHtml, formatClock, formatDuration, parseDuration, toast,
     columns: columnList, TIME_TRACKING_COLUMN};
 })();

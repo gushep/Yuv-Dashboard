@@ -130,7 +130,7 @@ Artisan::command('monday:refresh', function (MondaySnapshotService $snapshots, M
     return 0;
 })->purpose('Atualiza os cards e os quadros das abas do Monday, copia o log de atividades e avisa o canal do Bombeiro, sem depender do dashboard aberto');
 
-// Só com o Monday como fonte: com as tasks do Metrics, nada é puxado do Monday sozinho (só a sincronização final, pedida nas Configurações).
+// Só com o Monday como fonte: com as tasks do Metrics, nada é puxado do Monday sozinho.
 Schedule::command('monday:refresh')->everyFifteenMinutes()->withoutOverlapping(30)
     ->when(fn (): bool => config('metrics.tasks_source') !== 'metrics');
 
@@ -273,7 +273,7 @@ Artisan::command('monday:sync-field-options', function (TaskFieldOptionSync $syn
     }
 
     return 0;
-})->purpose('Copia do Monday as opções de status, tipo e prioridade dos quadros Funil, Backlog e Tarefas para as tasks do Metrics (só leitura no Monday)');
+})->purpose('Copia do Monday as opções de tipo e prioridade (e, de status, só os 12 oficiais) dos quadros Funil, Backlog e Tarefas para as tasks do Metrics (só leitura no Monday)');
 
 Artisan::command('metrics:sync-options', function (MondayTaskImporter $importer, TaskFieldOptionSync $fieldOptions) {
     $connection = MondayConnection::current();
@@ -337,9 +337,8 @@ Schedule::command('metrics:mirror-retry')->everyFifteenMinutes()->withoutOverlap
 Schedule::command('metrics:pull-monday')->everyFifteenMinutes()->withoutOverlapping(30)
     ->when(fn (): bool => (bool) config('metrics.pull_from_monday') && config('metrics.tasks_source') !== 'metrics');
 
-// Sincronização final com o Monday: o botão das Configurações só registra o pedido; produção não tem worker da fila, então o
-// agendador confere a cada minuto e roda o pedido pendente (o próprio comando trava para não rodar duas vezes).
-Schedule::command('metrics:final-sync --pending')->everyMinute()->withoutOverlapping(240);
+// A sincronização final com o Monday (metrics:final-sync) está bloqueada desde a simplificação para os 12 status: não é
+// mais agendada, para nada reimportar do Monday os status antigos.
 
 // Automações dos quadros com o gatilho "a data chegar": uma vez por dia, de manhã em São Paulo.
 Schedule::command('metrics:board-automations-daily')->dailyAt('07:00')->timezone(NotificationPreferences::TIMEZONE)->withoutOverlapping(30);

@@ -10,6 +10,7 @@ use App\Mcp\Tools\ClientReportTool;
 use App\Models\User;
 use App\Screen;
 use App\Services\MondayService;
+use App\Support\TaskStatuses;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -82,7 +83,7 @@ class McpBoardQueryToolsTest extends TestCase
         $this->assertSame(['301', '401', '501'], array_column($acme['items'], 'id'));
         $this->assertSame(['301'], array_values(array_unique(array_column($acme['items'], 'demandId'))));
         $this->assertSame([16, 17], $acme['items'][2]['sprints']);
-        $this->assertSame('teste', $acme['items'][2]['statusGroup']);
+        $this->assertSame('andamento', $acme['items'][2]['statusGroup']);
 
         $sprint17 = $this->data(BoardItemsTool::class, ['sprint_from' => 17]);
         $this->assertSame(['501', '502', '504'], array_column($sprint17['items'], 'id'));
@@ -108,14 +109,14 @@ class McpBoardQueryToolsTest extends TestCase
         $acme = $clients['ACME'];
         $this->assertSame(1, $acme['funil']['total']);
         $this->assertSame(1, $acme['funil']['concluido']);
-        $this->assertSame(1, $acme['backlog']['pendente']);
-        $this->assertSame(1, $acme['tarefas']['teste']);
+        $this->assertSame(1, $acme['backlog']['planejado']);
+        $this->assertSame(1, $acme['tarefas']['andamento']);
         $this->assertSame(1, $acme['suporte']['andamento']);
         $this->assertSame(['funil' => 1, 'backlog' => 1, 'tarefas' => 2], $acme['totaisPorQuadro']);
         $this->assertSame(2, $acme['demandasUnicas']);
         $this->assertSame(1, $acme['clienteHerdado']);
         $this->assertSame(1, $clients['Beta']['funil']['pendente']);
-        $this->assertSame(1, $clients['Sem cliente informado']['tarefas']['pendente']);
+        $this->assertSame(1, $clients['Sem cliente informado']['tarefas']['planejado']);
         $this->assertSame('2026-09-14', $report['inicioDaSprint']);
 
         $this->assertSame(['ACME', 'Beta'], array_column($this->data(ClientReportTool::class, ['include_without_client' => false])['clientes'], 'cliente'));
@@ -155,15 +156,27 @@ class McpBoardQueryToolsTest extends TestCase
         $this->assertStringContainsString('A atualização no Monday falhou', $items['sincronizacao']['funil']['reason']);
     }
 
-    public function test_status_groups_follow_the_rule_of_each_board(): void
+    public function test_status_groups_follow_the_twelve_official_statuses(): void
     {
-        $this->assertSame('pendente', BoardCatalog::statusGroup('funil', 'Novo'));
-        $this->assertSame('andamento', BoardCatalog::statusGroup('funil', 'Aguardando Validação'));
+        $groups = array_map(fn (string $status): string => BoardCatalog::statusGroup('tarefas', $status), TaskStatuses::OFFICIAL);
+
+        $this->assertSame([
+            'pendente', 'pendente', 'pendente', 'planejado', 'planejado', 'planejado',
+            'planejado', 'andamento', 'andamento', 'andamento', 'concluido', 'removido',
+        ], $groups);
+        $this->assertSame('pendente', BoardCatalog::statusGroup('funil', ''));
+    }
+
+    public function test_status_groups_read_old_names_by_their_official_status(): void
+    {
+        $this->assertSame('pendente', BoardCatalog::statusGroup('funil', 'Aguardando Validação'));
         $this->assertSame('concluido', BoardCatalog::statusGroup('funil', 'Adicionado no backlog'));
-        $this->assertSame('concluido', BoardCatalog::statusGroup('backlog', 'Preparado'));
-        $this->assertSame('teste', BoardCatalog::statusGroup('tarefas', 'QA - Reprovado'));
+        $this->assertSame('planejado', BoardCatalog::statusGroup('backlog', 'Preparado'));
+        $this->assertSame('andamento', BoardCatalog::statusGroup('tarefas', 'QA - Reprovado'));
+        $this->assertSame('andamento', BoardCatalog::statusGroup('tarefas', 'Aguardando Deploy'));
         $this->assertSame('removido', BoardCatalog::statusGroup('tarefas', 'Descontinuado'));
-        $this->assertSame('pendente', BoardCatalog::statusGroup('tarefas', 'Pronto para começar'));
+        $this->assertSame('planejado', BoardCatalog::statusGroup('tarefas', 'Pronto para começar'));
+        $this->assertSame('removido', BoardCatalog::statusGroup('funil', 'Recusado'));
     }
 
     public function test_sync_keeps_the_creation_date_and_the_demand_links_but_not_the_sprint_relation(): void

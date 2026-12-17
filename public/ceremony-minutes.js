@@ -39,7 +39,7 @@ window.CeremonyMinutes = (() => {
   function metricsHtml(metrics) {
     if (!metrics) return `<p class="empty">Sem indicadores da sprint (dados do ${sourceName()} não sincronizados).</p>`;
     const items = [
-      `<b>Entregas:</b> ${metrics.delivered} card(s) Implementado`,
+      `<b>Entregas:</b> ${metrics.delivered} card(s) concluído(s)`,
       `<b>Do planejado:</b> ${metrics.plannedPct === null || metrics.plannedPct === undefined ? '—' : `${metrics.plannedPct}%`} (${metrics.plannedDone} de ${metrics.planned} planejados entregues)`,
       `<b>Fora do planejado:</b> ${metrics.unplanned} não planejado(s) e ${metrics.support} de suporte`,
       `<b>Horas:</b> ${minutes(metrics.registeredMinutes)} registradas de ${minutes(metrics.plannedMinutes)} planejadas`,
@@ -250,7 +250,7 @@ window.CeremonyMinutes = (() => {
     if (!changes.commentsAvailable) notes.push('Não foi possível ler os comentários de alguns cards no Monday.');
     return `<p>Desde <b>${escape(changes.fromLabel)}</b> (${dateTime(changes.from)}) até ${dateTime(changes.to)}:</p>
       ${bullets([
-        `<b>${items.filter(item => item.delivered).length}</b> card(s) entregue(s) (passaram a Implementado)`,
+        `<b>${items.filter(item => item.delivered).length}</b> card(s) entregue(s) (passaram a Concluído)`,
         `<b>${items.filter(item => item.statusChanged).length}</b> card(s) mudaram de status`,
         `<b>${items.reduce((sum, item) => sum + item.card.comments.length, 0)}</b> comentário(s) nos cards`,
         `<b>${signedHours(logged)}</b> apontadas nos cards da sprint`,
@@ -354,7 +354,7 @@ window.CeremonyMinutes = (() => {
         {title: `Entregas apresentadas · ${delivered.length}`, html: `${item ? `<p>${count('accepted')} aceita(s) · ${count('adjust')} com ajustes · ${count('rejected')} não aceita(s) · ${count('skipped')} não apresentada(s)</p>` : ''}
           ${table(['Entrega', 'Responsável', 'Tipo / épico', 'Horas (real de estimado)', 'Aceite', 'Observações'],
             delivered.map(entry => [escape(entry.name), escape(entry.owner || '—'), escape([entry.type, entry.epic].filter(Boolean).join(' · ') || '—'), `${hours(entry.real)} de ${hours(entry.estimate)}`,
-              `<b>${escape(VERDICT[entry.verdict] || 'Sem avaliação')}</b>`, text(entry.notes)]), 'Nenhuma entrega (card Implementado) nesta sprint.')}`},
+              `<b>${escape(VERDICT[entry.verdict] || 'Sem avaliação')}</b>`, text(entry.notes)]), 'Nenhuma entrega (card Concluído) nesta sprint.')}`},
         {title: `Planejados não entregues · ${pending.length}`, html: table(['Card', 'Responsável', 'Status no Monday', 'Motivo', 'Destino'],
           pending.map(entry => [escape(entry.name), escape(entry.owner || '—'), escape(entry.status || '—'), escape(REASON[entry.reason] || '—'), escape(DESTINATION[entry.destination] || '—')]),
           'Todos os planejados foram entregues.')},

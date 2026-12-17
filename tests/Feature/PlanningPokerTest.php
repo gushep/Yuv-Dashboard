@@ -7,12 +7,15 @@ use App\Models\MondayConnection;
 use App\Models\PlanningRound;
 use App\Models\PlanningSession;
 use App\Models\PlanningVote;
+use App\Models\Sprint;
+use App\Models\Task;
 use App\Models\User;
 use App\PlanningStatus;
 use App\Screen;
 use App\Services\MondayService;
 use App\Services\MondaySnapshotService;
 use App\Services\PlanningService;
+use App\TaskBoard;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -52,6 +55,60 @@ class PlanningPokerTest extends TestCase
             ],
         ], 3600);
         Http::preventStrayRequests();
+    }
+
+    public function test_metrics_backlog_card_can_be_played_estimated_and_sent_to_sprint_at_close(): void
+    {
+        config(['metrics.tasks_source' => 'metrics']);
+        $sprint = Sprint::factory()->create(['number' => 20]);
+        $user = User::factory()->withScreens(Screen::Planning, Screen::RawData)->scrumMaster()->withTaskPermissions(['view', 'edit', 'comment'])->create();
+        $session = PlanningSession::factory()->create(['sprint' => 20, 'started_by' => $user->id]);
+        $card = Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'Backlog', 'type' => 'Melhoria', 'estimate_hours' => 8]);
+        $this->actingAs($user)->postJson(route('planning.rounds.store', $session), ['item' => (string) $card->id])->assertOk();
+        $round = $session->rounds()->firstOrFail();
+        $round->update(['status' => PlanningStatus::Revealed, 'average' => 5]);
+        $this->postJson(route('planning.rounds.decide', $round), ['source' => 'planning'])->assertOk();
+        $this->assertSame(5.0, (float) $card->fresh()->estimate_hours);
+        $this->assertSame(0, $card->sprints()->count());
+        $this->postJson(route('planning.sessions.close', $session), ['goal' => 'Concluir filtro'])->assertOk();
+        $this->assertSame(TaskBoard::Tasks, $card->fresh()->board);
+        $this->assertDatabaseHas('sprint_task', ['task_id' => $card->id, 'sprint_id' => $sprint->id]);
+        Http::assertNothingSent();
+    }
+
+    public function test_closing_metrics_planning_moves_estimated_backlog_cards_into_execution_and_skips_removed_cards(): void
+    {
+        config(['metrics.tasks_source' => 'metrics']);
+        $sprint = Sprint::factory()->create(['number' => 20]);
+        $user = User::factory()->withScreens(Screen::Planning, Screen::RawData)->scrumMaster()->withTaskPermissions(['view', 'edit', 'comment'])->create();
+        $session = PlanningSession::factory()->create(['sprint' => 20, 'started_by' => $user->id]);
+        $card = Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'Backlog', 'planned' => 'N?o Planejado']);
+        $removed = Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'Backlog', 'archived_at' => now()]);
+        foreach ([$card, $removed] as $task) {
+            PlanningRound::factory()->for($session, 'session')->create(['item_id' => (string) $task->id,
+                'item_url' => '/tarefas?task='.$task->id, 'status' => PlanningStatus::Closed, 'final_estimate' => 5]);
+        }
+        $this->actingAs($user)->postJson(route('planning.sessions.close', $session), ['goal' => 'Entregar filtro'])->assertOk();
+        $this->assertSame(TaskBoard::Tasks, $card->fresh()->board);
+        $this->assertSame('A fazer', $card->fresh()->status);
+        $this->assertSame('Planejada', $card->fresh()->planned);
+        $this->assertDatabaseHas('sprint_task', ['task_id' => $card->id, 'sprint_id' => $sprint->id]);
+        $this->assertSame(0, $removed->sprints()->count());
+        Http::assertNothingSent();
+    }
+
+    public function test_closing_metrics_planning_does_not_assign_cards_to_completed_sprint(): void
+    {
+        config(['metrics.tasks_source' => 'metrics']);
+        Sprint::factory()->create(['number' => 20, 'completed_at' => now()]);
+        $card = Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'Backlog']);
+        $session = PlanningSession::factory()->create(['sprint' => 20]);
+        PlanningRound::factory()->for($session, 'session')->create(['item_id' => (string) $card->id,
+            'item_url' => '/tarefas?task='.$card->id, 'status' => PlanningStatus::Closed, 'final_estimate' => 5]);
+        app(PlanningService::class)->closeTable($session, 'Objetivo');
+        $this->assertSame('Backlog', $card->fresh()->status);
+        $this->assertSame(0, $card->sprints()->count());
+        Http::assertNothingSent();
     }
 
     public function test_screen_and_maestro_scrum_permissions_guard_the_planning(): void

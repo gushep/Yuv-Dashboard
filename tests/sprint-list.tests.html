@@ -26,6 +26,7 @@ window.defaultSprint=()=>SPRINTS.at(-1)??null;
     ['tb-title','tb-sub','tb-right','monday-sync'].forEach(id=>{const node=document.createElement('div');node.id=id;fixture.append(node);});
     const functionSource=(text,name)=>{const start=text.indexOf(`function ${name}(`),end=text.indexOf('\n}',start);if(start<0||end<0)throw new Error(name);return text.slice(text.slice(start-6,start)==='async '?start-6:start,end+2);};
     const app=new Function(`
+      const RAW_IS_BOARD=false;
       const ALLOWED_SCREENS=['sprint'],SCREEN_SLUGS={sprint:'sprints'};
       let currentPage='sprint',currentSprint=null;
       const canAccessScreen=()=>true,setActiveNav=()=>{},dismissSidebar=()=>{},sprintRangeLabel=()=>'';

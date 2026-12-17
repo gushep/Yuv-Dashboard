@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\TaskRequest;
-use App\Models\Sprint;
 use App\Models\Task;
 use App\Models\TaskEvent;
 use App\Models\TaskFieldOption;
@@ -25,9 +24,10 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Tasks próprias do Metrics (quadro único; a etapa demanda/backlog/execução fica em `board`): listar, ver, criar,
- * editar, levar a demanda para a execução, aprovar/recusar demandas e planejar na sprint (TaskFlow, sem cópia), reordenar, duplicar,
- * arquivar e excluir. Cada mudança vira histórico pelo TaskObserver. As gravações e o formato de saída ficam no
- * TaskService, compartilhado com o MCP.
+ * editar, levar a demanda para a execução, aprovar/recusar demandas e encaminhar para a Sustentação (TaskFlow, sem
+ * cópia), reordenar, duplicar, arquivar e excluir. Cada mudança vira histórico pelo TaskObserver. As gravações e o
+ * formato de saída ficam no TaskService, compartilhado com o MCP. Mudar o status de um card em sprint para fora dos
+ * status de sprint responde 409 (`leaves_sprint`) até vir `confirm_leave_sprint` = true.
  */
 class TaskController extends Controller
 {
@@ -64,7 +64,7 @@ class TaskController extends Controller
             'epic' => ['nullable', 'integer'],
             'demand' => ['nullable', 'integer'],
             'search' => ['nullable', 'string', 'max:200'],
-            'archived' => ['nullable', 'boolean'],
+            'archived' => ['nullable', Rule::in(['active', 'only', 'all', '1', '0', 'true', 'false'])],
             'trashed' => ['nullable', 'boolean'],
             'people' => ['nullable', 'array', 'max:100'],
             'people.*' => ['integer'],
@@ -75,6 +75,12 @@ class TaskController extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
         $advanced = $this->advancedFilter($filters['filter'] ?? null);
+        // Arquivadas: active (padrão, só as não arquivadas), only ou all; 1/true e 0/false das telas antigas valem only e active.
+        $archived = match ((string) ($filters['archived'] ?? 'active')) {
+            'only', '1', 'true' => 'only',
+            'all' => 'all',
+            default => 'active',
+        };
 
         Gate::authorize('viewAny', [Task::class, $filters['board'] ?? null]);
         $visibleBoards = array_filter(TaskBoard::cases(), fn (TaskBoard $board): bool => Gate::allows('task-action', [$board, TaskAction::View]));
@@ -82,7 +88,8 @@ class TaskController extends Controller
         $base = Task::query()
             ->whereIn('board', array_map(fn (TaskBoard $board): string => $board->value, $visibleBoards))
             ->when($request->boolean('trashed'), fn (Builder $query) => $query->onlyTrashed())
-            ->when($request->boolean('archived'), fn (Builder $query) => $query->whereNotNull('archived_at'), fn (Builder $query) => $query->whereNull('archived_at'))
+            ->when($archived === 'only', fn (Builder $query) => $query->whereNotNull('archived_at'))
+            ->when($archived === 'active', fn (Builder $query) => $query->whereNull('archived_at'))
             ->when($filters['board'] ?? null, fn (Builder $query, string $board) => $query->where('board', $board))
             ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
             ->when($filters['type'] ?? null, fn (Builder $query, string $type) => $query->where('type', $type))
@@ -193,7 +200,7 @@ class TaskController extends Controller
         if ($request->has('position') && (int) $request->validated('position') !== $task->position) {
             Gate::authorize('move', $task);
         }
-        $this->tasks->update($task, $request->validated(), $request->user());
+        $this->tasks->update($task, $request->validated(), $request->user(), $request->boolean('confirm_leave_sprint'));
 
         return response()->json(['task' => $this->tasks->detail($task)]);
     }
@@ -243,20 +250,13 @@ class TaskController extends Controller
     }
 
     /**
-     * Leva a task do backlog para a sprint (TaskFlow::plan): ela mesma vai para a etapa execução, já na sprint, sem
-     * cópia. Exige editar (ou reordenar) a task e criar em Tarefas (TaskPolicy::derive).
+     * Encaminha a solicitação da Triagem para a Sustentação (TaskFlow::forwardToSupport): tipo Suporte, "A fazer" e
+     * sprint atual. Mesma permissão de aprovar: editar (ou reordenar) a task e criar tasks (TaskPolicy::derive).
      */
-    public function plan(Request $request, Task $task, TaskFlow $flow): JsonResponse
+    public function support(Request $request, Task $task, TaskFlow $flow): JsonResponse
     {
         Gate::authorize('derive', [$task, TaskBoard::Tasks]);
-        $data = $request->validate([
-            'sprint_id' => ['required', 'integer', Rule::exists('sprints', 'id')],
-            'status' => ['sometimes', 'nullable', 'string', 'max:80'],
-        ], [
-            'sprint_id.required' => 'Escolha a sprint.',
-            'sprint_id.exists' => 'Sprint não encontrada.',
-        ]);
-        $flow->plan($task, Sprint::query()->findOrFail($data['sprint_id']), $request->user(), $data['status'] ?? null);
+        $flow->forwardToSupport($task, $request->user());
 
         return response()->json(['task' => $this->tasks->detail($task->refresh())]);
     }

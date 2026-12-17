@@ -115,13 +115,13 @@ window.SprintRelease = (() => {
     const period = dates ? ` · ${date(dates.start)} a ${date(dates.end)}` : '';
     el('release-count').textContent = !visible ? 'Aguardando dados da sprint'
       : state.printing ? `Sprint ${data.sprint}${period} · ${selectedCount} ${selectedCount===1?'entrega':'entregas'}`
-      : `Sprint ${data.sprint ?? '—'} · Status: Implementado · ${data.total} ${data.total===1?'item':'itens'}`;
+      : `Sprint ${data.sprint ?? '—'} · Status: Concluído · ${data.total} ${data.total===1?'item':'itens'}`;
     el('release-updated').textContent=visible ? `Última atualização: ${new Date(data.syncedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}` : '';
     el('release-summary-status').textContent = visible ? summaryStatus(data) : '';
     el('release-warning').hidden = !visible || !data.commentsUnavailable;
     el('release-warning').textContent = visible ? `Comentários indisponíveis em ${data.commentsUnavailable} item(ns). Os títulos das entregas foram preservados.` : '';
     el('release-empty').hidden = state.loading || !visible || data.total!==0;
-    el('release-empty').textContent = state.sprint ? 'Esta sprint não possui itens com Status = Implementado.' : `Nenhuma sprint disponível nos dados do ${sourceName()}.`;
+    el('release-empty').textContent = state.sprint ? 'Esta sprint não possui itens com Status = Concluído.' : `Nenhuma sprint disponível nos dados do ${sourceName()}.`;
     el('release-document').hidden = state.loading || !visible || !data.total;
     const groupOrder = type => { const index = ['melhoria','suporte','homologacao'].indexOf(normalize(type));return index < 0 ? 3 : index; };
     const groups = visible ? [...data.groups].sort((first,second) => groupOrder(first.type)-groupOrder(second.type)) : [];

@@ -109,7 +109,7 @@ class TaskIntakeTest extends TestCase
     {
         Notification::fake();
         $sprint = Sprint::factory()->create(['number' => 18, 'starts_on' => now()->subDay(), 'ends_on' => now()->addDays(5)]);
-        $this->fieldOptions('status', ['Pronto para começar', 'backlog', 'Em progresso']);
+        $this->fieldOptions('status', ['Pronto para começar', 'A fazer', 'Em progresso']);
         $this->fieldOptions('planned', ['Planejada', 'Não planejada']);
         $user = $this->requester();
 
@@ -123,7 +123,7 @@ class TaskIntakeTest extends TestCase
             ->assertOk();
 
         $this->assertDatabaseHas('tasks', [
-            'id' => $id, 'board' => 'tarefas', 'type' => 'Suporte', 'status' => 'backlog', 'planned' => 'Não planejada', 'priority' => 'Alta',
+            'id' => $id, 'board' => 'tarefas', 'type' => 'Suporte', 'status' => 'A fazer', 'planned' => 'Não planejada', 'priority' => 'Alta',
             'client' => 'ARQIA', 'created_by' => $user->id,
         ]);
         $this->assertDatabaseHas('sprint_task', ['task_id' => $id, 'sprint_id' => $sprint->id]);
@@ -139,7 +139,7 @@ class TaskIntakeTest extends TestCase
 
         $response = $this->actingAs($this->requester())->postJson('/api/tickets', [
             'title' => 'X', 'description' => 'Y', 'priority' => 'Alta', 'client' => 'Z',
-        ])->assertOk()->assertJsonPath('sprint', null)->assertJsonPath('status', 'Backlog');
+        ])->assertOk()->assertJsonPath('sprint', null)->assertJsonPath('status', 'A fazer');
 
         $this->assertNotNull($response->json('warning'));
         $this->assertDatabaseHas('tasks', ['id' => $response->json('taskId'), 'board' => 'tarefas', 'planned' => 'Não Planejado']);

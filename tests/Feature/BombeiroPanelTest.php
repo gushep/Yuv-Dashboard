@@ -42,6 +42,11 @@ class BombeiroPanelTest extends TestCase
         $this->assertSame('done', BombeiroPanel::statusBucket('Cancelado'));
         $this->assertSame('done', BombeiroPanel::statusBucket('Implementado'));
         $this->assertSame('progress', BombeiroPanel::statusBucket('Aguardando Deploy'));
+        // Os 12 status novos: o ticket nasce em "A fazer", que fica na coluna Backlog.
+        $this->assertSame('backlog', BombeiroPanel::statusBucket('A fazer'));
+        $this->assertSame('progress', BombeiroPanel::statusBucket('Em andamento'));
+        $this->assertSame('test', BombeiroPanel::statusBucket('Em QA'));
+        $this->assertSame('done', BombeiroPanel::statusBucket('Concluído'));
     }
 
     public function test_sprint_choice_falls_back_to_the_latest_and_offers_the_tickets_without_sprint(): void

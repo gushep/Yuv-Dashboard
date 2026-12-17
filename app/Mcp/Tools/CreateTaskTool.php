@@ -12,6 +12,7 @@ use App\Services\MondaySnapshotService;
 use App\Services\SupportTicketService;
 use App\Services\TaskService;
 use App\Support\SprintRules;
+use App\Support\TaskStatuses;
 use App\TaskAction;
 use App\TaskBoard;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -26,7 +27,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use RuntimeException;
 
 /**
- * Cria um card no quadro de Tarefas com os campos informados; sem eles, entra na sprint ativa, em Backlog e como não
+ * Cria um card no quadro de Tarefas com os campos informados; sem eles, entra na sprint ativa, em "A fazer" e como não
  * planejado. Como o Monday registra o dono do token como criador, um comentário no card identifica quem criou pelo MCP.
  * Nas tasks próprias, cria a task no quadro pedido com a pessoa do token como autora (histórico "created").
  */
@@ -36,10 +37,16 @@ use RuntimeException;
 #[IsDestructive(false)]
 class CreateTaskTool extends TaskTool
 {
+    /**
+     * Status padrão do card criado no quadro do Monday (caminho legado, só com METRICS_TASKS_SOURCE=monday): o rótulo
+     * que existe lá. As tasks do Metrics usam os 12 status oficiais (TaskStatuses).
+     */
+    private const MONDAY_STATUS = 'Backlog';
+
     public function description(): string
     {
         return OwnTasks::enabled()
-            ? 'Cria uma task no Metrics, no quadro informado (funil, backlog ou tarefas; padrão tarefas), com o nome e os campos (Status, Tipo, Prioridade, Sprints, Responsáveis, Tempo estimado, colunas personalizadas com a chave "custom:<chave>" etc.). Em Tarefas, sem informar, entra na sprint atual, com Status Backlog e Planejada "Não Planejado" (quando essas opções existem); campos enviados prevalecem. O pedido e os requisitos vão sempre no campo Descrição (description), nunca em comentário: comentários ficam só para a conversa sobre a task. Antes, chame task-options com o quadro, mostre à pessoa a task que será criada e só crie depois que ela confirmar. Devolve o taskId e o link. Exige a permissão de criar tasks.'
+            ? 'Cria uma task no Metrics, no quadro informado (funil, backlog ou tarefas; padrão tarefas), com o nome e os campos (Status, Tipo, Prioridade, Sprints, Responsáveis, Tempo estimado, colunas personalizadas com a chave "custom:<chave>" etc.). Em Tarefas, sem informar, entra na sprint atual, com Status "A fazer" e Planejada "Não Planejado" (quando essas opções existem); campos enviados prevalecem. Um card ligado a uma sprint só aceita os status operacionais (A fazer, Em andamento, Em QA, Bloqueado, Concluído, Cancelado). O pedido e os requisitos vão sempre no campo Descrição (description), nunca em comentário: comentários ficam só para a conversa sobre a task. Antes, chame task-options com o quadro, mostre à pessoa a task que será criada e só crie depois que ela confirmar. Devolve o taskId e o link. Exige a permissão de criar tasks.'
             : parent::description();
     }
 
@@ -95,7 +102,7 @@ class CreateTaskTool extends TaskTool
     }
 
     /**
-     * Padrões do card quando os campos não vierem: a sprint ativa, Status Backlog e Planejada "Não Planejado" (as
+     * Padrões do card no Monday quando os campos não vierem: a sprint ativa, Status Backlog e Planejada "Não Planejado" (as
      * colunas mapeadas nas Configurações), como o Novo Ticket.
      *
      * @return array<string, mixed>
@@ -105,7 +112,7 @@ class CreateTaskTool extends TaskTool
         $map = $connection->column_map ?? [];
 
         return array_filter([
-            $map['Status'] ?? '' => SupportTicketService::STATUS,
+            $map['Status'] ?? '' => self::MONDAY_STATUS,
             $map['Sprint'] ?? '' => fn (): array => [app(SupportTicketService::class)->currentSprint($connection)['itemId']],
             $map['Planejada'] ?? '' => fn (array $column): string => collect($this->monday->statusOptions($column))->pluck('label')
                 ->first(fn (string $label): bool => str_starts_with(SprintRules::normalize($label), 'nao planejad')) ?? SupportTicketService::UNPLANNED,
@@ -113,8 +120,9 @@ class CreateTaskTool extends TaskTool
     }
 
     /**
-     * Padrões da task própria em Tarefas, como no Monday: a sprint atual, Status Backlog e Planejada "Não Planejado",
-     * cada um só quando existe (sprint aberta hoje, opção cadastrada no quadro ou campo sem opções).
+     * Padrões da task própria em Tarefas: a sprint atual, Status "A fazer" (o status de entrada de um card na sprint) e
+     * Planejada "Não Planejado", cada um só quando existe (sprint aberta hoje, opção cadastrada no quadro ou campo sem
+     * opções).
      *
      * @return array<string, mixed>
      */
@@ -128,7 +136,7 @@ class CreateTaskTool extends TaskTool
         $sprint = Sprint::current();
 
         return array_filter([
-            'status' => TaskFieldOption::allows('status', $board, SupportTicketService::STATUS) ? SupportTicketService::STATUS : null,
+            'status' => TaskFieldOption::allows('status', $board, TaskStatuses::TO_DO) ? TaskStatuses::TO_DO : null,
             'sprints' => $sprint ? [$sprint->id] : null,
             'planned' => TaskFieldOption::allows('planned', $board, $unplanned) ? $unplanned : null,
         ], fn (mixed $value): bool => $value !== null);

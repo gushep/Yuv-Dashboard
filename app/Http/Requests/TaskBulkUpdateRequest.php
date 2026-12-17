@@ -35,6 +35,7 @@ class TaskBulkUpdateRequest extends FormRequest
             }],
             'value' => ['present', 'nullable'],
             'mode' => ['sometimes', Rule::in(TaskBulkUpdater::MODES)],
+            'confirm_leave_sprint' => ['sometimes', 'boolean'],
         ];
     }
 

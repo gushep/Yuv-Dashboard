@@ -9,6 +9,7 @@ use App\Models\Task;
 use App\Models\TaskAttachment;
 use App\Models\TaskEvent;
 use App\Models\User;
+use App\Support\TaskStatuses;
 use App\TaskBoard;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -31,7 +32,7 @@ class TaskService
     private const EVENT_LABELS = ['assignees' => 'Responsáveis', 'sprints' => 'Sprints', 'flow' => 'Fluxo', 'duplicated' => 'Duplicação'];
 
     /** Passo do fluxo (TaskFlow) => texto do histórico. */
-    private const FLOW_TEXTS = ['approved' => 'Aprovada', 'rejected' => 'Recusada', 'planned' => 'Planejada'];
+    private const FLOW_TEXTS = ['approved' => 'Aprovada', 'rejected' => 'Recusada', 'planned' => 'Planejada', 'support' => 'Encaminhada para Sustentação'];
 
     /**
      * Nomes já consultados para o histórico, por tipo e id.
@@ -71,33 +72,100 @@ class TaskService
      */
     public function create(array $data, User $actor): Task
     {
+        $data = $this->statusForNewSprint($data, []);
+
         return DB::transaction(function () use ($data, $actor): Task {
-            $fields = collect($data)->except(['assignees', 'sprints', 'custom'])->all();
+            $fields = collect($data)->except(['assignees', 'sprints', 'custom', 'confirm_leave_sprint'])->all();
             $task = Task::create([
                 ...$fields,
                 'created_by' => $actor->id,
                 'position' => $fields['position'] ?? $this->nextPosition(TaskBoard::from($fields['board'] instanceof TaskBoard ? $fields['board']->value : $fields['board'])),
             ]);
             $this->syncRelations($task, $data, $actor);
+            if ((array) ($data['sprints'] ?? []) !== []) {
+                app(TaskFlow::class)->enterExecution($task);
+            }
 
             return $task;
         });
     }
 
     /**
-     * Edita os campos informados, inclusive responsáveis e sprints.
+     * Edita os campos informados, inclusive responsáveis e sprints, com a regra status × sprint (16/12/2026):
+     *
+     * - card numa sprint só fica com um dos 6 status de sprint (TaskStatuses::SPRINT). Mudar o status para fora deles
+     *   sem `$confirmLeaveSprint` é recusado (LeavesSprintException, 409 na API); com a confirmação, o card sai de todas
+     *   as sprints, volta para a etapa do status (TaskFlow::boardForStatus) e a movimentação vira comentário na task;
+     * - colocar o card numa sprint com um status de fora dos 6 muda o status para "A fazer", e o card vai para a etapa
+     *   execução.
      *
      * @param  array<string, mixed>  $data  campos validados
+     *
+     * @throws LeavesSprintException
      */
-    public function update(Task $task, array $data, User $actor): Task
+    public function update(Task $task, array $data, User $actor, bool $confirmLeaveSprint = false): Task
     {
+        $leaving = $this->sprintsLeftByStatus($task, $data);
+        if ($leaving !== [] && ! $confirmLeaveSprint) {
+            throw LeavesSprintException::for((string) $task->name, (string) $data['status'], $leaving);
+        }
+        if ($leaving !== []) {
+            $data['sprints'] = [];
+        } else {
+            $data = $this->statusForNewSprint($data, $task->sprints()->pluck('sprints.id')->map(fn (mixed $id): int => (int) $id)->all(), $task);
+        }
         $this->ensurePlannedKeptWithSprint($task, $data);
-        DB::transaction(function () use ($task, $data, $actor): void {
-            $task->update(collect($data)->except(['assignees', 'sprints', 'custom'])->all());
+        DB::transaction(function () use ($task, $data, $actor, $leaving): void {
+            $task->update(collect($data)->except(['assignees', 'sprints', 'custom', 'confirm_leave_sprint'])->all());
             $this->syncRelations($task, $data, $actor);
+            $flow = app(TaskFlow::class);
+            if ($leaving !== []) {
+                $flow->afterLeavingSprints($task, $leaving, $actor);
+            } elseif (array_key_exists('sprints', $data) && (array) $data['sprints'] !== []) {
+                $flow->enterExecution($task);
+            }
         });
 
         return $task;
+    }
+
+    /**
+     * Sprints (nomes) de que o card sairia com a mudança de status pedida: o status muda para fora dos 6 de sprint e o
+     * card continuaria em alguma sprint. Vazio quando a mudança não tira o card de sprint nenhuma.
+     *
+     * @param  array<string, mixed>  $data
+     * @return list<string>
+     */
+    public function sprintsLeftByStatus(Task $task, array $data): array
+    {
+        if (! array_key_exists('status', $data) || $data['status'] === $task->status || TaskStatuses::allowedInSprint($data['status'])) {
+            return [];
+        }
+        $current = $task->sprints()->pluck('sprints.id')->map(fn (mixed $id): int => (int) $id)->all();
+
+        return TaskFlow::sprintNames($current);
+    }
+
+    /**
+     * Card que entra numa sprint (campo sprints com alguma sprint nova) com um status de fora dos 6 de sprint passa a
+     * "A fazer" (como está no catálogo).
+     *
+     * @param  array<string, mixed>  $data
+     * @param  list<int>  $currentSprints
+     * @return array<string, mixed>
+     */
+    private function statusForNewSprint(array $data, array $currentSprints, ?Task $task = null): array
+    {
+        if (! array_key_exists('sprints', $data)) {
+            return $data;
+        }
+        $added = array_diff(array_map('intval', (array) $data['sprints']), $currentSprints);
+        $status = array_key_exists('status', $data) ? $data['status'] : $task?->status;
+        if ($added !== [] && ! TaskStatuses::allowedInSprint($status)) {
+            $data['status'] = app(TaskFlow::class)->statusLabel(TaskStatuses::TO_DO);
+        }
+
+        return $data;
     }
 
     /**
@@ -251,16 +319,16 @@ class TaskService
     /**
      * O que a pessoa autenticada pode fazer na task, pela TaskPolicy (quadro da task e permissões dela nesse quadro).
      * Duplicar e gerar a task de execução exigem poder criar no quadro de destino; restaurar vale como excluir. Aprovar
-     * e recusar valem só no Funil e planejar na sprint só no Backlog, com as mesmas regras das rotas do TaskFlow, e
-     * somem depois da decisão (demanda aprovada ou recusada, item já planejado).
+     * e recusar valem só no Funil, com as mesmas regras das rotas do TaskFlow, e somem depois da decisão (demanda
+     * aprovada ou recusada). Encaminhar para a Sustentação vale para a task na Triagem, com a permissão de aprovar.
      *
-     * @return array{edit: bool, move: bool, archive: bool, delete: bool, comment: bool, duplicate: bool, generate: bool, approve: bool, reject: bool, plan: bool}
+     * @return array{edit: bool, move: bool, archive: bool, delete: bool, comment: bool, duplicate: bool, generate: bool, approve: bool, reject: bool, support: bool}
      */
     public function abilities(Task $task): array
     {
         $edit = Gate::allows('update', $task);
         $comment = Gate::allows('comment', $task);
-        $undecided = $task->board !== TaskBoard::Tasks && app(TaskFlow::class)->decision($task) === null;
+        $undecided = $task->board === TaskBoard::Funnel && app(TaskFlow::class)->decision($task) === null;
 
         return [
             'edit' => $edit,
@@ -270,9 +338,9 @@ class TaskService
             'comment' => $comment,
             'duplicate' => Gate::allows('create', [Task::class, $task->board]),
             'generate' => $task->board !== TaskBoard::Tasks && Gate::allows('create', [Task::class, TaskBoard::Tasks]),
-            'approve' => $task->board === TaskBoard::Funnel && $undecided && Gate::allows('derive', [$task, TaskBoard::Backlog]),
-            'reject' => $task->board === TaskBoard::Funnel && $undecided && $edit && $comment,
-            'plan' => $task->board === TaskBoard::Backlog && $undecided && Gate::allows('derive', [$task, TaskBoard::Tasks]),
+            'approve' => $undecided && Gate::allows('derive', [$task, TaskBoard::Backlog]),
+            'reject' => $undecided && $edit && $comment,
+            'support' => TaskFlow::inTriage($task) && Gate::allows('derive', [$task, TaskBoard::Tasks]),
         ];
     }
 

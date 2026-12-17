@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Screen;
 use App\TaskBoard;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -25,7 +26,7 @@ class TaskFlowTest extends TestCase
 
         $this->actingAs($user)->postJson("/api/tasks/{$demand->id}/approve")->assertOk()
             ->assertJsonPath('task.id', $demand->id)->assertJsonPath('task.board', 'backlog')
-            ->assertJsonPath('task.status', 'Falta escopo')->assertJsonPath('task.client', 'ARQIA')
+            ->assertJsonPath('task.status', 'Roadmap')->assertJsonPath('task.client', 'ARQIA')
             ->assertJsonMissingPath('created');
 
         $this->assertDatabaseCount('tasks', 1);
@@ -39,7 +40,7 @@ class TaskFlowTest extends TestCase
         $demand = Task::factory()->inBoard(TaskBoard::Funnel)->create(['status' => 'Novo']);
 
         $this->actingAs($this->user(['funil' => ['move'], 'backlog' => ['create']]))
-            ->postJson("/api/tasks/{$demand->id}/approve")->assertOk()->assertJsonPath('task.status', 'Backlog');
+            ->postJson("/api/tasks/{$demand->id}/approve")->assertOk()->assertJsonPath('task.status', 'Roadmap');
     }
 
     public function test_priority_follows_to_the_target_label_that_differs_only_by_accent_or_case_when_approving_and_planning(): void
@@ -50,59 +51,24 @@ class TaskFlowTest extends TestCase
         $critical = Task::factory()->inBoard(TaskBoard::Funnel)->create(['priority' => 'Critico']);
         $medium = Task::factory()->inBoard(TaskBoard::Funnel)->create(['priority' => 'media']);
         $sprint = Sprint::factory()->create();
-        $this->actingAs($this->user(['funil' => ['view', 'move'], 'backlog' => ['view', 'move', 'create'], 'tarefas' => ['create']]));
+        $this->actingAs($this->user(['funil' => ['view', 'move'], 'backlog' => ['view', 'move', 'edit', 'create'], 'tarefas' => ['create']]));
 
         $this->postJson("/api/tasks/{$critical->id}/approve")->assertOk()->assertJsonPath('task.priority', 'Crítico');
         $this->postJson("/api/tasks/{$medium->id}/approve")->assertOk()->assertJsonPath('task.priority', 'Média');
-        $this->postJson("/api/tasks/{$medium->id}/plan", ['sprint_id' => $sprint->id])->assertOk()->assertJsonPath('task.priority', 'Média');
+        $this->patchJson("/api/tasks/{$medium->id}", ['sprints' => [$sprint->id]])->assertOk()->assertJsonPath('task.priority', 'Média');
     }
 
-    public function test_decisions_are_taken_once_per_stage_and_the_buttons_follow_the_stage(): void
+    public function test_decisions_cannot_be_repeated_and_approving_requires_create_permission(): void
     {
-        Notification::fake();
-        $approved = Task::factory()->inBoard(TaskBoard::Funnel)->create(['status' => 'Novo']);
-        $rejected = Task::factory()->inBoard(TaskBoard::Funnel)->create(['status' => 'Novo']);
-        $item = Task::factory()->inBoard(TaskBoard::Backlog)->create();
-        $sprint = Sprint::factory()->create();
-        $this->actingAs($this->user(['funil' => ['view', 'move', 'edit', 'comment'], 'backlog' => ['view', 'move', 'edit', 'comment', 'create'], 'tarefas' => ['view', 'move', 'create']]));
-
-        $this->getJson("/api/tasks/{$rejected->id}")->assertJsonPath('task.can.approve', true)->assertJsonPath('task.can.reject', true);
-        $this->getJson("/api/tasks/{$item->id}")->assertJsonPath('task.can.plan', true);
-        $this->postJson("/api/tasks/{$approved->id}/approve")->assertOk();
-        $this->postJson("/api/tasks/{$rejected->id}/reject", ['reason' => 'Fora do escopo'])->assertOk();
-        $this->postJson("/api/tasks/{$item->id}/plan", ['sprint_id' => $sprint->id])->assertOk();
-
-        $this->postJson("/api/tasks/{$approved->id}/reject", ['reason' => 'Mudei de ideia'])->assertUnprocessable();
-        $this->postJson("/api/tasks/{$rejected->id}/approve")->assertUnprocessable()->assertJsonPath('errors.task.0', 'Esta demanda já foi recusada.');
-        $this->postJson("/api/tasks/{$item->id}/plan", ['sprint_id' => $sprint->id])->assertUnprocessable();
-        $this->assertDatabaseCount('tasks', 3);
-
-        $listed = collect($this->getJson('/api/tasks?per_page=200')->json('tasks'))->keyBy('id');
-        $this->assertSame([false, false, true], [$listed[$approved->id]['can']['approve'], $listed[$approved->id]['can']['reject'], $listed[$approved->id]['can']['plan']]);
-        $this->assertSame([false, false], [$listed[$rejected->id]['can']['approve'], $listed[$rejected->id]['can']['reject']]);
-        $this->assertFalse($listed[$item->id]['can']['plan']);
-        $this->getJson("/api/tasks/{$rejected->id}")->assertJsonPath('task.can.approve', false)->assertJsonPath('task.can.reject', false);
-        $this->getJson("/api/tasks/{$item->id}")->assertJsonPath('task.can.plan', false);
-    }
-
-    public function test_approving_and_planning_require_editing_or_reordering_the_demand_and_creating_in_the_target(): void
-    {
-        $demand = Task::factory()->inBoard(TaskBoard::Funnel)->create();
-        $item = Task::factory()->inBoard(TaskBoard::Backlog)->create();
-        $sprint = Sprint::factory()->create();
-
-        $this->actingAs($this->user(['funil' => ['view', 'move'], 'backlog' => ['view']]))
+        $demand = Task::factory()->inBoard(TaskBoard::Funnel)->create(['status' => 'Novo']);
+        $this->actingAs($this->user(['funil' => ['view', 'edit']]))
             ->postJson("/api/tasks/{$demand->id}/approve")->assertForbidden();
-        $this->actingAs($this->user(['funil' => ['view'], 'backlog' => ['view', 'create']]))
+        $this->actingAs($this->user(['funil' => ['view', 'create']]))
             ->postJson("/api/tasks/{$demand->id}/approve")->assertForbidden();
-        $this->actingAs($this->user(['backlog' => ['view', 'comment'], 'tarefas' => ['create']]))
-            ->postJson("/api/tasks/{$item->id}/plan", ['sprint_id' => $sprint->id])->assertForbidden();
-        $this->assertSame([TaskBoard::Funnel, TaskBoard::Backlog], [$demand->fresh()->board, $item->fresh()->board]);
-
-        $this->actingAs($this->user(['funil' => ['view', 'edit'], 'backlog' => ['create']]))
-            ->postJson("/api/tasks/{$demand->id}/approve")->assertOk()->assertJsonPath('task.board', 'backlog');
-        $this->actingAs($this->user(['backlog' => ['view', 'edit'], 'tarefas' => ['create']]))
-            ->postJson("/api/tasks/{$item->id}/plan", ['sprint_id' => $sprint->id])->assertOk()->assertJsonPath('task.board', 'tarefas');
+        $this->actingAs($this->user(['funil' => ['view', 'edit', 'create', 'comment']]))
+            ->postJson("/api/tasks/{$demand->id}/approve")->assertOk();
+        $this->postJson("/api/tasks/{$demand->id}/reject", ['reason' => 'Outro motivo'])->assertUnprocessable();
+        $this->getJson("/api/tasks/{$demand->id}")->assertJsonPath('task.can.approve', false)->assertJsonMissingPath('task.can.plan');
     }
 
     public function test_only_funnel_demands_can_be_approved_or_rejected(): void
@@ -124,7 +90,7 @@ class TaskFlowTest extends TestCase
 
         $this->postJson("/api/tasks/{$demand->id}/reject")->assertUnprocessable()->assertJsonValidationErrors('reason');
         $this->postJson("/api/tasks/{$demand->id}/reject", ['reason' => 'Já existe no produto.'])->assertOk()
-            ->assertJsonPath('task.status', 'Recusado')->assertJsonPath('task.board', 'funil');
+            ->assertJsonPath('task.status', 'Cancelado')->assertJsonPath('task.board', 'funil');
 
         $this->assertDatabaseHas('task_comments', ['task_id' => $demand->id, 'user_id' => $user->id, 'body' => 'Demanda recusada. Motivo: Já existe no produto.']);
         $this->assertDatabaseHas('task_events', ['task_id' => $demand->id, 'field' => 'flow', 'to_value' => json_encode('rejected')]);
@@ -137,7 +103,7 @@ class TaskFlowTest extends TestCase
         $rejected = Task::factory()->inBoard(TaskBoard::Funnel)->create(['status' => 'Novo']);
 
         $this->actingAs($this->user(['funil' => ['view', 'edit', 'comment']]))
-            ->postJson("/api/tasks/{$rejected->id}/reject", ['reason' => 'Fora do escopo'])->assertOk()->assertJsonPath('task.status', 'Descontinuado');
+            ->postJson("/api/tasks/{$rejected->id}/reject", ['reason' => 'Fora do escopo'])->assertOk()->assertJsonPath('task.status', 'Cancelado');
     }
 
     public function test_rejecting_requires_editing_and_commenting_on_the_demand(): void
@@ -151,64 +117,79 @@ class TaskFlowTest extends TestCase
         $this->assertDatabaseCount('task_comments', 0);
     }
 
-    public function test_planning_moves_the_task_itself_to_the_execution_stage_in_the_sprint(): void
+    public function test_setting_sprint_moves_the_card_itself_into_execution_as_to_do(): void
     {
-        $item = Task::factory()->inBoard(TaskBoard::Backlog)->create(['name' => 'Filtro por modelo']);
-        $sprint = Sprint::factory()->create(['name' => 'Sprint 40']);
-        $user = $this->user(['backlog' => ['view', 'move'], 'tarefas' => ['view', 'create']]);
-
-        $this->actingAs($user)->postJson("/api/tasks/{$item->id}/plan", ['sprint_id' => $sprint->id])->assertOk()
+        $item = Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'Backlog']);
+        $sprint = Sprint::factory()->create();
+        $this->actingAs($this->user(['backlog' => ['view', 'edit']]))
+            ->patchJson("/api/tasks/{$item->id}", ['sprints' => [$sprint->id]])->assertOk()
             ->assertJsonPath('task.id', $item->id)->assertJsonPath('task.board', 'tarefas')
-            ->assertJsonPath('task.name', 'Filtro por modelo')->assertJsonPath('task.sprints.0.id', $sprint->id)
-            ->assertJsonPath('task.status', 'Backlog')->assertJsonMissingPath('created');
-
+            ->assertJsonPath('task.status', 'A fazer')->assertJsonPath('task.sprints.0.id', $sprint->id);
         $this->assertDatabaseCount('tasks', 1);
-        $this->assertDatabaseHas('sprint_task', ['task_id' => $item->id, 'sprint_id' => $sprint->id]);
         $this->assertDatabaseHas('task_events', ['task_id' => $item->id, 'field' => 'board', 'from_value' => json_encode('backlog'), 'to_value' => json_encode('tarefas')]);
-        $flow = collect($this->getJson("/api/tasks/{$item->id}/events")->json('events'))->firstWhere('field', 'flow');
-        $this->assertSame('Planejada na Sprint 40', $flow['toText']);
     }
 
-    public function test_planning_always_marks_the_task_as_planned_even_when_the_backlog_item_says_otherwise(): void
+    public function test_changing_status_requires_confirmation_before_leaving_sprint_and_posts_comment(): void
     {
-        $item = Task::factory()->inBoard(TaskBoard::Backlog)->create(['planned' => 'Não Planejado']);
+        $item = Task::factory()->create(['status' => 'Em andamento']);
+        $sprint = Sprint::factory()->create(['name' => 'Sprint 40']);
+        $item->syncSprints([$sprint->id]);
+        $this->actingAs($this->user(['tarefas' => ['view', 'edit']]));
+        $this->patchJson("/api/tasks/{$item->id}", ['status' => 'Roadmap', 'sprints' => []])->assertConflict()->assertJsonPath('code', 'leaves_sprint');
+        $this->assertSame('Em andamento', $item->fresh()->status);
+        $this->assertDatabaseHas('sprint_task', ['task_id' => $item->id, 'sprint_id' => $sprint->id]);
+        $this->assertDatabaseCount('task_comments', 0);
+        $this->patchJson("/api/tasks/{$item->id}", ['status' => 'Roadmap', 'confirm_leave_sprint' => true])->assertOk()
+            ->assertJsonPath('task.status', 'Roadmap')->assertJsonPath('task.board', 'backlog')->assertJsonPath('task.sprints', []);
+        $this->assertDatabaseHas('task_comments', ['task_id' => $item->id, 'body' => 'Saiu da Sprint 40 ao mudar o status para Roadmap.']);
+    }
+
+    public function test_adding_sprint_with_explicit_backlog_status_becomes_to_do_without_exit_confirmation(): void
+    {
+        $item = Task::factory()->inBoard(TaskBoard::Backlog)->create(['status' => 'Roadmap']);
         $sprint = Sprint::factory()->create();
-        $this->actingAs($this->user(['backlog' => ['view', 'move'], 'tarefas' => ['create']]));
-
-        $this->postJson("/api/tasks/{$item->id}/plan", ['sprint_id' => $sprint->id])->assertOk()
-            ->assertJsonPath('task.planned', 'Planejada');
+        $this->actingAs($this->user(['backlog' => ['view', 'edit']]))
+            ->patchJson("/api/tasks/{$item->id}", ['sprints' => [$sprint->id], 'status' => 'Backlog'])->assertOk()
+            ->assertJsonPath('task.status', 'A fazer')->assertJsonPath('task.board', 'tarefas');
     }
 
-    public function test_planning_without_status_uses_the_backlog_label_of_the_tasks_board(): void
+    public function test_support_forwarding_requires_permission_and_moves_triage_into_current_sprint(): void
     {
-        $this->statuses(TaskBoard::Tasks, ['Em andamento', 'BACKLÓG', 'Concluído']);
-        $first = Task::factory()->inBoard(TaskBoard::Backlog)->create();
-        $second = Task::factory()->inBoard(TaskBoard::Backlog)->create();
+        $this->travelTo(Carbon::parse('2026-12-16 10:00:00'));
+        $sprint = Sprint::factory()->create(['starts_on' => '2026-12-14', 'ends_on' => '2026-12-25']);
+        $item = Task::factory()->inBoard(TaskBoard::Funnel)->create(['status' => 'Novo']);
+        $this->postJson("/api/tasks/{$item->id}/support")->assertUnauthorized();
+        $this->actingAs($this->user(['funil' => ['view', 'edit']]))
+            ->postJson("/api/tasks/{$item->id}/support")->assertForbidden();
+        $this->actingAs($this->user(['funil' => ['view', 'edit', 'create']]))
+            ->postJson("/api/tasks/{$item->id}/support")->assertOk()
+            ->assertJsonPath('task.type', 'Suporte')->assertJsonPath('task.status', 'A fazer')
+            ->assertJsonPath('task.board', 'tarefas')->assertJsonPath('task.sprints.0.id', $sprint->id);
+        $this->postJson("/api/tasks/{$item->id}/support")->assertUnprocessable();
+        $this->postJson("/api/tasks/{$item->id}/plan")->assertNotFound();
+    }
+
+    public function test_bulk_status_confirmation_prevents_partial_writes(): void
+    {
+        $first = Task::factory()->create(['status' => 'Em andamento']);
+        $second = Task::factory()->create(['status' => 'A fazer']);
         $sprint = Sprint::factory()->create();
-        $this->actingAs($this->user(['backlog' => ['view', 'move'], 'tarefas' => ['create']]));
-
-        $this->postJson("/api/tasks/{$first->id}/plan", ['sprint_id' => $sprint->id])->assertOk()
-            ->assertJsonPath('task.status', 'BACKLÓG');
-        $this->postJson("/api/tasks/{$second->id}/plan", ['sprint_id' => $sprint->id, 'status' => 'Em andamento'])->assertOk()
-            ->assertJsonPath('task.status', 'Em andamento');
+        $second->syncSprints([$sprint->id]);
+        $this->actingAs($this->user(['tarefas' => ['view', 'edit']]));
+        $data = ['ids' => [$first->id, $second->id], 'field' => 'status', 'value' => 'Roadmap'];
+        $this->postJson('/api/tasks/bulk-update', $data)->assertConflict()->assertJsonPath('code', 'leaves_sprint');
+        $this->assertSame('Em andamento', $first->fresh()->status);
+        $this->postJson('/api/tasks/bulk-update', [...$data, 'confirm_leave_sprint' => true])->assertOk()->assertJsonPath('summary.updated', 2);
+        $this->assertSame('Roadmap', $first->fresh()->status);
+        $this->assertSame(0, $second->sprints()->count());
     }
 
-    public function test_planning_refuses_completed_sprints_items_outside_the_backlog_and_users_without_create_in_tasks(): void
+    public function test_creating_with_sprint_enters_execution_as_to_do(): void
     {
-        $item = Task::factory()->inBoard(TaskBoard::Backlog)->create();
-        $demand = Task::factory()->inBoard(TaskBoard::Funnel)->create();
-        $done = Sprint::factory()->create(['completed_at' => now()]);
-        $open = Sprint::factory()->create();
-        $user = $this->user(['funil' => ['move'], 'backlog' => ['move'], 'tarefas' => ['view']]);
-        $this->actingAs($user);
-
-        $this->postJson("/api/tasks/{$item->id}/plan", ['sprint_id' => $open->id])->assertForbidden();
-
-        $user->update(['task_permissions' => ['view', 'move', 'create']]);
-        $this->postJson("/api/tasks/{$item->id}/plan", ['sprint_id' => $done->id])->assertUnprocessable()->assertJsonValidationErrors('sprint_id');
-        $this->postJson("/api/tasks/{$item->id}/plan")->assertUnprocessable()->assertJsonValidationErrors('sprint_id');
-        $this->postJson("/api/tasks/{$demand->id}/plan", ['sprint_id' => $open->id])->assertUnprocessable();
-        $this->assertSame(0, Task::query()->where('board', 'tarefas')->count());
+        $sprint = Sprint::factory()->create();
+        $this->actingAs($this->user(['funil' => ['view', 'create']]))
+            ->postJson('/api/tasks', ['board' => 'funil', 'name' => 'Nova tarefa', 'status' => 'Novo', 'sprints' => [$sprint->id]])
+            ->assertCreated()->assertJsonPath('task.status', 'A fazer')->assertJsonPath('task.board', 'tarefas');
     }
 
     public function test_generating_moves_the_demand_itself_to_the_execution_stage_without_a_sprint(): void

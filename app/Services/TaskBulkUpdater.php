@@ -46,12 +46,21 @@ class TaskBulkUpdater
     /**
      * A task de um quadro que a pessoa não pode ver fica de fora com a mesma resposta da que não existe, sem o nome.
      *
+     * Mudar o status para fora dos 6 de sprint tiraria da sprint os cards que estão em alguma: sem
+     * `$confirmLeaveSprint`, nada é gravado e o pedido é recusado (LeavesSprintException, 409 na API) com as sprints
+     * envolvidas; com a confirmação, cada card sai da sprint como na edição de um só (TaskService::update).
+     *
      * @param  list<int>  $ids
      * @return array{updated: list<array<string, mixed>>, skipped: list<array{id: int, name: ?string, message: string}>, summary: array{updated: int, skipped: int}}
+     *
+     * @throws LeavesSprintException
      */
-    public function update(array $ids, string $field, mixed $value, string $mode, User $actor): array
+    public function update(array $ids, string $field, mixed $value, string $mode, User $actor, bool $confirmLeaveSprint = false): array
     {
         $found = Task::query()->whereIn('id', $ids)->get()->keyBy('id');
+        if (! $confirmLeaveSprint) {
+            $this->ensureNoneLeavesSprint($found->only($ids)->all(), $field, $value, $mode, $actor);
+        }
         $updated = [];
         $skipped = [];
         foreach ($ids as $id) {
@@ -73,11 +82,41 @@ class TaskBulkUpdater
 
                 continue;
             }
-            $this->tasks->update($task, $data, $actor);
+            $this->tasks->update($task, $data, $actor, $confirmLeaveSprint);
             $updated[] = $this->tasks->present($task->refresh());
         }
 
         return ['updated' => $updated, 'skipped' => $skipped, 'summary' => ['updated' => count($updated), 'skipped' => count($skipped)]];
+    }
+
+    /**
+     * Recusa o pedido inteiro, antes de gravar, quando ele tiraria de sprint algum card que a pessoa pode editar.
+     *
+     * @param  array<int, Task>  $tasks
+     *
+     * @throws LeavesSprintException
+     */
+    private function ensureNoneLeavesSprint(array $tasks, string $field, mixed $value, string $mode, User $actor): void
+    {
+        if (str_starts_with($field, BoardColumn::CUSTOM_PREFIX) || BoardColumns::SYSTEM[$field][2] !== 'status') {
+            return;
+        }
+        $leaving = [];
+        foreach ($tasks as $task) {
+            if (Gate::forUser($actor)->allows('view', $task) && Gate::forUser($actor)->allows('update', $task)) {
+                $sprints = $this->tasks->sprintsLeftByStatus($task, $this->input($task, $field, $value, $mode));
+                if ($sprints !== []) {
+                    $leaving[] = $sprints;
+                }
+            }
+        }
+        if ($leaving !== []) {
+            $count = count($leaving);
+            $sprints = array_values(array_unique(array_merge(...$leaving)));
+            $cards = $count === 1 ? '1 card está' : "{$count} cards estão";
+
+            throw new LeavesSprintException((string) $value, $sprints, "{$cards} em sprint (".implode(', ', $sprints)."). O status “{$value}” não é de sprint: confirme para tirar ".($count === 1 ? 'o card' : 'os cards').' da sprint e mudar o status.');
+        }
     }
 
     /**

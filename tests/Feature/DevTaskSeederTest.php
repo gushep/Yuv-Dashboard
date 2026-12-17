@@ -20,10 +20,13 @@ class DevTaskSeederTest extends TestCase
 
         $assignee = User::sole();
         $this->assertNotSame('dev@teste.com.br', $assignee->email);
-        $this->assertSame(16, Task::count());
-        $this->assertSame(8, Task::distinct()->count('status'));
+        $this->assertSame(12, Task::count());
+        $this->assertEqualsCanonicalizing(
+            ['A fazer', 'Em andamento', 'Em QA', 'Bloqueado', 'Concluído', 'Cancelado'],
+            Task::query()->distinct()->pluck('status')->all(),
+        );
         $sprint = Sprint::current();
-        $this->assertSame(16, $sprint->tasks()->count());
+        $this->assertSame(12, $sprint->tasks()->count());
         foreach (Task::all() as $task) {
             $this->assertSame([$assignee->id], $task->assignees()->pluck('users.id')->all());
         }

@@ -23,7 +23,10 @@ const text = async path => (await fetch(path)).text();
     settings.id = 'page-settings';
     settings.dataset.tasksSource = 'metrics';
     document.body.append(settings);
-    check('Modo Metrics não fala em quadro e explica o fluxo de tarefas', !ScreenTours.steps('raw').some(step => step.element === '#kb-board' || /quadro/i.test(step.title + step.description)) && ScreenTours.steps('raw').some(step => step.description.includes('Planejar na sprint')));
+    check('Modo Metrics não fala em quadro e explica o fluxo de tarefas', !ScreenTours.steps('raw').some(step => step.element === '#kb-board' || /quadro/i.test(step.title + step.description)) && ScreenTours.steps('raw').some(step => step.description.includes('Planning Poker') && !step.description.includes('Planejar na sprint')));
+    const viewsStep = ScreenTours.steps('raw').find(step => step.element === '#kb-view-tabs');
+    check('Tour lista as 6 visualizações padrão e não as que saíram', ['Visão 360°', 'Triagem', 'Roadmap', 'Backlog', 'Sprint atual', 'Suporte'].every(name => viewsStep.description.includes(name))
+      && !['Bug prod.', 'Melhorias', 'Retrabalho'].some(name => viewsStep.description.includes(name)));
     const boardSteps = ScreenTours.steps('raw');
     const tableStep = boardSteps.find(step => step.element === '#kb-tasks [data-kb-mode="list"]');
     const selectionStep = boardSteps.find(step => step.title === 'Seleção em massa na Tabela');

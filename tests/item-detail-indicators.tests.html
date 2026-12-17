@@ -4,6 +4,7 @@
 <dialog id="item-modal"></dialog>
 <script>
 const modalRequests=[];
+const modalComments=[];
 const modalTask={id:7,board:'tarefas',boardLabel:'Tarefas',name:'Ajustar mapa',status:'Em andamento',type:'Melhoria',priority:'Alta',planned:'Planejada',
   estimateHours:8,realHours:3,remainingHours:5.5,impediment:'Acesso pendente',module:'Mapa',assignees:[],sprints:[],epic:null,demand:null,derived:[],
   historicalAssignees:['Pessoa <antiga>'],history:[],eventsCount:0,can:{edit:true,comment:false},description:'',requirements:'',maxUploadBytes:10485760};
@@ -14,19 +15,26 @@ window.fetch=async (path,options={})=>{
   if(path==='/api/tasks/7'){
     if(options.method==='PATCH'){
       const patch=JSON.parse(options.body);modalRequests.push(patch);
-      const props={remaining_hours:'remainingHours',impediment:'impediment',module:'module'};
-      Object.entries(patch).forEach(([key,value])=>{modalTask[props[key]]=value;});
+      if(patch.status && !patch.confirm_leave_sprint) return new Response(JSON.stringify({code:'leaves_sprint',message:'Confirmation required',status:patch.status,sprints:['Sprint 12']}),{status:409});
+      const props={remaining_hours:'remainingHours',impediment:'impediment',module:'module',status:'status'};
+      Object.entries(patch).forEach(([key,value])=>{if(props[key]) modalTask[props[key]]=value;});
+      if(patch.confirm_leave_sprint){
+        modalTask.sprints=[];
+        modalComments.push({id:99,body:'Moved out of Sprint 12 to Roadmap',author:{name:'Test user'},createdAt:'2026-12-16T20:00:00Z'});
+      }
     }
     data={task:structuredClone(modalTask)};
-  } else if(path.endsWith('/comments'))data={comments:[]};
+  } else if(path.endsWith('/comments'))data={comments:structuredClone(modalComments)};
   else if(path.endsWith('/attachments'))data={attachments:[]};
   else if(path.endsWith('/checklist'))data={items:[]};
-  else if(path.startsWith('/api/task-field-options'))data={fields:{},users:[],epics:[]};
+  else if(path.startsWith('/api/task-field-options'))data={fields:{status:[{label:'Roadmap',color:'#216edf'}]},users:[],epics:[]};
   else if(path==='/api/sprints')data={sprints:[]};
   else throw new Error('Requisição inesperada: '+path);
   return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
 };
 </script>
+<script src="../public/avatars.js"></script>
+<script src="../public/sprint-exit.js"></script>
 <script src="../public/item-detail.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded',async()=>{
@@ -52,6 +60,14 @@ document.addEventListener('DOMContentLoaded',async()=>{
     check('Editar módulo grava e mostra a resposta atualizada',modalRequests.at(-1).module==='Relatórios'&&modal.textContent.includes('Relatórios'));
     await edit('remaining_hours','');
     check('Limpar esforço restante envia null em vez de zero',modalRequests.at(-1).remaining_hours===null);
+    modalTask.sprints=[{id:12,number:12,name:'Sprint 12'}];
+    await ItemDetail.openTask(7);await settle();
+    document.querySelector('[data-task-pick="status"][data-value="Roadmap"]').click();
+    for(let i=0;i<50 && !document.querySelector('.sprint-exit-dialog');i++) await settle();
+    check('Leaving the sprint asks for approval before saving',Boolean(document.querySelector('.sprint-exit-dialog')) && modalComments.length===0);
+    document.querySelector('.sprint-exit-dialog [data-ok]').click();
+    for(let i=0;i<50 && !modal.textContent.includes('Moved out of Sprint 12 to Roadmap');i++) await settle();
+    check('Movement comment appears immediately in the open task',modalTask.status==='Roadmap' && modalTask.sprints.length===0 && modal.querySelector('.td-comment-text')?.textContent==='Moved out of Sprint 12 to Roadmap');
     modalTask.can.edit=false;await ItemDetail.openTask(7);await settle();
     check('Permissão de leitura não oferece editor dos campos novos',!modal.querySelector('[data-task-edit="remaining_hours"]')&&!modal.querySelector('[data-task-edit="impediment"]')&&!modal.querySelector('[data-task-edit="module"]'));
     document.getElementById('test-result').textContent=checks.join('\n')+'\nALL PASSED';

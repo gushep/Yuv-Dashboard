@@ -1,11 +1,18 @@
 /* Definições únicas dos indicadores. Todas as telas usam estas regras; o back-end espelha em App\Support\SprintRules. */
 window.SprintRules = (() => {
   const normalize = value => String(value ?? '').trim().toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ');
-  const DONE = ['implementado'];
+  /*
+   * Cada lista tem os nomes novos (os 12 status) e os antigos, herdados do Monday: o histórico e as sprints encerradas
+   * continuam com os nomes antigos e não são reescritos. Não tire os antigos.
+   */
+  const DONE = ['concluido', 'implementado'];
+  /** Só nomes antigos: o destino "Em QA" é aberto (é levado no encerramento da sprint). */
   const DONE_NOT_DELIVERED = ['aguardando deploy', 'qa - aprovado'];
   const REMOVED = ['cancelado', 'descontinuado', 'despriorizado'];
-  const BLOCKED = ['parado', 'bloqueado', 'impedido', 'limitacao externa'];
-  const NOT_STARTED = ['', 'backlog', 'pronto pra iniciar', 'pronto para iniciar', 'pronto pra comecar', 'pronto para comecar'];
+  const BLOCKED = ['bloqueado', 'parado', 'impedido', 'limitacao externa', 'dependencia externa', 'pendente samax'];
+  const NOT_STARTED = ['', 'a fazer', 'backlog', 'pronto pra iniciar', 'pronto para iniciar', 'pronto pra comecar', 'pronto para comecar'];
+  /** "Em QA" e, no histórico, QA - Testes, QA - Reprovado e QA - Aprovado. */
+  const IN_TEST = ['em qa', 'qa - testes', 'qa - reprovado', 'qa - aprovado'];
   const settings = { capacityHours: 80, excludedPeople: [], team: [], capacityOverrides: {} };
   const TEAM_LABELS = { fullstack: 'Full stack', projects: 'Projetos (IA)' };
 
@@ -18,8 +25,13 @@ window.SprintRules = (() => {
   const isNotStarted = status => NOT_STARTED.includes(normalize(status));
   /** Encerrado nos kanbans: entregue ou retirado do escopo. */
   const isClosed = status => isDone(status) || isRemoved(status);
-  /** Em teste nos kanbans: qualquer status de QA (Testes, Reprovado, Aprovado). */
-  const isInTest = status => /^qa\b/.test(normalize(status));
+  /** Em teste nos kanbans: Em QA e, no histórico, QA - Testes, QA - Reprovado e QA - Aprovado. */
+  const isInTest = status => IN_TEST.includes(normalize(status));
+  /**
+   * Desenvolvimento concluído ("QA conta como entregue"): Concluído ou Em QA; no histórico, também Aguardando Deploy e
+   * os QA, menos QA - Reprovado (volta para correção).
+   */
+  const isDevFinished = status => isDone(status) || isDoneNotDelivered(status) || (isInTest(status) && normalize(status) !== 'qa - reprovado');
   /**
    * Times da capacidade (espelho de App\Support\TeamRules). Full stack atende a sprint e a sustentação; Projetos (IA)
    * atende demandas próprias; quem não está em nenhum fica fora das métricas por pessoa. Enquanto ninguém foi
@@ -106,5 +118,5 @@ window.SprintRules = (() => {
     return percent >= 100 ? 'red' : percent >= CAPACITY_YELLOW ? 'yellow' : 'green';
   }
 
-  return { normalize, isDone, capacityLevel, LEVEL_TEXT, isDoneNotDelivered, isRemoved, isOpen, isBlocked, isNotStarted, isClosed, isInTest, isExcludedPerson, capacityMinutes, capacityFor, teamOf, teamLabel, teamMembers, teamsConfigured, TEAM_LABELS, applySettings, settings, today, workingDays, pace };
+  return { normalize, isDone, capacityLevel, LEVEL_TEXT, isDoneNotDelivered, isRemoved, isOpen, isBlocked, isNotStarted, isClosed, isInTest, isDevFinished, isExcludedPerson, capacityMinutes, capacityFor, teamOf, teamLabel, teamMembers, teamsConfigured, TEAM_LABELS, applySettings, settings, today, workingDays, pace };
 })();

@@ -87,7 +87,7 @@ class PublicFormTest extends TestCase
     {
         config(['metrics.tasks_source' => 'metrics']);
         $sprint = Sprint::factory()->create(['starts_on' => now()->subDay(), 'ends_on' => now()->addDays(5)]);
-        foreach (['status' => ['Pronto para começar', 'backlog'], 'planned' => ['Planejada', 'Não planejada'], 'priority' => ['Baixa', 'Alta', 'Critica']] as $field => $labels) {
+        foreach (['status' => ['Pronto para começar', 'A fazer'], 'planned' => ['Planejada', 'Não planejada'], 'priority' => ['Baixa', 'Alta', 'Critica']] as $field => $labels) {
             TaskFieldOption::query()->where('field', $field)->delete();
             foreach ($labels as $label) {
                 TaskFieldOption::factory()->create(['field' => $field, 'board' => null, 'label' => $label]);
@@ -99,7 +99,7 @@ class PublicFormTest extends TestCase
 
         [$ticket, $demand] = Task::query()->orderBy('id')->get();
         $this->assertSame(
-            [TaskBoard::Tasks, 'backlog', 'Suporte', 'Não planejada', 'Critica', 'ACME'],
+            [TaskBoard::Tasks, 'A fazer', 'Suporte', 'Não planejada', 'Critica', 'ACME'],
             [$ticket->board, $ticket->status, $ticket->type, $ticket->planned, $ticket->priority, $ticket->client],
         );
         $this->assertSame([$sprint->id], $ticket->sprints()->pluck('sprints.id')->all());

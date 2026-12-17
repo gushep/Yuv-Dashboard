@@ -1,5 +1,5 @@
 /* Botão Novo Ticket (Tarefas e Painel do Bombeiro): primeiro a pessoa escolhe o tipo de demanda, com critérios e exemplos.
- * Sustentação abre ticket de suporte no Monday, sempre em Backlog e na sprint atual; imagens coladas ou arrastadas na descrição
+ * Sustentação abre ticket de suporte no Monday, sempre em “A fazer” e na sprint atual; imagens coladas ou arrastadas na descrição
  * viram anexos do comentário inicial do ticket, guardados no bucket e vistos pelo Metrics.
  * Melhoria / Feature abre uma demanda nova com os campos do formulário de demandas; os arquivos vão para a coluna Evidências.
  * O mesmo conteúdo abre como modal (botões das telas) ou como chat no canto inferior direito (botão flutuante, em qualquer tela). */
@@ -52,7 +52,7 @@ window.NewTicket = (() => {
   /** Critérios de escolha do tipo de demanda, mostrados na primeira etapa do modal. */
   const KINDS = [
     {kind:'support', icon:'🧯', name:'Sustentação', sub:'Suporte · Bombeiro',
-      text:'Algo que já existe falhou ou o cliente precisa de ajuda. Entra no Backlog da sprint atual com tipo Suporte e aparece no Painel do Bombeiro.',
+      text:'Algo que já existe falhou ou o cliente precisa de ajuda. Entra na sprint atual como “A fazer”, com tipo Suporte, e aparece no Painel do Bombeiro.',
       yes:['Erro, falha ou lentidão em produção', 'Relatório, tela ou integração que parou ou mostra dado errado', 'Equipamento sem comunicar ou com leitura incorreta', 'Dúvida de uso, configuração, cadastro ou ajuste de dados do cliente'],
       no:['Tela, relatório, filtro ou campo que ainda não existe', 'Mudar uma regra que hoje funciona como foi combinado']},
     {kind:'feature', icon:'✨', name:'Melhoria / Feature', sub:'Demanda nova',
@@ -117,7 +117,7 @@ window.NewTicket = (() => {
     const feature = created.kind === 'feature';
     const summary = feature
       ? `<strong>#${escape(created.id)}</strong> foi aberta como demanda nova, com status ${escape(state.featureOptions?.status || 'Novo')}${sent ? ` e ${sent} evidência(s)` : ''}. O time de produto avalia e prioriza junto às demais demandas.`
-      : `<strong>#${escape(created.id)}</strong> foi aberto ${created.source === 'metrics' ? 'no Metrics' : 'no Monday'}${created.sprint ? ` na <strong>Sprint ${escape(created.sprint.number)}</strong>` : ' sem sprint'}, com tipo Suporte e status ${escape(created.status || 'Backlog')}${sent ? ` e ${sent} imagem(ns)/anexo(s) ${created.source === 'metrics' ? 'na descrição' : 'guardados no Metrics'}` : ''}.${created.warning ? ` ${escape(created.warning)}` : ''}`;
+      : `<strong>#${escape(created.id)}</strong> foi aberto ${created.source === 'metrics' ? 'no Metrics' : 'no Monday'}${created.sprint ? ` na <strong>Sprint ${escape(created.sprint.number)}</strong>` : ' sem sprint'}, com tipo Suporte e status ${escape(created.status || 'A fazer')}${sent ? ` e ${sent} imagem(ns)/anexo(s) ${created.source === 'metrics' ? 'na descrição' : 'guardados no Metrics'}` : ''}.${created.warning ? ` ${escape(created.warning)}` : ''}`;
     const canRetry = state.failed.length && (feature || created.commentId);
     return `<div class="nt-success">
         <div class="nt-success-icon" aria-hidden="true">✓</div>
@@ -182,7 +182,7 @@ window.NewTicket = (() => {
     const sprint = options?.sprint ? `Sprint ${options.sprint.number}` : options ? 'Sem sprint atual' : state.loading ? 'Sprint atual…' : 'Sprint atual';
     return `<form class="nt-form" novalidate>
         <div class="nt-fixed" aria-label="Valores definidos automaticamente">
-          <span class="nt-chip">Tipo: <b>Suporte</b></span><span class="nt-chip">Status: <b>${escape(options?.status || 'Backlog')}</b></span><span class="nt-chip">${escape(sprint)}${options?.sprint ? ' <b>(atual)</b>' : ''}</span>
+          <span class="nt-chip">Tipo: <b>Suporte</b></span><span class="nt-chip">Status: <b>${escape(options?.status || 'A fazer')}</b></span><span class="nt-chip">${escape(sprint)}${options?.sprint ? ' <b>(atual)</b>' : ''}</span>
           <button type="button" class="nt-link nt-change-kind" data-change-kind>← Trocar tipo</button>
         </div>
         <label class="nt-field"><span>Título <span class="nt-req">*</span></span>
@@ -264,7 +264,7 @@ window.NewTicket = (() => {
   function renderTrail() {
     const kind = state.created?.kind || state.kind;
     const next = kind === 'feature' ? 'Conte a demanda para o time de produto. Ela entra como demanda nova.'
-      : 'Descreva a falha. O ticket entra no Backlog da sprint atual e aparece no Painel do Bombeiro.';
+      : 'Descreva a falha. O ticket entra na sprint atual como “A fazer” e aparece no Painel do Bombeiro.';
     return `<div class="nt-trail">
         ${bubble(`Olá${state.userName ? `, ${escape(state.userName)}` : ''}! Que tipo de solicitação você quer abrir?`)}
         ${bubble(RULE_OF_THUMB)}

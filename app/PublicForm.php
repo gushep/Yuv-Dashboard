@@ -3,10 +3,12 @@
 namespace App;
 
 use App\Services\TaskIntake;
+use App\Support\TaskStatuses;
 
 /**
  * Formulários públicos (sem login) que substituem os formulários do Monday. Criam a task no Funil de Demandas com
- * status "Novo" (o chamado de suporte, com as tasks no Metrics, vai a Tarefas como o Novo Ticket); o tipo da task diz de qual formulário ela veio. O Roadmap, que no Monday tinha um quadro próprio
+ * status "Novo" (o chamado de suporte, com as tasks no Metrics, vai a Tarefas como o Novo Ticket: "A fazer" na sprint
+ * atual); o tipo da task diz de qual formulário ela veio. O Roadmap, que no Monday tinha um quadro próprio
  * alimentado por formulário, entra no Funil com o tipo "Roadmap", para passar pela mesma triagem das demais demandas.
  *
  * As perguntas e as opções espelham as colunas dos quadros Funil de Demandas e Roadmap do Monday. Os campos com coluna
@@ -21,8 +23,8 @@ enum PublicForm: string
     case Support = 'suporte';
     case Roadmap = 'roadmap';
 
-    /** Status com que toda task de formulário nasce no Funil. */
-    public const STATUS = 'Novo';
+    /** Status com que toda task de formulário nasce no Funil (a Triagem); o chamado de suporte nasce "A fazer". */
+    public const STATUS = TaskStatuses::NEW;
 
     /** Quantidade máxima de anexos por envio (cada um até TaskAttachment::PUBLIC_MAX_KILOBYTES). */
     public const MAX_ATTACHMENTS = 5;

@@ -263,7 +263,7 @@ final class Forecast
             return $text;
         }
 
-        return in_array($normalize($row['Status'] ?? ''), ['parado', 'bloqueado', 'impedido', 'limitacao externa'], true) ? 'Status: '.$row['Status'] : '';
+        return SprintRules::isBlocked(self::text($row['Status'] ?? '')) ? 'Status: '.$row['Status'] : '';
     }
 
     /**

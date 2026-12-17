@@ -203,7 +203,7 @@ window.Review = (() => {
     return `${head('Abertura', 'O objetivo da sprint e quem está na review')}
       ${goalBox(review)}
       <div class="rt-grid4">
-        <div class="rt-mini"><span>Entregas</span><strong>${delivered(review).length}</strong><small>cards Implementado na sprint</small></div>
+        <div class="rt-mini"><span>Entregas</span><strong>${delivered(review).length}</strong><small>cards concluídos na sprint</small></div>
         <div class="rt-mini"><span>Planejados abertos</span><strong>${pendingItems(review).length}</strong><small>planejados que ficaram sem entregar</small></div>
         <div class="rt-mini"><span>Feedbacks</span><strong>${review.feedbacks.length}</strong><small>registrados até agora</small></div>
         <div class="rt-mini"><span>Presentes</span><strong>${(review.status === 'open' ? review.participants.length : review.attendees.length)}</strong><small>${escape((review.status === 'open' ? review.participants.map(person => person.name) : review.attendees).join(', ') || '—')}</small></div>
@@ -219,7 +219,7 @@ window.Review = (() => {
       : `<button type="button" class="${kind}" aria-pressed="${review.goalResult === key}" disabled>${label}</button>`;
     return `${head('Resultado da sprint', metrics && review.metrics ? 'Congelado no encerramento da review' : 'Mesmos números do Dashboard e do Capacity')}
       ${metrics ? `<div class="rt-grid4">
-        ${big(metrics.delivered, 'Entregas', 'cards Implementado na sprint')}
+        ${big(metrics.delivered, 'Entregas', 'cards concluídos na sprint')}
         ${big(metrics.plannedPct === null ? '—' : `${metrics.plannedPct}%`, 'Do planejado', `${metrics.plannedDone} de ${metrics.planned} planejados entregues`)}
         ${big(metrics.unplanned + metrics.support, 'Fora do planejado', `${metrics.support} de suporte · ${metrics.unplanned} não planejado(s)`)}
         ${big(window.Capacity ? Capacity.formatMinutes(Math.round(metrics.registeredMinutes)) : '—', 'Horas registradas', `de ${window.Capacity ? Capacity.formatMinutes(Math.round(metrics.plannedMinutes)) : '—'} planejadas`)}
@@ -233,7 +233,7 @@ window.Review = (() => {
 
   function demoStep(review, readOnly) {
     const items = delivered(review);
-    if (!items.length) return `${head('Demonstração', 'Entregas da sprint')}<p class="rt-empty">Nenhuma entrega (card Implementado) nesta sprint.</p>`;
+    if (!items.length) return `${head('Demonstração', 'Entregas da sprint')}<p class="rt-empty">Nenhuma entrega (card Concluído) nesta sprint.</p>`;
     const conduct = review.canConduct && !readOnly;
     const current = items.find(item => item.id === review.currentItemId) || items[0];
     const index = items.indexOf(current);
@@ -269,8 +269,8 @@ window.Review = (() => {
     const conduct = review.canConduct && !readOnly;
     const select = (item, field, options, label) => conduct ? `<select class="rv-select" data-decide-field="${field}" data-item="${item.id}" aria-label="${label}"><option value="">—</option>${options.map(([key, text]) => `<option value="${key}" ${item[field] === key ? 'selected' : ''}>${text}</option>`).join('')}</select>`
       : escape(Object.fromEntries(options)[item[field]] || '—');
-    return `${head('O que não foi entregue', 'Planejados que ficaram abertos, o motivo e o destino (só registro; o status no Monday não muda)')}
-      ${items.length ? `<div class="rt-scroll"><table class="rt-table"><thead><tr><th>Card</th><th>Responsável</th><th>Status no Monday</th><th>Motivo</th><th>Destino</th></tr></thead><tbody>
+    return `${head('O que não foi entregue', 'Planejados que ficaram abertos, o motivo e o destino (só registro; o status da task não muda)')}
+      ${items.length ? `<div class="rt-scroll"><table class="rt-table"><thead><tr><th>Card</th><th>Responsável</th><th>Status</th><th>Motivo</th><th>Destino</th></tr></thead><tbody>
         ${items.map(item => `<tr><td>${link(item)}</td><td>${escape(item.owner || '—')}</td><td><span class="rt-chip">${escape(item.status || '—')}</span></td><td>${select(item, 'reason', REASONS, 'Motivo')}</td><td>${select(item, 'destination', DESTINATIONS, 'Destino')}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="rt-empty">Todos os planejados foram entregues. 🎉</p>'}`;
   }
@@ -332,7 +332,7 @@ window.Review = (() => {
     if (!review) {
       el('rv-room-top').innerHTML = '<div class="cer-bar"><span class="rt-chip">Review feita fora do app</span></div>';
       const fake = {items: data.items, sprintGoal: data.sprintGoal, sprint: data.sprint.number, feedbacks: [], canConduct: false, metrics: null, goalResult: null, goalNote: null};
-      el('rv-step').innerHTML = `${resultStep(fake, true)}<div class="rt-review-block">${head('Entregas', `${delivered(fake).length} card(s) Implementado`)}
+      el('rv-step').innerHTML = `${resultStep(fake, true)}<div class="rt-review-block">${head('Entregas', `${delivered(fake).length} card(s) concluído(s)`)}
         <ul>${delivered(fake).map(item => `<li>${link(item)} <small class="pp-muted">${escape(item.owner || '')}</small></li>`).join('') || '<li>Nenhuma entrega.</li>'}</ul></div>
         <div class="rt-review-block">${pendingStep(fake, true)}</div>`;
       return;
