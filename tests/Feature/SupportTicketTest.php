@@ -97,7 +97,7 @@ class SupportTicketTest extends TestCase
             && $request['variables']['name'] === 'Erro ao emitir relatório'
             && json_decode($request['variables']['values'], true) === [
                 'task_type' => ['label' => 'Suporte'],
-                'task_status' => ['label' => 'Backlog'],
+                'task_status' => ['label' => 'A fazer'],
                 'task_priority' => ['label' => 'Alta'],
                 'task_sprint' => ['item_ids' => [5017]],
                 'color_planned' => ['label' => 'Não Planejado'],
@@ -135,7 +135,7 @@ class SupportTicketTest extends TestCase
             && $request['facts'] === [
                 ['name' => 'Cliente', 'value' => 'Transportadora Alfa'],
                 ['name' => 'Prioridade', 'value' => 'Alta'],
-                ['name' => 'Status', 'value' => 'Backlog'],
+                ['name' => 'Status', 'value' => 'A fazer'],
                 ['name' => 'Sprint', 'value' => 'Sprint 17'],
                 ['name' => 'Aberto por', 'value' => 'Davi Suporte'],
             ]);
@@ -252,7 +252,7 @@ class SupportTicketTest extends TestCase
 
         return ['data' => ['boards' => [['columns' => [
             ['id' => 'name', 'title' => 'Nome', 'type' => 'name', 'settings_str' => '{}'],
-            ['id' => 'task_status', 'title' => 'Status', 'type' => 'status', 'settings_str' => $status(['0' => 'Em progresso', '5' => 'Backlog'])],
+            ['id' => 'task_status', 'title' => 'Status', 'type' => 'status', 'settings_str' => $status(['0' => 'Em progresso', '5' => 'A fazer'])],
             ['id' => 'task_priority', 'title' => 'Prioridade', 'type' => 'status', 'settings_str' => $status(['0' => 'Crítica', '2' => 'Alta', '5' => 'Baixa', '7' => 'Média', '12' => 'Baixa'])],
             ['id' => 'task_type', 'title' => 'Tipo', 'type' => 'status', 'settings_str' => $status($typeLabels)],
             ['id' => 'task_sprint', 'title' => 'Sprint', 'type' => 'board_relation', 'settings_str' => '{"boardIds":[456]}'],

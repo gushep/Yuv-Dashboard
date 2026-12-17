@@ -134,7 +134,7 @@ window.Burndown = (() => {
   /** SLA do suporte: média, mediana e maior tempo dos atendidos, cards em aberto e a lista com o tempo de cada um. */
   function renderSla(sla) {
     el('burndown-sla-facts').innerHTML = [
-      fact('Tempo médio de atendimento', duration(sla.averageHours), `${sla.done} card(s) implementado(s) com abertura conhecida`),
+      fact('Tempo médio de atendimento', duration(sla.averageHours), `${sla.done} card(s) concluído(s) com abertura conhecida`),
       fact('Mediana', duration(sla.medianHours), 'metade dos atendimentos levou até este tempo'),
       fact('Maior tempo', duration(sla.maxHours), 'atendimento mais longo da sprint'),
       fact('Em aberto', String(sla.open), sla.openAverageHours === null ? 'nenhum com abertura conhecida' : `abertos há ${duration(sla.openAverageHours)} em média`),
@@ -145,7 +145,7 @@ window.Burndown = (() => {
       {label:'Status', html:item => `<span class="b ${item.done ? 'bd' : 'bn'}">${escape(item.status || 'Sem status')}</span>`, value:item => item.status, filter:true, empty:'Sem status'},
       {label:'Responsável', html:item => escape(item.owner) || '—', value:item => item.owner, filter:item => String(item.owner || '').split(',').map(name => name.trim()), empty:'Sem responsável'},
       {label:'Aberto em', html:item => dateTime(item.createdAt), value:item => item.createdAt ? dateTime(item.createdAt) : '', sort:item => item.createdAt},
-      {label:'Implementado em', html:item => dateTime(item.doneAt), value:item => item.doneAt ? dateTime(item.doneAt) : '', sort:item => item.doneAt},
+      {label:'Concluído em', html:item => dateTime(item.doneAt), value:item => item.doneAt ? dateTime(item.doneAt) : '', sort:item => item.doneAt},
       {label:'Tempo de atendimento', html:item => `${duration(item.hours)}${item.done || item.hours === null ? '' : ' <small class="burndown-muted">(em aberto)</small>'}`, value:item => duration(item.hours), sort:item => item.hours},
     ]});
   }

@@ -32,7 +32,7 @@ window.ControlTower = (() => {
   const priorityRank = item => PRIORITY[priorityKey(item)]?.[1] ?? 4;
   function statusBadge(item) {
     const kind = situation(item);
-    const css = {done:'bd', waiting:'bw', blocked:'bs', notStarted:'bo'}[kind] || (/^(qa|cr)\b/.test(window.SprintRules.normalize(item.status)) ? 'bq' : 'bn');
+    const css = {done:'bd', waiting:'bw', blocked:'bs', notStarted:'bo'}[kind] || (window.SprintRules.isInTest(item.status) || /^cr\b/i.test(item.status) ? 'bq' : 'bn');
     return `<span class="b ${css}" title="${escape(SITUATION[kind][0])}">${escape(item.status || 'Sem status')}</span>`;
   }
   function priorityBadge(item) {
@@ -109,7 +109,7 @@ window.ControlTower = (() => {
 
   /**
    * O que cada indicador da torre apresenta, como é calculado e quais tasks lista ao clicar.
-   * Indicadores sem "list" mostram apenas a explicação. Cancelado, Descontinuado e Despriorizado ficam fora de todos.
+   * Indicadores sem "list" mostram apenas a explicação. Cancelado fica fora de todos (nas sprints antigas, também Descontinuado e Despriorizado).
    */
   const AGE_COLUMN = {label:'No status atual', value:item => item.knownSince ? `${item.workingDays} dia(s) útil(eis)` : 'Antes do início do histórico',
     sort:item => item.knownSince ? item.workingDays : Number.MAX_SAFE_INTEGER};
@@ -122,17 +122,17 @@ window.ControlTower = (() => {
     return {
       days: {text:'Quanto tempo ainda resta para manobrar antes do fim da sprint.',
         criteria:'Dias úteis (segunda a sexta) de hoje até o fim da sprint, contando hoje, sobre o total de dias úteis da sprint. Sem feriados configurados.'},
-      commitment: {text:'Quanto do compromisso assumido no planejamento já foi implementado.',
-        criteria:'Cards com Planejada = "Planejada" e status Implementado, sobre todos os cards com Planejada = "Planejada". Aguardando Deploy e QA - Aprovado ainda não contam.',
+      commitment: {text:'Quanto do compromisso assumido no planejamento já foi concluído.',
+        criteria:'Cards com Planejada = "Planejada" e status Concluído (nas sprints antigas, Implementado), sobre todos os cards com Planejada = "Planejada". Em QA ainda não conta.',
         title:'Compromisso da sprint', list:() => items.filter(item => item.committed)},
       implemented: {text:'Entregas da sprint inteira, de qualquer origem (planejado, não planejado e suporte).',
-        criteria:'Cards com status Implementado sobre todos os cards da sprint. "Aguardando entrega" são os cards em Aguardando Deploy ou QA - Aprovado.',
-        title:'Tasks implementadas', list:() => items.filter(item => item.done)},
+        criteria:'Cards com status Concluído (nas sprints antigas, Implementado) sobre todos os cards da sprint. "Aguardando entrega" só aparece nas sprints antigas: cards em Aguardando Deploy ou QA - Aprovado.',
+        title:'Tasks concluídas', list:() => items.filter(item => item.done)},
       notStarted: {text:'Cards da sprint que ainda não começaram.',
-        criteria:'Status Backlog, Pronto para começar/iniciar ou sem status, de qualquer origem, sobre o total de cards da sprint.',
+        criteria:'Status A fazer ou sem status, de qualquer origem, sobre o total de cards da sprint (nas sprints antigas, também Backlog e Pronto para começar/iniciar).',
         title:'Cards não iniciados', list:() => items.filter(item => !item.done && item.notStarted)},
-      inProgress: {text:'Cards que já saíram do Backlog e ainda não foram implementados.',
-        criteria:'Cards não Implementados fora de Backlog, Pronto para começar e sem status, de qualquer origem (inclui impedidos, Aguardando Deploy e QA - Aprovado), sobre o total que ainda falta implementar.',
+      inProgress: {text:'Cards que já saíram de A fazer e ainda não foram concluídos.',
+        criteria:'Cards não Concluídos fora de A fazer e sem status, de qualquer origem (inclui Em andamento, Em QA e Bloqueado), sobre o total que ainda falta concluir.',
         title:'Cards em andamento', list:() => items.filter(item => !item.done && !item.notStarted)},
       delivery: {text:'Chance de o time concluir o que falta do compromisso até o fim da sprint.',
         criteria:`Simulação Monte Carlo com o ritmo diário de entregas dos últimos 60 dias úteis. Verde a partir de ${t.probabilityGreen}% de chance, vermelho abaixo de ${t.probabilityRed}%. Sprint no fim com compromisso em aberto fica vermelho.`,
@@ -141,10 +141,10 @@ window.ControlTower = (() => {
         criteria:`Cards que entraram depois da linha de base (fim do planejamento), sem contar suporte, sobre os cards da linha de base. Amarelo acima de ${t.scopeYellow}%, vermelho acima de ${t.scopeRed}%. A lista inclui os de suporte.`,
         title:'Cards adicionados depois do planejamento', list:() => full(data.scopeChanges.added)},
       stalled: {text:'Cards em andamento que não mudam de status há dias.',
-        criteria:`Cards abertos, fora de Backlog e não impedidos, no mesmo status há ${t.stalledDays} dias úteis ou mais. Amarelo com 1 ou 2 cards, vermelho a partir de 3.`,
+        criteria:`Cards abertos, fora de A fazer e não bloqueados, no mesmo status há ${t.stalledDays} dias úteis ou mais. Amarelo com 1 ou 2 cards, vermelho a partir de 3.`,
         title:'Cards parados', list:() => full(data.stalled), extra:AGE_COLUMN},
       blocked: {text:'Cards travados por impedimento.',
-        criteria:`Status Parado, Bloqueado, Impedido ou Limitação externa. Amarelo com algum card impedido; vermelho se algum está impedido há ${t.blockedRedDays} dias úteis ou mais.`,
+        criteria:`Status Bloqueado (nas sprints antigas, também Parado, Impedido e Limitação externa). Amarelo com algum card impedido; vermelho se algum está impedido há ${t.blockedRedDays} dias úteis ou mais.`,
         title:'Cards impedidos', list:() => full(data.blocked), extra:AGE_COLUMN},
       support: {text:'Se as horas de suporte cabem na reserva da sprint.',
         criteria:'Tempo Real dos cards de Tipo Suporte da sprint, projetado pelo ritmo por dia útil até o fim, contra a reserva configurada (padrão 80h, descontadas da capacidade Full stack). Vermelho se a reserva acaba antes do fim; amarelo acima de 90% da reserva projetada.',
@@ -333,7 +333,7 @@ window.ControlTower = (() => {
 
   /**
    * Uma barra por origem e, no fim da linha, a grade com entregues, em andamento, em homologação, não iniciados e pendentes.
-   * Homologação = status de QA ainda não aprovado; pendentes = tudo o que ainda não foi implementado.
+   * Homologação = status Em QA (nas sprints antigas, QA - Testes e QA - Reprovado); pendentes = tudo o que ainda não foi concluído.
    */
   function renderOrigins(data) {
     el('tower-origins').innerHTML = ORIGINS.map(origin => {

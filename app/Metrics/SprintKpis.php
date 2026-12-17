@@ -26,7 +26,9 @@ final class SprintKpis
 
     /**
      * Indicadores de um conjunto de cards. Cancelado, Descontinuado e Despriorizado saem do total e contam como
-     * retirados do escopo. `lists` traz os cards de cada indicador (id, nome e sprint).
+     * retirados do escopo. `lists` traz os cards de cada indicador (id, nome e sprint). `inTestRejected` e
+     * `inTestApproved` só existem (não nulos) quando há status antigos de QA (QA - Testes/Reprovado/Aprovado); nas
+     * sprints com os 12 status novos, todo card em teste está em "Em QA" e os dois ficam null.
      *
      * @param  list<array<string, mixed>>  $all
      * @return array<string, mixed>
@@ -51,6 +53,7 @@ final class SprintKpis
         $devFinished = count($groups['devFinished']);
         $unplanned = count($unplannedItems);
         $sprintItems = count($plannedItems) + $unplanned;
+        $legacyQa = $this->filter($inTestItems, fn (array $x): bool => $status($x) !== 'em qa') !== [];
 
         return [
             'lists' => array_map(fn (array $items): array => array_map(self::card(...), $items), $groups),
@@ -58,8 +61,8 @@ final class SprintKpis
             'done' => $done,
             'waiting' => count($groups['waiting']),
             'inTest' => count($inTestItems),
-            'inTestRejected' => count($this->filter($inTestItems, fn (array $x): bool => $status($x) === 'qa - reprovado')),
-            'inTestApproved' => count($this->filter($inTestItems, fn (array $x): bool => $status($x) === 'qa - aprovado')),
+            'inTestRejected' => $legacyQa ? count($this->filter($inTestItems, fn (array $x): bool => $status($x) === 'qa - reprovado')) : null,
+            'inTestApproved' => $legacyQa ? count($this->filter($inTestItems, fn (array $x): bool => $status($x) === 'qa - aprovado')) : null,
             'open' => count($groups['open']),
             'removed' => count($all) - $tot,
             'unplan' => $unplan,
@@ -111,8 +114,7 @@ final class SprintKpis
         return [
             'tot' => $d,
             'done' => $this->filter($d, $isDone),
-            'devFinished' => $this->filter($d, fn (array $x): bool => $isDone($x) || SprintRules::isDoneNotDelivered($x['Status'] ?? null)
-                || (SprintRules::isInTest($x['Status'] ?? null) && SprintRules::normalize($x['Status'] ?? null) !== 'qa - reprovado')),
+            'devFinished' => $this->filter($d, fn (array $x): bool => SprintRules::isDevFinished($x['Status'] ?? null)),
             'waiting' => $this->filter($d, fn (array $x): bool => SprintRules::isDoneNotDelivered($x['Status'] ?? null)),
             'inTest' => $this->filter($d, fn (array $x): bool => SprintRules::isInTest($x['Status'] ?? null)),
             'open' => $this->filter($d, fn (array $x): bool => SprintRules::isOpen($x['Status'] ?? null)),

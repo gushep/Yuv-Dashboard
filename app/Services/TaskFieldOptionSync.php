@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\MondayConnection;
 use App\Models\TaskFieldOption;
+use App\Support\TaskStatuses;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -11,7 +12,8 @@ use RuntimeException;
  * Copia do Monday as opções (rótulo e cor) das colunas Status, Tipo, Prioridade e Planejada dos quadros Funil, Backlog e
  * Tarefas para o catálogo global de task_field_options (vale para todos os quadros), no fim da lista. Só lê do Monday. É
  * idempotente: rótulo que já existe no catálogo não muda; rótulos desativados no Monday ficam de fora, e opções criadas ou
- * arquivadas no Metrics não são mexidas.
+ * arquivadas no Metrics não são mexidas. No campo status só entram os 12 status oficiais: os status antigos do Monday,
+ * arquivados na simplificação de 16/12/2026, nunca voltam por aqui.
  */
 class TaskFieldOptionSync
 {
@@ -57,7 +59,7 @@ class TaskFieldOptionSync
             $mapped = (string) $connection->board_id === $mondayBoardId ? ($connection->column_map ?? []) : [];
             foreach (self::COLUMNS as $field => $match) {
                 $column = $this->column($columns, $match['titles'], $mapped[$match['map']] ?? null);
-                $options = $column ? $this->monday->statusOptions($column) : [];
+                $options = $this->allowed($field, $column ? $this->monday->statusOptions($column) : []);
                 foreach ($options as $option) {
                     $label = mb_substr($option['label'], 0, 80);
                     if (TaskFieldOption::query()->global()->where('field', $field)->where('label', $label)->exists()) {
@@ -73,6 +75,23 @@ class TaskFieldOptionSync
         }
 
         return $result;
+    }
+
+    /**
+     * Opções que podem entrar no catálogo. No campo status, só os 12 status oficiais (TaskStatuses::OFFICIAL), escritos
+     * como no Metrics: os nomes antigos do Monday ficam de fora, para nenhuma sincronização recriar ou reativar um status
+     * que a simplificação arquivou.
+     *
+     * @param  list<array{label: string, color: string}>  $options
+     * @return list<array{label: string, color: string}>
+     */
+    private function allowed(string $field, array $options): array
+    {
+        if ($field !== 'status') {
+            return $options;
+        }
+
+        return array_values(array_filter($options, fn (array $option): bool => TaskStatuses::isOfficial($option['label'])));
     }
 
     private function deletedOnMonday(string $token, string $boardId): bool

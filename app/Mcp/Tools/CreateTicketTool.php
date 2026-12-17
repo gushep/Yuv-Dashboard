@@ -19,11 +19,11 @@ use RuntimeException;
 
 /**
  * Abre uma demanda no Funil de Demandas pelo MCP, com os mesmos campos e regras do botão Novo Ticket (opção
- * Melhoria / Feature): status de entrada "Novo" e a data de hoje como Data do registro. Não anexa evidências.
+ * Melhoria / Feature): status de entrada "Novo" (Triagem) e a data de hoje como Data do registro. Não anexa evidências.
  * Exige a permissão de abrir tickets.
  */
 #[Name('create-ticket')]
-#[Description('Abre uma demanda (Melhoria / Feature) no Funil de Demandas do Monday, com status "Novo". Antes, chame ticket-options para usar rótulos válidos, mostre os dados à pessoa e só crie depois que ela confirmar. Bug não é aceito (vai para Sustentação). Não anexa arquivos: as evidências são anexadas depois, direto no Monday. Devolve o id e o link do card criado. Exige a permissão de abrir tickets.')]
+#[Description('Abre uma demanda (Melhoria / Feature) no Funil de Demandas do Monday, com status "Novo". Antes, chame ticket-options para usar rótulos válidos, mostre os dados à pessoa e só crie depois que ela confirmar. Bug não é aceito aqui: problema em produção é ticket de Sustentação (Tipo "Suporte", status "A fazer", na sprint atual), aberto pelo Novo Ticket ou pelo formulário de suporte. Não anexa arquivos: as evidências são anexadas depois, direto no Monday. Devolve o id e o link do card criado. Exige a permissão de abrir tickets.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 class CreateTicketTool extends Tool
@@ -106,7 +106,7 @@ class CreateTicketTool extends Tool
             'requester' => $schema->string()->description('Nome do solicitante. Sem informar, usa o nome da pessoa conectada.'),
             'client' => $schema->string()->description('Cliente, escrito como na lista clients de ticket-options quando já existir.')->required(),
             'origin' => $schema->string()->description('Origem (um dos rótulos de ticket-options).')->required(),
-            'type' => $schema->string()->description('Tipo (um dos rótulos de ticket-options; Bug não é aceito).')->required(),
+            'type' => $schema->string()->description('Tipo (um dos rótulos de ticket-options; Bug não é aceito: vira ticket de Sustentação, Tipo Suporte).')->required(),
             'module' => $schema->string()->description('Módulo (um dos rótulos de ticket-options).')->required(),
             'description' => $schema->string()->description('Descrição da demanda (até 2.000 caracteres).')->required(),
             'affected' => $schema->array()->items($schema->string())->description('Quem é afetado (um ou mais rótulos de ticket-options).')->required(),

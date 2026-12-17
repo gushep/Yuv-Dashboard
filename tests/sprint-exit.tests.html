@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><title>Sprint exit tests</title>
+<pre id="test-result">RUNNING</pre>
+<script src="../public/sprint-exit.js"></script>
+<script>
+(async () => {
+  const checks = [];
+  const check = (name, condition) => { checks.push(`${condition ? 'PASS' : 'FAIL'} ${name}`); if (!condition) throw new Error(name); };
+  const conflict = () => new Response(JSON.stringify({code:'leaves_sprint', status:'Roadmap', sprints:['Sprint 12']}), {status:409});
+  const nextDialog = async () => {
+    for (let i = 0; i < 100; i++) {
+      const dialog = document.querySelector('dialog');
+      if (dialog) return dialog;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error('Confirmation dialog did not open');
+  };
+  try {
+    let calls = [];
+    const ok = await SprintExit.request(extra => { calls.push(extra); return Promise.resolve(new Response('{}')); });
+    check('Successful requests are sent once without confirmation', ok.ok && calls.length === 1 && !calls[0].confirm_leave_sprint);
+    const unrelated = await SprintExit.request(() => Promise.resolve(new Response('{"code":"other_conflict"}', {status:409})));
+    check('Other conflicts do not open the sprint dialog', unrelated.status === 409 && !document.querySelector('dialog'));
+    calls = [];
+    const approved = SprintExit.request(extra => { calls.push(extra); return Promise.resolve(calls.length === 1 ? conflict() : new Response('{"saved":true}')); }, {name:'<img src=x onerror=alert(1)>', sprints:[{name:'Sprint 12'}]}, 'Roadmap');
+    let dialog = await nextDialog();
+    check('Dialog names the sprint and target stage', dialog.textContent.includes('Sprint 12') && dialog.textContent.includes('Roadmap'));
+    check('Task names are escaped', !dialog.querySelector('img') && dialog.textContent.includes('<img'));
+    dialog.querySelector('[data-ok]').click();
+    const saved = await approved;
+    check('Approval retries exactly once with explicit confirmation', saved.ok && calls.length === 2 && calls[1].confirm_leave_sprint === true);
+    check('Confirmation removes its dialog', !document.querySelector('dialog'));
+    calls = [];
+    const canceled = SprintExit.request(extra => { calls.push(extra); return Promise.resolve(conflict()); });
+    dialog = await nextDialog();
+    dialog.querySelector('[data-cancel]').click();
+    const rejected = await canceled;
+    check('Cancel preserves the conflict and never retries', rejected.sprintExitCanceled === true && calls.length === 1 && rejected.status === 409);
+    check('Cancel keeps the response body readable', (await rejected.json()).code === 'leaves_sprint');
+    const escape = SprintExit.request(() => Promise.resolve(conflict()));
+    dialog = await nextDialog();
+    dialog.dispatchEvent(new Event('cancel', {cancelable:true}));
+    dialog.close();
+    check('Closing without approval cancels the change', (await escape).sprintExitCanceled === true);
+    const source = await (await fetch('../public/kanban.js')).text();
+    const extract = name => {
+      const start = source.indexOf(`  async function ${name}(`);
+      const end = source.indexOf('\n  }', start);
+      if (start < 0 || end < 0) throw new Error(`Missing function: ${name}`);
+      return source.slice(start, end + 4);
+    };
+    const edits = [];
+    const send = async (url, method, body) => { edits.push({url, method, body}); return edits.length % 2 ? conflict() : new Response('{"saved":true}'); };
+    const api = new Function('send', 'readResponse', `${extract('requestSprintChange')}\n${extract('patchStatus')}\nreturn {requestSprintChange,patchStatus};`)(send, response => response.json());
+    const cellCancel = api.patchStatus({id:42, name:'Selected task'}, 'Roadmap');
+    dialog = await nextDialog();
+    dialog.querySelector('[data-cancel]').click();
+    check('Table cancellation returns without an error or retry', await cellCancel === null && edits.length === 1);
+    edits.length = 0;
+    const bulk = api.requestSprintChange('/api/tasks/bulk-update', 'POST', {ids:[42,43],field:'status',value:'Roadmap'});
+    dialog = await nextDialog();
+    check('Bulk confirmation describes the chosen destination', dialog.textContent.includes('Roadmap'));
+    dialog.querySelector('[data-ok]').click();
+    check('Bulk retry preserves all task IDs and confirms once', (await bulk).saved === true && edits.length === 2 && edits[1].body.confirm_leave_sprint === true && edits[1].body.ids.join(',') === '42,43');
+    document.getElementById('test-result').textContent = checks.join('\n') + '\nALL PASSED';
+  } catch (error) { document.getElementById('test-result').textContent = checks.join('\n') + '\nERROR ' + error.stack; }
+})();
+</script></html>

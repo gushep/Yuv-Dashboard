@@ -19,18 +19,25 @@ use App\TaskBoard;
  * As regras de datas repetidas em cada quadro ficam desligadas no Funil e no Backlog desde o quadro único (valem as de
  * Tarefas para todas as tasks), pela mesma migration.
  *
+ * Com os 12 status (16/12/2026) as datas usam "Em andamento" e "Concluído", o Retrabalho dispara na volta de "Em QA" para
+ * "Em andamento" e as encadeadas "QA aprovado vai para CR - Aguardando" e "CR aprovado vai para Aguardando Deploy" saíram
+ * das instalações novas; nas bases antigas a migration 2026_12_17_100000 remapeia as regras e desliga as encadeadas.
+ *
  * @phpstan-type DefaultRule array{board: TaskBoard, name: string, enabled: bool, trigger: array<string, mixed>, conditions: list<array<string, mixed>>, actions: list<array<string, mixed>>}
  */
 class DefaultBoardAutomations
 {
     /** Status inicial das demandas novas do Funil (padrão do quadro no Monday). */
-    public const FUNNEL_INITIAL_STATUS = 'Novo';
+    public const FUNNEL_INITIAL_STATUS = TaskStatuses::NEW;
 
-    /** Status que significam trabalho começado. */
-    public const IN_PROGRESS = ['Em progresso', 'Em andamento', 'Em desenvolvimento', 'Fazendo'];
+    /** Status que significa trabalho começado (12 status oficiais, 16/12/2026). */
+    public const IN_PROGRESS = [TaskStatuses::IN_PROGRESS];
 
-    /** Status de concluído (SprintRules::isDone). */
-    public const DONE = ['Implementado'];
+    /** Status de concluído. */
+    public const DONE = [TaskStatuses::DONE];
+
+    /** Retrabalho: a task volta de "Em QA" para "Em andamento" (no lugar do antigo "QA - Reprovado"). */
+    public const REWORK_TRIGGER = ['type' => 'field_changed', 'field' => 'status', 'from' => TaskStatuses::IN_QA, 'to' => TaskStatuses::IN_PROGRESS, 'on_create' => false];
 
     /** Modelo de descrição que a automação (desligada) do quadro Tarefas no Monday publicava na task nova. */
     public const TASK_TEMPLATE = "🎯 CONTEXTO\nPor que essa tarefa existe? Qual problema/dor resolve?\n...\n\n📦 ESCOPO\nO que inclui:\n* ...\n* ...\n\nO que NÃO inclui:\n* ...\n\n✅ CRITÉRIOS DE ACEITE\n* Qual o resultado esperado ?\n* ...\n\n🔗 DEPENDÊNCIAS / REFERÊNCIAS\nInfra   — \nCódigo  — Rafael\nQA      — Victor\nEscopo  — João\nLinks   — (PR, Figma, doc, issue relacionada)\n\n⚠️ RISCOS / OBSERVAÇÕES (opcional)\n...";
@@ -79,30 +86,12 @@ class DefaultBoardAutomations
      */
     private static function fromMonday(): array
     {
-        $statusTo = fn (string $status): array => ['type' => 'status_changed', 'to' => [$status], 'on_create' => false];
-
         return [
-            [
-                'board' => TaskBoard::Tasks,
-                'name' => 'QA aprovado vai para CR - Aguardando',
-                'enabled' => true,
-                'trigger' => $statusTo('QA - Aprovado'),
-                'conditions' => [],
-                'actions' => [['type' => 'set_field', 'field' => 'status', 'value' => 'CR - Aguardando']],
-            ],
-            [
-                'board' => TaskBoard::Tasks,
-                'name' => 'CR aprovado vai para Aguardando Deploy',
-                'enabled' => true,
-                'trigger' => $statusTo('CR - Aprovado'),
-                'conditions' => [],
-                'actions' => [['type' => 'set_field', 'field' => 'status', 'value' => 'Aguardando Deploy']],
-            ],
             [
                 'board' => TaskBoard::Tasks,
                 'name' => 'QA reprovado marca Retrabalho',
                 'enabled' => true,
-                'trigger' => $statusTo('QA - Reprovado'),
+                'trigger' => self::REWORK_TRIGGER,
                 'conditions' => [],
                 'actions' => [['type' => 'set_field', 'field' => 'rework', 'value' => true]],
             ],

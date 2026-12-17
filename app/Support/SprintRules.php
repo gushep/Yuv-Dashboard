@@ -6,22 +6,32 @@ use Carbon\CarbonImmutable;
 
 /**
  * Definições únicas dos indicadores, espelho de public/sprint-rules.js.
- * Concluído é somente "Implementado"; cancelados, descontinuados e despriorizados saem do escopo.
+ * Concluído é "Concluído" (antes "Implementado"); cancelados, descontinuados e despriorizados saem do escopo.
+ *
+ * Cada lista tem os nomes novos (os 12 status de TaskStatuses) e os antigos, herdados do Monday: o histórico
+ * (task_events) e as sprints encerradas continuam com os nomes antigos e não são reescritos. Não tire os antigos.
  */
 class SprintRules
 {
     public const TIMEZONE = 'America/Sao_Paulo';
 
-    private const DONE = ['implementado'];
+    /** "Implementado" fica por causa do histórico. */
+    private const DONE = ['concluido', 'implementado'];
 
+    /** Só nomes antigos: o destino "Em QA" é aberto (é levado no encerramento da sprint). */
     private const DONE_NOT_DELIVERED = ['aguardando deploy', 'qa - aprovado'];
 
+    /** "Descontinuado" e "Despriorizado" ficam por causa do histórico. */
     private const REMOVED = ['cancelado', 'descontinuado', 'despriorizado'];
 
-    private const BLOCKED = ['parado', 'bloqueado', 'impedido', 'limitacao externa'];
+    /** Os nomes além de "Bloqueado" ficam por causa do histórico (todos viraram Bloqueado). */
+    private const BLOCKED = ['bloqueado', 'parado', 'impedido', 'limitacao externa', 'dependencia externa', 'pendente samax'];
 
-    /** Sem status também conta como não iniciado: ninguém começou o card. */
-    private const NOT_STARTED = ['', 'backlog', 'pronto pra iniciar', 'pronto para iniciar', 'pronto pra comecar', 'pronto para comecar'];
+    /** Sem status também conta como não iniciado: ninguém começou o card. "Pronto para começar" e variantes: histórico. */
+    private const NOT_STARTED = ['', 'a fazer', 'backlog', 'pronto pra iniciar', 'pronto para iniciar', 'pronto pra comecar', 'pronto para comecar'];
+
+    /** Status de QA: "Em QA" e, no histórico, QA - Testes, QA - Reprovado e QA - Aprovado. */
+    private const IN_TEST = ['em qa', 'qa - testes', 'qa - reprovado', 'qa - aprovado'];
 
     public static function normalize(?string $value): string
     {
@@ -62,10 +72,20 @@ class SprintRules
         return in_array(self::normalize($status), self::NOT_STARTED, true);
     }
 
-    /** Status de QA (QA - Testes, QA - Reprovado, QA - Aprovado). */
+    /** Status de QA (Em QA; no histórico, QA - Testes, QA - Reprovado e QA - Aprovado). */
     public static function isInTest(?string $status): bool
     {
-        return (bool) preg_match('/^qa\b/', self::normalize($status));
+        return in_array(self::normalize($status), self::IN_TEST, true);
+    }
+
+    /**
+     * Desenvolvimento concluído (regra gerencial "QA conta como entregue"): Concluído ou Em QA; no histórico, também
+     * Aguardando Deploy e os QA, menos "QA - Reprovado", que volta para correção.
+     */
+    public static function isDevFinished(?string $status): bool
+    {
+        return self::isDone($status) || self::isDoneNotDelivered($status)
+            || (self::isInTest($status) && self::normalize($status) !== 'qa - reprovado');
     }
 
     /**

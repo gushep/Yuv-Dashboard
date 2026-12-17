@@ -15,14 +15,14 @@ window.ScreenTours = (() => {
 
   const boardSteps = () => [
     {title: 'Tarefas', description: 'Acompanhe numa lista só as demandas, o backlog e as tarefas das sprints, em tabela ou Kanban.'},
-    {element: '#kb-view-tabs', title: 'Visualizações', description: 'Visão 360°, Roadmap, Backlog, Sprint atual, Suporte, Bug prod., Melhorias e Retrabalho estão nas visualizações compartilhadas; arraste as abas para mudar a ordem. Cada aba guarda filtros, colunas, agrupamento e ordem. Salve a aba depois de alterar a visualização.'},
+    {element: '#kb-view-tabs', title: 'Visualizações', description: 'As visualizações padrão são seis: <strong>Visão 360°</strong> (os 12 status), <strong>Triagem</strong> (Novo e Em análise), <strong>Roadmap</strong> (Roadmap e Priorizado), <strong>Backlog</strong>, <strong>Sprint atual</strong> e <strong>Suporte</strong> (A fazer, Em andamento, Em QA, Bloqueado, Concluído e Cancelado da sprint atual). Crie as suas visualizações pessoais para outros recortes; arraste as abas para mudar a ordem. Cada aba guarda filtros, colunas, agrupamento e ordem. Salve a aba depois de alterar a visualização.'},
     {element: '#kb-tasks [data-kb-mode="list"]', title: 'Tabela ou Kanban', description: 'Alterne o formato sem sair da visualização. Na Tabela, clique no cabeçalho para classificar, arraste as colunas para mudar a ordem e use o menu do cabeçalho para ajustar cada coluna.'},
     {element: '#kb-tool-filter', title: 'Filtros', description: 'Combine filtros por campo, pessoa e sprint. Na tabela, você também pode arrastar, ocultar e agrupar colunas.'},
     {element: '#kb-new', title: 'Nova tarefa', description: 'Crie uma tarefa quando sua conta tiver essa permissão.'},
     {element: '#kb-body', title: 'Abra uma tarefa', description: 'Clique no nome para ver os campos, comentários, anexos, checklist e histórico. Os campos e ações de edição dependem das suas permissões.'},
     {element: '#kb-body', title: 'Seleção em massa na Tabela', description: 'Marque as caixas à esquerda das tarefas; a caixa no cabeçalho seleciona as tarefas carregadas daquele grupo. A seleção mostra uma barra com <strong>Alterar campo</strong>. As ações disponíveis dependem das suas permissões.'},
     {element: '#kb-bulk', title: 'Ações da seleção', description: 'Use <strong>Alterar campo</strong> para escolher o campo e aplicar o valor às tarefas selecionadas. <strong>Limpar seleção</strong> desmarca as tarefas.'},
-    {title: 'Da demanda à sprint', description: 'No detalhe de uma demanda, use <strong>Aprovar</strong> para levá-la ao backlog ou <strong>Recusar</strong> para registrar o motivo. No backlog, <strong>Planejar na sprint</strong> coloca a mesma tarefa na sprint, já em execução. Tudo acontece na mesma tarefa, sem mudar de lista.'}
+    {title: 'Da demanda à sprint', description: 'Toda solicitação entra pela <strong>Triagem</strong>. No detalhe de uma demanda, use <strong>Aprovar</strong> para levá-la ao Roadmap ou <strong>Recusar</strong> para cancelá-la com o motivo; o que é Sustentação vira Suporte na sprint atual. No Produto, o caminho é Roadmap → Priorizado → Backlog, e o <strong>Planning Poker</strong> leva os cards estimados para a sprint, em A fazer. Tudo acontece na mesma tarefa, sem mudar de lista.'}
   ];
 
   /** Título e passos de cada tela (valor usado em navigate()). */
@@ -30,7 +30,7 @@ window.ScreenTours = (() => {
     'control-tower': {title: 'Torre de controle', steps: () => [
       {title: 'Torre de controle', description: 'Para onde a sprint está indo e quanto tempo resta para manobrar. Passe o mouse nos números e nos sinais para ver o cálculo; clique para ver as tasks de cada indicador.'},
       {element: '#tower-sprint', title: 'Sprint analisada', description: 'Escolha a sprint; ao lado ficam as datas. O botão <strong>Atualizar dados</strong> consulta o Monday de novo.'},
-      {element: '#tower-status', title: 'Farol da sprint', description: 'Cor geral da sprint (a pior entre os sinais), dias úteis restantes, compromisso concluído, tasks implementadas, não iniciadas e em andamento, e a frase do <strong>ponto de decisão</strong>: até quando dá para decidir cortes.'},
+      {element: '#tower-status', title: 'Farol da sprint', description: 'Cor geral da sprint (a pior entre os sinais), dias úteis restantes, compromisso concluído, tasks concluídas, não iniciadas e em andamento, e a frase do <strong>ponto de decisão</strong>: até quando dá para decidir cortes.'},
       {element: '#tower-signals', title: 'Sinais', description: 'Cada sinal tem verde, amarelo ou vermelho. A capacidade restante compara o esforço que falta com a capacidade <strong>Full stack menos o Bombeiro</strong>.'},
       {element: '#tower-hours', title: 'Horas da sprint', description: 'Os mesmos cards do Capacity: <strong>Previsto</strong> (planejado) e <strong>Registrado</strong> (utilizado) contra a capacidade, com o disponível e o semáforo.'},
       {element: '#page-control-tower .tower-burnup', title: 'Trajetória da sprint', description: 'Burnup do escopo e dos concluídos dia a dia, reconstituído pelo histórico do Monday, com a projeção tracejada até o fim. Filtre por origem: Planejado, Não planejado ou Suporte.'},
@@ -39,17 +39,17 @@ window.ScreenTours = (() => {
       {element: '#page-control-tower .tower-commitment', title: 'Compromisso da sprint', description: 'Os cards marcados como "Planejada" no Monday, só para leitura, com busca e filtros por situação, responsável, prioridade e origem.'}
     ]},
     burndown: {title: 'Burndown', steps: () => [
-      {title: 'Burndown', description: 'Quanto falta implementar na sprint, dia a dia, contra a linha ideal.'},
+      {title: 'Burndown', description: 'Quanto falta concluir na sprint, dia a dia, contra a linha ideal.'},
       {element: '#burndown-sprint', title: 'Sprint', description: 'Escolha a sprint; ao lado ficam as datas.'},
       {element: '#page-burndown .burndown-units', title: 'Cards ou horas', description: 'Os gráficos contam cards ou horas estimadas.'},
       {element: '#burndown-panels', title: 'Três painéis', description: '<strong>Geral</strong>, <strong>Suporte</strong> e <strong>Planejado e não planejado</strong> (Suporte + este = Geral). Cada um traz restante (com o ideal de hoje), concluído, escopo, ritmo médio, ritmo necessário e o gráfico contra a linha ideal.'},
-      {element: '#page-burndown .burndown-sla', title: 'SLA do suporte', description: 'Tempo corrido da abertura até Implementado nos cards de Suporte: média, mediana, maior tempo e a lista. Cards ainda abertos ficam fora da média.'},
-      {element: '#page-burndown .burndown-method', title: 'Como é calculado', description: 'Só "Implementado" conta como concluído; Aguardando Deploy e QA Aprovado ainda são restantes; cancelados, descontinuados e despriorizados saem; só dias úteis.'}
+      {element: '#page-burndown .burndown-sla', title: 'SLA do suporte', description: 'Tempo corrido da abertura até Concluído nos cards de Suporte: média, mediana, maior tempo e a lista. Cards ainda abertos ficam fora da média.'},
+      {element: '#page-burndown .burndown-method', title: 'Como é calculado', description: 'Só "Concluído" conta como concluído (nas sprints antigas, "Implementado"); Em QA ainda é restante (nas sprints antigas, também Aguardando Deploy e QA - Aprovado); Cancelado sai (nas sprints antigas, também Descontinuado e Despriorizado); só dias úteis.'}
     ]},
     dashboard: {title: 'Dashboard', steps: () => [
       {title: 'Dashboard', description: 'Visão histórica das sprints: indicadores gerais e gráficos de entrega e qualidade.'},
       {element: '#dash-kpis', title: 'Indicadores gerais', description: 'Conclusão, retrabalho, escopo limpo, arrastamento, cobertura de estimativa, bugs e outros, em verde ou vermelho conforme a meta.'},
-      {element: '#cConclusion', title: 'Taxa de conclusão', description: '% de itens implementados em cada sprint, com a linha da meta de 90%.'},
+      {element: '#cConclusion', title: 'Taxa de conclusão', description: '% de itens concluídos em cada sprint, com a linha da meta de 90%.'},
       {element: '#cVolume', title: 'Volume por sprint', description: 'Planejados, não planejados e suporte, e quantos itens vieram de sprints anteriores.'},
       {element: '#volume-hours-kind', title: 'Volume em horas', description: 'Alterna o gráfico de horas entre reais e estimadas.'},
       {element: '#cRework', title: 'Retrabalho', description: 'Retrabalho por sprint, com meta abaixo de 10%.'},
@@ -63,7 +63,7 @@ window.ScreenTours = (() => {
       {element: '#sprint-kpis', title: 'Indicadores da sprint', description: 'Conclusão, desenvolvimento concluído, feitos não entregues, em teste, não planejados, suporte e outros, com a tendência contra a sprint anterior.'},
       {element: '#sStatus', title: 'Itens por status', description: 'Como os itens da sprint estão distribuídos entre os status.'},
       {element: '#sPlanned', title: 'Planejado × não planejado', description: 'O que era compromisso e o que entrou durante a sprint.'},
-      {element: '#sDev', title: 'Itens por pessoa', description: 'Total de itens de cada pessoa e quantos foram implementados.'},
+      {element: '#sDev', title: 'Itens por pessoa', description: 'Total de itens de cada pessoa e quantos foram concluídos.'},
       {element: '#sprint-table-wrap', title: 'Itens da sprint', description: 'Tabela com os itens da sprint, filtros rápidos (Melhorias, Épico, Bug prod.) e busca.'}
     ]},
     epicos: {title: 'Épicos', steps: () => [
@@ -77,7 +77,7 @@ window.ScreenTours = (() => {
       {title: 'Time', description: 'Análise por desenvolvedor: a visão do time inteiro ou de uma pessoa.'},
       {element: '#timeDevSel', title: 'Pessoa', description: 'Escolha uma pessoa para trocar a visão do time pela visão individual.'},
       {element: '#timeSpSel', title: 'Sprint', description: 'Filtra a sprint analisada.'},
-      {element: '#time-overview', title: 'Comparativo do time', description: 'Total × implementados, retrabalho, cobertura de estimativa, perfil por tipo e horas por sprint de cada pessoa.'},
+      {element: '#time-overview', title: 'Comparativo do time', description: 'Total × concluídos, retrabalho, cobertura de estimativa, perfil por tipo e horas por sprint de cada pessoa.'},
       {element: '#dev-kpis', title: 'Indicadores da pessoa', description: 'Ocupação (horas reais ÷ capacidade, verde entre 70% e 110%), gap de horas e os demais indicadores individuais.'},
       {element: '#dev-table-wrap', title: 'Itens da pessoa', description: 'Os itens da pessoa no período escolhido.'}
     ]},
@@ -118,7 +118,7 @@ window.ScreenTours = (() => {
       {element: '#sp-sprint', title: 'Sprint', description: 'Filtra a sprint.'},
       {element: '#sp-refresh', title: 'Atualizar agora', description: 'Consulta o Monday na hora; ao lado fica a última consulta.'},
       {element: '#sp-board', title: 'Kanban da sprint', description: 'Backlog, Em andamento, Em teste e Concluído.'},
-      {element: '#page-sprint-panel .sprint-panel-note', title: 'Regras das colunas', description: 'O Backlog inclui "Pronto pra iniciar" e "Pronto para começar"; "Implementado" conta como concluído.'}
+      {element: '#page-sprint-panel .sprint-panel-note', title: 'Regras das colunas', description: 'A coluna Backlog reúne os cards em A fazer (nas sprints antigas, também Backlog e Pronto para começar); Em teste reúne Em QA; só "Concluído" conta como concluído.'}
     ]},
     carousel: {title: 'Apresentação dos Painéis', steps: () => [
       {title: 'Apresentação dos Painéis', description: 'Alterna sozinha entre o Painel do Bombeiro e o Painel da Sprint, em tela cheia, para a TV. Pause antes de seguir o tour, para o painel não trocar no meio.'},
@@ -156,9 +156,9 @@ window.ScreenTours = (() => {
       {element: '#page-consumption .cons-audit', title: 'Conferência', description: 'Horas sem atribuição individual e a qualidade dos dados.'}
     ]},
     release: {title: 'Release da sprint', steps: () => [
-      {title: 'Release da sprint', description: 'As entregas implementadas da sprint, organizadas por Tipo, prontas para virar PDF.'},
+      {title: 'Release da sprint', description: 'As entregas concluídas da sprint, organizadas por Tipo, prontas para virar PDF.'},
       {element: '#release-sprint', title: 'Sprint', description: 'Escolha a sprint.'},
-      {element: '#release-count', title: 'O que entra', description: 'Só os itens com Status = Implementado.'},
+      {element: '#release-count', title: 'O que entra', description: 'Só os itens com Status = Concluído.'},
       {element: '#release-selection', title: 'Seleção', description: 'Marque ou desmarque itens; desmarcar só tira do PDF.'},
       {element: '#release-document', title: 'Documento', description: 'As entregas agrupadas por Tipo, com a descrição vinda do objetivo do card.'},
       {element: '#release-export', title: 'Exportar', description: 'Abre a impressão para salvar o PDF com os itens marcados.'}
@@ -188,7 +188,7 @@ window.ScreenTours = (() => {
       {element: '#daily-macro', title: 'A sprint em resumo', description: 'O objetivo da sprint, os cards por situação, as horas do time, a <strong>tendência</strong> (a mesma regra da Torre de controle: o que falta nos cards do Full stack contra a capacidade Full stack menos a reserva do Bombeiro nos dias úteis restantes, contando hoje; Projetos à parte. 🟢 abaixo de 90%, 🟡 até 100%, 🔴 acima) e o <strong>XP</strong> das entregas: 10 por entrega, +5 no alvo do estimado e +8 adiantada.'},
       {element: '#daily-faces', title: 'O time', description: 'Um rosto por pessoa, com o time dela; a marcação vermelha mostra quantos cards impedidos ela tem. Clique no rosto ou use ← e → para passar a vez.'},
       {element: '#daily-person', title: 'A pessoa da vez', description: '<strong>Capacidade</strong>, <strong>Planejado</strong> (% da capacidade), <strong>Executado</strong> (tempo real apontado, % do planejado), <strong>Pendente</strong> (planejado − executado, % do planejado) e <strong>Saldo disponível</strong> (capacidade − planejado, % da capacidade: o espaço para encaixar mais algo na sprint), além dos cards que estouraram o estimado, da tendência e do XP. Usa os mesmos cards do Capacity: os compartilhados ficam de fora.'},
-      {element: '#daily-board', title: 'Kanban da pessoa', description: 'Os cards em <strong>Próximos</strong> (o backlog da pessoa), <strong>Impedido</strong>, <strong>Em andamento</strong>, <strong>Em QA</strong> (QA - Testes, Reprovado e Aprovado) e <strong>Finalizado</strong> (só Implementado), com prioridade, status da tarefa e horas reais × estimadas: ⚠️ perto do limite a partir de 80%, 🔥 estourado acima de 100%; nas entregas, ⚡ adiantada, 🎯 no alvo ou 🐢 acima. Nos impedidos aparece há quanto tempo estão parados. Só leitura; <strong>＋ responsabilidade</strong> já abre o registro ligado ao card.'},
+      {element: '#daily-board', title: 'Kanban da pessoa', description: 'Os cards em <strong>Próximos</strong> (A fazer: o backlog da pessoa), <strong>Impedido</strong> (Bloqueado), <strong>Em andamento</strong>, <strong>Em QA</strong> (nas sprints antigas, QA - Testes, Reprovado e Aprovado) e <strong>Finalizado</strong> (só Concluído), com prioridade, status da tarefa e horas reais × estimadas: ⚠️ perto do limite a partir de 80%, 🔥 estourado acima de 100%; nas entregas, ⚡ adiantada, 🎯 no alvo ou 🐢 acima. Nos impedidos aparece há quanto tempo estão parados. Só leitura; <strong>＋ responsabilidade</strong> já abre o registro ligado ao card.'},
       {element: '#daily-todo', title: 'Responsabilidades da Daily', description: 'O que sai da Daily para destravar, agrupado por responsável. O que ficou pendente continua aparecendo nas próximas Dailies, sem duplicar.'},
       {element: '#daily-actions', title: 'Feito e Reabrir', description: usesMetrics()
         ? '<strong>Feito</strong> registra a resolução e o tempo gasto. Você pode publicar a resolução na tarefa do Metrics se tiver permissão para comentar. <strong>Reabrir</strong> devolve a ação às pendências e guarda a conclusão anterior.'
@@ -220,7 +220,7 @@ window.ScreenTours = (() => {
       {element: '#okr-people', title: 'OKRs por pessoa', description: 'Os mesmos três resultados-chave de cada pessoa, no período escolhido no topo: só os cards em que ela é responsável e a capacidade e as horas dela. Clique no rosto ou use ← e → para passar de uma em uma; cada resultado mostra também o valor do time para comparar. O ⭐ XP é o mesmo placar da Daily, somado nas sprints do período. O backlog preparado da pessoa tem duas partes: a sprint do time dela (Full stack ou Projetos de IA) e a Sustentação.'}
     ]},
     'scrum-indicators': {title: 'Indicadores Scrum', steps: () => [
-      {title: 'Indicadores Scrum', description: 'O infográfico de antes e depois das mudanças, para apresentar à diretoria. Só o Maestro Scrum vê esta tela. Os números vêm do Monday: médias por sprint, sem os cards cancelados, descontinuados e despriorizados.'},
+      {title: 'Indicadores Scrum', description: 'O infográfico de antes e depois das mudanças, para apresentar à diretoria. Só o Maestro Scrum vê esta tela. Os números vêm do Monday: médias por sprint, sem os cards cancelados (nas sprints antigas, também descontinuados e despriorizados).'},
       {element: '.si-filters', title: 'Períodos', description: 'Escolha as sprints de <strong>antes das mudanças</strong> e de <strong>após as mudanças</strong> (de / até). <strong>Padrão</strong> volta às 3 últimas sprints encerradas contra todas as anteriores. <strong>Tela cheia</strong> abre o infográfico do tamanho do monitor, para projetar; <strong>Imprimir / PDF</strong> gera uma página 16:9.'},
       {element: '#si-frame', title: 'O infográfico', description: 'No topo, o crescimento das entregas por sprint e quatro indicadores (produtividade, planejado cumprido, retrabalho e desvio da estimativa). Abaixo, 8 frentes com o antes e o agora e os gráficos por sprint, com a marca das mudanças. Selo verde quando melhorou e laranja quando piorou.'}
     ]}

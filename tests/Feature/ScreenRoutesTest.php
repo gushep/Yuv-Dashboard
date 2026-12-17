@@ -51,7 +51,7 @@ class ScreenRoutesTest extends TestCase
         $person = User::factory()->create(['email' => 'pessoa.responsavel@example.com']);
         $this->actingAs(User::factory()->create());
 
-        foreach (['visao360' => 'Visão 360°', 'backlog' => 'Backlog', 'sprint-atual' => 'Sprint atual', 'suporte' => 'Suporte'] as $slug => $view) {
+        foreach (['visao360' => 'Visão 360°', 'triagem' => 'Triagem', 'roadmap' => 'Roadmap', 'backlog' => 'Backlog', 'sprint-atual' => 'Sprint atual', 'suporte' => 'Suporte'] as $slug => $view) {
             $route = $this->get("/tarefas/{$slug}")->assertOk()->assertSee('SCREEN_SLUGS', false)->viewData('taskRoute');
             $this->assertSame(['tab' => $slug, 'view' => $view, 'person' => null], $route);
         }

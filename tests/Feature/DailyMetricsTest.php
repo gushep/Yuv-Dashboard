@@ -60,6 +60,10 @@ class DailyMetricsTest extends TestCase
         $this->assertSame('blocked', Daily::column('Pendente Samax'));
         $this->assertSame('qa', Daily::column('QA - Aprovado'));
         $this->assertSame('progress', Daily::column('Aguardando Deploy'));
+        $this->assertSame(
+            ['pending', 'pending', 'pending', 'progress', 'qa', 'blocked', 'done', null],
+            array_map(Daily::column(...), ['A fazer', 'Priorizado', 'Roadmap', 'Em andamento', 'Em QA', 'Bloqueado', 'Concluído', 'Cancelado']),
+        );
     }
 
     public function test_person_hours_distinguish_pending_overrun_and_capacity_balance(): void

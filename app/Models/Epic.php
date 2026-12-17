@@ -45,7 +45,7 @@ class Epic extends Model
     }
 
     /**
-     * Progresso pelas tasks do épico: concluído é só "Implementado" (SprintRules); as retiradas do escopo (canceladas,
+     * Progresso pelas tasks do épico: concluído é só "Concluído" (antes "Implementado", SprintRules); as retiradas do escopo (canceladas,
      * descontinuadas, despriorizadas) e as arquivadas ficam fora do total. Usa as tasks já carregadas quando houver.
      *
      * @return array{done: int, total: int, percent: int, estimateHours: float, realHours: float}

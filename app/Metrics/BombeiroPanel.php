@@ -66,10 +66,13 @@ final class BombeiroPanel
         return array_values(array_filter($rows, fn (array $row): bool => trim((string) ($row['Id'] ?? '')) !== '' && self::normalized($row['Tipo'] ?? null) === 'suporte'));
     }
 
-    /** Coluna do ticket: backlog só com o status Backlog; cancelados entram em concluídos. */
+    /**
+     * Coluna do ticket: backlog com "A fazer" (o ticket nasce nele) e, no histórico, "Backlog"; cancelados entram em
+     * concluídos.
+     */
     public static function statusBucket(?string $status): string
     {
-        if (self::normalized($status) === 'backlog') {
+        if (in_array(self::normalized($status), ['a fazer', 'backlog'], true)) {
             return 'backlog';
         }
         if (SprintRules::isDone($status) || SprintRules::isRemoved($status)) {
